@@ -28,6 +28,11 @@
       ol { text-align: left; margin: 28px 0 0; padding: 18px 20px 18px 38px; background: #fffaffd9; border: 1px solid #dcc8e4; border-radius: 16px; }
       li { margin: 8px 0; }
       small { display: block; margin-top: 22px; color: #806e88; }
+      .buttons { display: grid; gap: 12px; justify-items: center; }
+      .button.second { background: #fffaff; color: #6e4a85; border: 1px solid #cdb3dc; box-shadow: none; }
+      .note { display: none; margin: 0 0 20px; padding: 14px 16px; border-radius: 14px; background: #fffaffd9; border: 1px solid #dcc8e4; }
+      .note:target { display: block; }
+      li small { display: inline; margin: 0; }
     </style>
   </head>
   <body>
@@ -35,17 +40,22 @@
       <img src="/install/kiriya-app-icon.png" alt="" />
       <h1>kiriya<span class="spark" aria-hidden="true">✦</span></h1>
       <p class="lead">your little world, as a real app on your phone ♡</p>
-      <a class="button" href="https://apps.apple.com/app/testflight/id899247664">Get TestFlight first</a>
+      <p class="note" id="sent">Got it ♡ Your phone’s ID is on its way to Josh. He’ll tell you when your app is ready, then come back here for step 3.</p>
+      <p class="note" id="not-sent">Hmm, that didn’t come through. Try step 1 again, in Safari.</p>
+      <div class="buttons">
+        <a class="button" href="/install/send-phone-id.mobileconfig">1 · Send my phone’s ID</a>
+        <a class="button second" href="itms-services://?action=download-manifest&amp;url=https://kiriya.love/install/app/manifest.plist">3 · Install kiriya.love</a>
+      </div>
       <ol>
-        <li>First, an email from Apple (App Store Connect) invites you to join Josh’s team: tap <strong>Accept invitation</strong> and sign in with your Apple ID. That’s only so Apple lets you test the app; there’s nothing else to do there.</li>
-        <li>Install <strong>TestFlight</strong>, Apple’s own app for private apps (the button above).</li>
-        <li>Open the email from Apple inviting you to <strong>kiriya.love</strong> on your iPhone, and tap <strong>View in TestFlight</strong> → <strong>Accept</strong> → <strong>Install</strong>.</li>
-        <li>In TestFlight, keep <strong>Automatic Updates</strong> on, so new versions arrive by themselves.</li>
+        <li>Open this page in <strong>Safari</strong> and tap <strong>Send my phone’s ID</strong> → <strong>Allow</strong>. Then open <strong>Settings</strong>, tap <strong>Profile Downloaded</strong> at the top → <strong>Install</strong>, type your passcode and tap <strong>Install</strong> again. It brings you back here. <small>(It says “Not Verified” only because it’s homemade. It just tells the app which phone is yours, and nothing stays installed.)</small></li>
+        <li>Josh makes your app for this phone. It takes about 15 minutes, and he’ll tell you when it’s ready.</li>
+        <li>Tap <strong>Install kiriya.love</strong> → <strong>Install</strong>. It appears on your Home Screen.</li>
+        <li>Open it once. Your iPhone asks for <strong>Developer Mode</strong>: go to <strong>Settings</strong> → <strong>Privacy &amp; Security</strong> → <strong>Developer Mode</strong> (at the very bottom), switch it on and tap <strong>Restart</strong>. When the phone is back, tap <strong>Turn On</strong> and type your passcode. <small>(Apps from outside the App Store need this.)</small></li>
         <li>Open kiriya.love and type your passphrase once. After that, Face ID opens it.</li>
         <li>Say <strong>Allow</strong> to notifications, so little notes reach you.</li>
         <li>Add the widgets: touch and hold an empty spot on your Home Screen, tap <strong>Edit</strong> → <strong>Add Widget</strong>, and search for <strong>kiriya.love</strong>.</li>
       </ol>
-      <small>The little orange dot next to its name just means it came from TestFlight.</small>
+      <small>When Josh makes a new version, just tap <strong>Install kiriya.love</strong> here again. Your notes and chat stay.</small>
     </main>
   </body>
 </html>

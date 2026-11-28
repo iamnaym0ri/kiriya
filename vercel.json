@@ -89,6 +89,33 @@
       ]
     },
     {
+      "source": "/install/(.*)\\.mobileconfig",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/x-apple-aspen-config"
+        }
+      ]
+    },
+    {
+      "source": "/install/app/(.*)\\.plist",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/xml"
+        }
+      ]
+    },
+    {
+      "source": "/install/app/(.*)\\.ipa",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/octet-stream"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Ad Hoc install: Apple's profile service. Installing it in Settings makes the iPhone post its
+	     device ID once to /api/install/device (server/routes/install.js); nothing stays installed. -->
+	<key>PayloadContent</key>
+	<dict>
+		<key>URL</key>
+		<string>https://kiriya.love/api/install/device</string>
+		<key>DeviceAttributes</key>
+		<array>
+			<string>UDID</string>
+			<string>PRODUCT</string>
+			<string>VERSION</string>
+		</array>
+	</dict>
+	<key>PayloadOrganization</key>
+	<string>kiriya.love</string>
+	<key>PayloadDisplayName</key>
+	<string>kiriya.love: your phone's ID</string>
+	<key>PayloadDescription</key>
+	<string>Sends this iPhone's device ID to kiriya.love once, so your app can be made for this phone. Nothing stays installed.</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadUUID</key>
+	<string>F4DBEB12-E343-4B43-B2B9-DF9123ABACD2</string>
+	<key>PayloadIdentifier</key>
+	<string>love.kiriya.install.phone-id</string>
+	<key>PayloadType</key>
+	<string>Profile Service</string>
+</dict>
+</plist>

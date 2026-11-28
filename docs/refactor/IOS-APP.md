@@ -31,7 +31,38 @@ Code map:
 Libraries: Capacitor 8 (MIT), `@capgo/capacitor-native-biometric` (MPL-2.0), `@parse/node-apn`
 (MIT), `fontkit` (MIT, icon rendering only), and the Parisienne font (SIL OFL).
 
-## How she gets it: TestFlight (chosen 2026-11-24)
+## How she gets it: Ad Hoc (chosen 2026-11-28)
+
+Josh chose Ad Hoc over TestFlight (2026-11-28): she's far away, and it needs no Apple ID, no emails,
+no TestFlight app and no App Store Connect app record. The app is signed for the iPhones registered
+in the Apple Developer account, so her phone's device ID (UDID) comes first.
+https://kiriya.love/install/ walks her through it:
+
+1. **Send my phone's ID.** She opens the page in Safari and installs
+   `public/install/send-phone-id.mobileconfig` in Settings. It is Apple's "Profile Service": iOS
+   posts the ID once to `/api/install/device` (server/routes/install.js) and nothing stays
+   installed. The ID is kept in `kv` (`install_devices`, the last 12) and only admin can read it
+   (`GET /api/admin/install/devices`). Josh's phone gets "A phone sent its ID for the app ♡", and her
+   page shows "Got it ♡". The profile is unsigned, so Settings labels it "Not Verified"; the page
+   says why.
+2. **Josh registers it.** developer.apple.com → Certificates, IDs & Profiles → Devices → "+", then
+   paste the ID and name it.
+3. **Build:** `ios/build.sh adhoc` (about 10–15 minutes). Automatic signing makes Ad Hoc profiles
+   for the app and its three extensions, holding every registered device. The script prints each
+   one's device count and expiry date, then puts `kiriya.ipa`, `manifest.plist` and the icon in
+   `public/install/app/`. **Deploy the site** so the install link serves them.
+4. **She installs it.** She taps **Install kiriya.love** (an `itms-services://` link to
+   `/install/app/manifest.plist`). The first time she opens it, iOS asks for **Developer Mode**
+   (Settings → Privacy & Security → Developer Mode → on → Restart → Turn On). After that come the
+   passphrase, notifications and widgets, the same as before.
+
+- **Notifications.** Ad Hoc builds use APNs production, which server/push/apns.js already sends to.
+- **Updates.** Site deploys still arrive over the air. A native change needs `ios/build.sh adhoc`
+  and a deploy, and then she taps **Install kiriya.love** again; her data stays.
+- **Expiry.** Ad Hoc profiles last a year (the script prints the date), so rebuild before then.
+  Keep the Apple Developer membership renewed.
+
+## The earlier plan: TestFlight (chosen 2026-11-24, replaced by Ad Hoc 2026-11-28)
 
 She installs **TestFlight**, Apple's own free app for private apps, from the App Store, then
 accepts your invitation to **kiriya.love** inside it. There is no App Store listing and no

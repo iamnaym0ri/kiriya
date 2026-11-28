@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Ad Hoc (Josh, 2026-11-28): signed for the iPhones registered in the Apple Developer account
+	     (Devices), installed from kiriya.love/install. Lasts a year; iOS asks once for Developer Mode.
+	     `manifest` makes the manifest.plist that the install link reads. -->
+	<key>method</key>
+	<string>release-testing</string>
+	<key>destination</key>
+	<string>export</string>
+	<key>teamID</key>
+	<string>9W8CN9V8NR</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>thinning</key>
+	<string>&lt;none&gt;</string>
+	<key>manifest</key>
+	<dict>
+		<key>appURL</key>
+		<string>https://kiriya.love/install/app/kiriya.ipa</string>
+		<key>displayImageURL</key>
+		<string>https://kiriya.love/install/app/icon-57.png</string>
+		<key>fullSizeImageURL</key>
+		<string>https://kiriya.love/install/kiriya-app-icon.png</string>
+	</dict>
+</dict>
+</plist>

@@ -24,6 +24,7 @@ import { glanceRoutes, hubRoutes, meetRoutes } from "./routes/meSection.js";
 import { pastimeRoutes } from "./routes/gamesPastime.js";
 import { quizRoutes } from "./routes/quizzes.js";
 import { gamesLuckRoutes } from "./routes/gamesLuck.js";
+import { installAdminRoutes, installRoutes } from "./routes/install.js";
 
 const app = new Hono().basePath("/api");
 
@@ -71,7 +72,9 @@ app.use("*", async (c, next) => {
   // Exempt: signed job callbacks, Blob's upload handshake (its client library can't add headers;
   // that route checks the session cookie itself, and SameSite=Lax keeps other sites out), and the
   // phone widget API, which never reads cookies and requires its own device key header.
-  const exempt = c.req.path.startsWith("/api/jobs/") || c.req.path === "/api/uploads/blob" || c.req.path === "/api/widget" || c.req.path.startsWith("/api/widget/");
+  // Also her iPhone posting its device ID from Settings (routes/install.js), which sends no headers
+  // of ours; that route only records an ID and redirects.
+  const exempt = c.req.path.startsWith("/api/jobs/") || c.req.path === "/api/uploads/blob" || c.req.path === "/api/widget" || c.req.path.startsWith("/api/widget/") || c.req.path === "/api/install/device";
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !exempt) {
     if (c.req.header("x-kw") !== "1") return c.json({ error: "bad_request", message: "Missing request header." }, 400);
   }
@@ -82,6 +85,7 @@ app.get("/health", (c) => c.json({ ok: true }));
 app.route("/session/app", appSessionRoutes);
 app.route("/session", sessionRoutes);
 app.route("/public", publicRoutes);
+app.route("/install", installRoutes);
 
 app.route("/events", eventRoutes);
 
@@ -111,6 +115,7 @@ app.route("/admin/love-notes", adminLoveNoteRoutes);
 app.route("/admin/note-jar", adminNoteJarRoutes);
 app.route("/admin/games/secret-word", secretWordAdminRoutes);
 app.route("/admin/hub", hubRoutes);
+app.route("/admin/install", installAdminRoutes);
 app.route("/admin", adminRoutes);
 
 app.route("/jobs/feeds", feedJobRoutes);
