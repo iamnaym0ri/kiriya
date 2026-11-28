@@ -43,8 +43,9 @@ https://kiriya.love/install/ walks her through it:
    posts the ID once to `/api/install/device` (server/routes/install.js) and nothing stays
    installed. The ID is kept in `kv` (`install_devices`, the last 12) and only admin can read it
    (`GET /api/admin/install/devices`). Josh's phone gets "A phone sent its ID for the app ♡", and her
-   page shows "Got it ♡". The profile is unsigned, so Settings labels it "Not Verified"; the page
-   says why.
+   page shows "Got it ♡". The served copy is signed with Josh's Apple Development certificate, so
+   Settings shows it as Verified. The readable source is `ios/install/send-phone-id.mobileconfig`;
+   after editing it, re-sign with `ios/install/sign-profile.sh` (macOS asks for the login password).
 2. **Josh registers it.** developer.apple.com → Certificates, IDs & Profiles → Devices → "+", then
    paste the ID and name it.
 3. **Build:** `ios/build.sh adhoc` (about 10–15 minutes). Automatic signing makes Ad Hoc profiles

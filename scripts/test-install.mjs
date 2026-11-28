@@ -93,9 +93,14 @@ test("Her phone's ID is kept for Josh only, and she lands back on the install pa
 });
 
 test("The install profile points at this route, and the page offers both steps", async () => {
-  const profile = await readFile(new URL("../public/install/send-phone-id.mobileconfig", import.meta.url), "utf8");
+  const profile = await readFile(new URL("../ios/install/send-phone-id.mobileconfig", import.meta.url), "utf8");
   assert.match(profile, /<string>https:\/\/kiriya\.love\/api\/install\/device<\/string>/);
   assert.match(profile, /<string>Profile Service<\/string>/);
+  // The served copy is the same profile, signed (ios/install/sign-profile.sh): a binary wrapper
+  // around the exact source bytes, so Settings shows it as Verified.
+  const served = await readFile(new URL("../public/install/send-phone-id.mobileconfig", import.meta.url));
+  assert.equal(served[0], 0x30, "the served profile should be signed (DER), not plain XML");
+  assert.ok(served.includes(Buffer.from(profile)), "re-sign with ios/install/sign-profile.sh after editing the profile");
   const page = await readFile(new URL("../public/install/index.html", import.meta.url), "utf8");
   assert.match(page, /href="\/install\/send-phone-id\.mobileconfig"/);
   assert.match(page, /itms-services:\/\/\?action=download-manifest&amp;url=https:\/\/kiriya\.love\/install\/app\/manifest\.plist/);
