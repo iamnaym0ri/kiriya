@@ -529,3 +529,24 @@ chat page (likely cause); confirmation pending from the recorder on Josh's phone
   round 3c; "stay" is how Kiriya parks her. Don't reopen this unless Josh asks.
 - Feed test `kamui: a body slower…` holds the event loop open (AbortSignal.timeout's timer is
   unref'd), so node:test no longer cancels it and the three after it.
+
+### Round 3e (2026-11-28): how she gets the app, sign out, GIFs, her public page
+
+- **Ad Hoc instead of TestFlight** (Josh: "this method was leagues better than test flight"). The
+  whole path, the phone-ID profile and the one-tap reinstall note are in IOS-APP.md, "How she gets
+  it: Ad Hoc". Josh's phone ran it end to end on 2026-11-28 (profile Verified, ID received, Developer
+  Mode prompt, install).
+- **Sign out**: the Me tab's last row was "lock kiriya on this phone", which already signs out and
+  makes the phone forget its Face ID secret. It now just says **sign out**, and so does its sheet
+  ("sign out?" · Sign out). The behaviour is unchanged (`useLock`).
+- **GIFs play by themselves** (Josh, 2026-11-28). Chat GIFs are GIPHY MP4s played as muted looping
+  video. iOS refuses that autoplay in Low Power Mode, so a refused `play()` (NotAllowedError) now
+  swaps in the animated image (`media.url`, WebP/GIF). With Reduce Motion on they used to wait for a
+  tap; Josh chose "play them anyway", so they show as the animated image (GifMedia, chat/media.jsx).
+- **Her public page from the app**: checked, nothing changed. The app's bio, socials, loves, intro
+  song, view counter, sharing switches and pins write the same `person_state` record that
+  `/api/public/profile` reads (server/lib/publicProfile.js), and the CDN keeps it for at most about
+  a minute. On production every field matched between her Me tab, Josh's preview and the public
+  API (2026-11-28). While WEBSITE_CLOSED, browsers see the quiet page, so friends see it once the
+  site opens. Her name, display name, badges, avatar and cosplays come from admin site settings,
+  not the app.

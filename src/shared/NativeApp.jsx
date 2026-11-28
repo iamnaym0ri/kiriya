@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, appToken, isBundledApp } from "../lib/api.js";
-import { checkForUpdate, markAppReady } from "../lib/appUpdates.js";
+import { INSTALL_LINK, checkForUpdate, markAppReady, onNewerBuild } from "../lib/appUpdates.js";
 import { sessionKey, useSession } from "../lib/session.js";
 import { appPath } from "../lib/appLinks.js";
 import {
@@ -44,7 +44,9 @@ const WATCHED = new Set(["chat", "notes", "note-jar", "letters"]);
  *   away), then asks for notifications,
  * - opens the right page from a notification, a widget (kiriyalove:// links) or an icon shortcut,
  * - keeps the icon's red badge and the Home Screen widgets in step while the app is open,
- * - tells the live updater this version started fine, and looks for a newer one on each return.
+ * - tells the live updater this version started fine, and looks for a newer one on each return,
+ * - says so when a newer build of the app itself waits on kiriya.love/install (a one-tap reinstall,
+ *   Ad Hoc: docs/refactor/IOS-APP.md); "later" hides it until the app next starts.
  */
 export default function NativeApp() {
   const navigate = useNavigate();
@@ -63,6 +65,9 @@ export default function NativeApp() {
   // Where a notification, widget or shortcut asked to go, held until the app is open.
   const [pending, setPending] = useState(null);
   const open = role && !locked;
+  const [newerBuild, setNewerBuild] = useState(null);
+  const [later, setLater] = useState(null); // the build she said "later" to
+  useEffect(() => onNewerBuild(setNewerBuild), []);
 
   useEffect(() => {
     markAppReady();
@@ -134,7 +139,7 @@ export default function NativeApp() {
     if (session.isSuccess && !role && enrolledDevice()) setLocked(true);
   }, [session.isSuccess, role]);
 
-  // Opened with the passphrase on a phone that isn't set up (first run, or after "lock kiriya on
+  // Opened with the passphrase on a phone that isn't set up (first run, or after "sign out", once called "lock kiriya on
   // this phone"): ask how it should open from now on (Face ID or straight away; "not now" asks
   // again at the next passphrase). Then notifications (re-registered every launch, because Apple
   // can change the token), and make sure the widgets have their key.
@@ -240,7 +245,14 @@ export default function NativeApp() {
 
   // The first-run choice, once she's in.
   const choice = choosing && open ? <OpenChoice onChoose={chooseOpening} /> : null;
-  if (!locked) return choice;
+  const note = open && !choosing && newerBuild && later !== newerBuild ? <NewBuildNote onLater={() => setLater(newerBuild)} /> : null;
+  if (!locked)
+    return (
+      <>
+        {choice}
+        {note}
+      </>
+    );
   const quiet = !opensWithFaceId();
   if (status === "failed") {
     const line =
@@ -335,6 +347,31 @@ function OpenChoice({ onChoose }) {
         <p className="native-choice__note">you can change this any time in your tab, under privacy.</p>
         <button type="button" className="native-choice__later" onClick={() => pick(null)} disabled={Boolean(busy)}>
           not now (ask for the passphrase)
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// A newer build of the app is on kiriya.love/install: one tap opens iOS's own "Install" prompt
+// (the link goes to iOS, Capacitor's createWebViewWith), and her notes and chat stay.
+function NewBuildNote({ onLater }) {
+  return (
+    <div className="native-newbuild" role="status">
+      <p className="native-newbuild__line">a new version of kiriya.love is ready ♡</p>
+      <div className="native-newbuild__actions">
+        <button
+          type="button"
+          className="native-newbuild__install"
+          onClick={() => {
+            tapFeedback();
+            window.open(INSTALL_LINK, "_blank");
+          }}
+        >
+          install
+        </button>
+        <button type="button" className="native-newbuild__later" onClick={onLater}>
+          later
         </button>
       </div>
     </div>

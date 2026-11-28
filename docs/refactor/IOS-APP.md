@@ -46,20 +46,34 @@ https://kiriya.love/install/ walks her through it:
    page shows "Got it ♡". The served copy is signed with Josh's Apple Development certificate, so
    Settings shows it as Verified. The readable source is `ios/install/send-phone-id.mobileconfig`;
    after editing it, re-sign with `ios/install/sign-profile.sh` (macOS asks for the login password).
-2. **Josh registers it.** developer.apple.com → Certificates, IDs & Profiles → Devices → "+", then
-   paste the ID and name it.
-3. **Build:** `ios/build.sh adhoc` (about 10–15 minutes). Automatic signing makes Ad Hoc profiles
-   for the app and its three extensions, holding every registered device. The script prints each
-   one's device count and expiry date, then puts `kiriya.ipa`, `manifest.plist` and the icon in
-   `public/install/app/`. **Deploy the site** so the install link serves them.
+2. **Register it with Apple.** `node ios/install/register-phone.mjs <udid> "Kiriya's iPhone"`
+   (the ID comes from `GET /api/admin/install/devices`). It uses the App Store Connect API key, and
+   says so if the phone is already registered. (Without the key: developer.apple.com →
+   Certificates, IDs & Profiles → Devices → "+".)
+3. **Sign:** `ios/build.sh adhoc-resign` (about a minute) signs the last archive again, so it holds
+   every registered device, with the same build number. `ios/build.sh adhoc` (about 15 minutes) makes
+   a new build with the next number, for native changes. Automatic signing makes Ad Hoc profiles for
+   the app and its three extensions. The script prints each one's build, device count and expiry,
+   then puts `kiriya.ipa`, `manifest.plist`, the icon and `build.json` in `public/install/app/`.
+   **Deploy the site** so the install link serves them.
+   - **Signing key** (Josh, 2026-11-28: Xcode kept dropping its Apple sign-in): an App Store Connect
+     API key with Admin access (Users and Access → Integrations → App Store Connect API → Team Keys).
+     The `.p8` file lives in `~/.appstoreconnect/private_keys/` (folder mode 700). `.env.local` holds
+     only `ASC_KEY_ID` and `ASC_ISSUER_ID`. Both ios/build.sh and register-phone.mjs read them, and
+     without them they fall back to the Apple ID signed in to Xcode.
 4. **She installs it.** She taps **Install kiriya.love** (an `itms-services://` link to
    `/install/app/manifest.plist`). The first time she opens it, iOS asks for **Developer Mode**
    (Settings → Privacy & Security → Developer Mode → on → Restart → Turn On). After that come the
    passphrase, notifications and widgets, the same as before.
 
 - **Notifications.** Ad Hoc builds use APNs production, which server/push/apns.js already sends to.
-- **Updates.** Site deploys still arrive over the air. A native change needs `ios/build.sh adhoc`
-  and a deploy, and then she taps **Install kiriya.love** again; her data stays.
+- **Updates.** Site deploys still arrive over the air. A native change (widgets, notification
+  buttons or sounds, the icon, a new permission) needs `ios/build.sh adhoc` and a deploy. Each Ad
+  Hoc build gets the next build number (`public/install/app/build.json`, which goes into
+  `/app-bundle/latest.json` as `appBuild`). An app with an older one shows "a new version of
+  kiriya.love is ready ♡ · install · later" above the tab bar (`NewBuildNote` in
+  src/shared/NativeApp.jsx). **install** opens iOS's own Install prompt, and her data stays. The
+  same note shows when `mobile/app-native.json` `minBuild` is above her build.
 - **Expiry.** Ad Hoc profiles last a year (the script prints the date), so rebuild before then.
   Keep the Apple Developer membership renewed.
 

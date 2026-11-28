@@ -189,15 +189,15 @@ function LockSheet({ open, onClose }) {
   return (
     <EditSheet
       open={open}
-      title="lock it"
+      title="sign out?"
       onClose={onClose}
-      saveLabel="Lock"
+      saveLabel="Sign out"
       onSave={() => lock.mutateAsync().then(() => navigate("/"))}
     >
       <p className="me-sheet-text">
         {isNativeApp()
-          ? "your world closes on this phone. next time your passphrase opens it, and you can choose Face ID again."
-          : "your world closes on this device until your passphrase opens it again."}
+          ? "you’ll be signed out on this phone. next time your passphrase opens it, and you can choose Face ID again."
+          : "you’ll be signed out on this device until your passphrase opens it again."}
       </p>
     </EditSheet>
   );
@@ -260,7 +260,7 @@ function HerSettings() {
 
       <Group>
         <Row onClick={() => setCredits(true)} icon="palette" tone="peach" label="art & credits" more />
-        <Row onClick={() => setSheet("lock")} icon="lock" tone="plum" label={`lock kiriya${isNativeApp() ? " on this phone" : ""}`} danger />
+        <Row onClick={() => setSheet("lock")} icon="lock" tone="plum" label="sign out" danger />
       </Group>
 
       <footer className="me-foot">
@@ -320,7 +320,7 @@ function HisSettings() {
         <Row to="/world/me/notifications" icon="bell" tone="pink" label="notifications on this phone" detail={NOTIFY_DETAIL[surprises.state] ?? ""} />
         <FaceIdRow />
         <Row to="/world/me/widgets" icon="widgets" tone="sky" label="home screen widgets" />
-        <Row onClick={() => setSheet("lock")} icon="lock" tone="plum" label={`lock kiriya${isNativeApp() ? " on this phone" : ""}`} danger />
+        <Row onClick={() => setSheet("lock")} icon="lock" tone="plum" label="sign out" danger />
       </Group>
 
       <Group title="you">

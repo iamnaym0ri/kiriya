@@ -6,13 +6,27 @@
 // start, the updater rolls back by itself (notifyAppReady never came).
 import { Capacitor } from "@capacitor/core";
 import { API_ORIGIN, isBundledApp } from "./api.js";
-import { isNewerVersion } from "../../shared/appVersion.js";
+import { isNewerVersion, needsReinstall } from "../../shared/appVersion.js";
 
 /* global __APP_BUNDLE_VERSION__ */
 export const BUNDLE_VERSION = typeof __APP_BUNDLE_VERSION__ === "string" ? __APP_BUNDLE_VERSION__ : "dev";
 const CHECK_EVERY_MS = 10 * 60 * 1000;
 let lastCheck = 0;
 let running = null;
+
+// Ad Hoc builds (docs/refactor/IOS-APP.md): changes to the app's own native parts (widgets,
+// notification buttons, sounds, the icon) need a one-tap reinstall from kiriya.love/install.
+// latest.json carries the newest build's number (`appBuild`); when this phone's app is older, or the
+// web bundle needs newer native code (`minBuild`), the app shows a small note (NativeApp.jsx).
+export const INSTALL_LINK = "itms-services://?action=download-manifest&url=https://kiriya.love/install/app/manifest.plist";
+let newerBuild = null;
+const buildListeners = new Set();
+/** Calls `listener(build | null)` now and whenever a newer installable build is found. */
+export function onNewerBuild(listener) {
+  buildListeners.add(listener);
+  listener(newerBuild);
+  return () => buildListeners.delete(listener);
+}
 
 // Never return or await the plugin object itself (see src/lib/native.js, the note above pushModule).
 const updaterModule = () => import("@capgo/capacitor-updater");
@@ -39,10 +53,16 @@ export function checkForUpdate({ force = false } = {}) {
 async function update() {
   const url = `${API_ORIGIN}/app-bundle/latest.json`;
   const latest = await fetch(url, { cache: "no-store" }).then((response) => (response.ok ? response.json() : null));
-  if (!latest?.version || !Array.isArray(latest.manifest) || !isNewerVersion(latest.version, BUNDLE_VERSION)) return null;
-  // A version that needs newer native code waits for the next TestFlight build.
+  if (!latest?.version || !Array.isArray(latest.manifest)) return null;
   const { App } = await import("@capacitor/app");
   const { build } = await App.getInfo();
+  const reinstall = needsReinstall(latest, build);
+  if (reinstall !== newerBuild) {
+    newerBuild = reinstall;
+    buildListeners.forEach((listener) => listener(newerBuild));
+  }
+  if (!isNewerVersion(latest.version, BUNDLE_VERSION)) return null;
+  // A version that needs newer native code waits until the new build is installed.
   if (Number(build) < Number(latest.minBuild ?? 0)) return null;
   const { CapacitorUpdater } = await updaterModule();
   const { bundles } = await CapacitorUpdater.list();

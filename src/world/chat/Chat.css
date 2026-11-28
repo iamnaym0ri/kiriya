@@ -786,9 +786,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- signals: a little moment in the middle of the chat ---------- */
+/* ---------- signals: a little moment, on the sender's side like any message (Josh, 2026-11-28) ---------- */
 .msg--signal {
-  align-items: center !important;
   margin: 16px 0 8px;
 }
 .msg--signal .msg__swipe {
@@ -808,6 +807,13 @@
     var(--chat-theirs);
   color: var(--chat-theirs-ink);
   box-shadow: 0 10px 26px -18px color-mix(in srgb, var(--sig, var(--chat-accent)) 80%, transparent);
+}
+/* the corner nearest the sender tucks in, like a bubble's */
+.msg--signal:not([data-mine]) .signal {
+  border-bottom-left-radius: 8px;
+}
+.msg--signal[data-mine] .signal {
+  border-bottom-right-radius: 8px;
 }
 .signal__emoji {
   display: grid;
@@ -833,13 +839,15 @@
   font-size: 12px;
   color: var(--chat-meta);
 }
+/* "send one back ♡" wears the signal's own colour, like its emoji tile (Josh: not the purple). */
 .signal__back {
   grid-column: 1 / -1;
   min-height: 44px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--sig, var(--chat-accent)) 34%, transparent);
   border-radius: 999px;
-  background: var(--chat-accent);
-  color: var(--chat-accent-ink);
+  /* 28% / 32% keep the words at 4.6:1 or more for all seven colours in every chat theme */
+  background: radial-gradient(140% 180% at 50% 0%, color-mix(in srgb, var(--sig, var(--chat-accent)) 28%, var(--chat-theirs)), color-mix(in srgb, var(--sig, var(--chat-accent)) 12%, var(--chat-theirs)) 80%);
+  color: color-mix(in srgb, var(--sig, var(--chat-accent)) 32%, var(--chat-theirs-ink));
   font: 650 14px/1 var(--font-ui);
   cursor: pointer;
   transition: transform 160ms var(--chat-ease);

@@ -16,3 +16,17 @@ export function isNewerVersion(candidate, current) {
   }
   return false;
 }
+
+/**
+ * The newer Ad Hoc build this phone's app (CFBundleVersion `installed`) should be reinstalled for,
+ * or null: `latest` is /app-bundle/latest.json, with the newest build on kiriya.love/install
+ * (`appBuild`) and the oldest build today's web code works with (`minBuild`).
+ */
+export function needsReinstall(latest, installed) {
+  const build = Number(installed);
+  if (!Number.isFinite(build) || build <= 0) return null;
+  const newest = Number(latest?.appBuild ?? 0) || 0;
+  const needed = Number(latest?.minBuild ?? 0) || 0;
+  if (newest > build) return newest;
+  return needed > build ? needed : null;
+}

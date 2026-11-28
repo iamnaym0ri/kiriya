@@ -27,6 +27,7 @@ await migrate(db, { migrationsFolder: new URL("../server/db/migrations", import.
 globalThis.__kiriyaDb = Promise.resolve({ db, driver: "pglite" });
 const handlers = await import("../api/index.js");
 const { readDeviceAttributes } = await import("../server/routes/install.js");
+const { needsReinstall } = await import("../shared/appVersion.js");
 
 function request(route, { method = "GET", cookie, body, raw, headers = {} } = {}) {
   const original = new URL(`/api/${route}`, "https://kiriya.love");
@@ -106,4 +107,15 @@ test("The install profile points at this route, and the page offers both steps",
   assert.match(page, /itms-services:\/\/\?action=download-manifest&amp;url=https:\/\/kiriya\.love\/install\/app\/manifest\.plist/);
   const options = await readFile(new URL("../ios/ExportOptions-adhoc.plist", import.meta.url), "utf8");
   assert.match(options, /https:\/\/kiriya\.love\/install\/app\/kiriya\.ipa/);
+});
+
+test("The app offers the one-tap reinstall only when a newer build is on the install page", () => {
+  assert.equal(needsReinstall({ appBuild: 2, minBuild: 1 }, "1"), 2);
+  assert.equal(needsReinstall({ appBuild: 2, minBuild: 1 }, "2"), null);
+  assert.equal(needsReinstall({ appBuild: 2, minBuild: 1 }, "3"), null, "a newer build than the page's never goes back");
+  assert.equal(needsReinstall({ appBuild: null, minBuild: 1 }, "1"), null, "no build.json yet: nothing to offer");
+  assert.equal(needsReinstall({ minBuild: 3 }, "2"), 3, "web code that needs newer native code asks too");
+  assert.equal(needsReinstall({ appBuild: 4, minBuild: 3 }, "2"), 4);
+  assert.equal(needsReinstall({ appBuild: 2 }, "not a number"), null);
+  assert.equal(needsReinstall(null, "1"), null);
 });

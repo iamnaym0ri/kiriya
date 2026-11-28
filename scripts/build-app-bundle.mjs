@@ -29,6 +29,11 @@ async function walk(dir, base = "") {
 
 const { version } = JSON.parse(await readFile(path.join(dist, "app-version.json"), "utf8"));
 const { minBuild } = JSON.parse(await readFile(path.join(root, "mobile/app-native.json"), "utf8"));
+// The newest Ad Hoc build on kiriya.love/install (written by `ios/build.sh adhoc`): an app older than
+// it shows "a new version of kiriya.love is ready ♡" with the install link (src/lib/appUpdates.js).
+const appBuild = await readFile(path.join(root, "public/install/app/build.json"), "utf8")
+  .then((text) => Number(JSON.parse(text).build) || null)
+  .catch(() => null);
 const files = (await walk(dist)).filter((file) => !EXCLUDE.some((pattern) => pattern.test(file))).sort();
 if (!files.includes("index.html")) throw new Error("dist/index.html is missing: run vite build first");
 
@@ -44,7 +49,7 @@ for (const file of files) {
 }
 
 await mkdir(path.join(dist, "app-bundle"), { recursive: true });
-await writeFile(path.join(dist, "app-bundle/latest.json"), JSON.stringify({ version, minBuild, builtAt: new Date().toISOString(), files: files.length, bytes, manifest }));
+await writeFile(path.join(dist, "app-bundle/latest.json"), JSON.stringify({ version, minBuild, appBuild, builtAt: new Date().toISOString(), files: files.length, bytes, manifest }));
 
 if (!process.env.VERCEL) {
   await rm(out, { recursive: true, force: true });

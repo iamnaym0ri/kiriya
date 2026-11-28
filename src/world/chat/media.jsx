@@ -204,12 +204,15 @@ function useOnScreen(ref) {
 /**
  * A GIF: GIPHY's full-size MP4 played as a muted, looping video (sharp and light), with a still as
  * its poster. Older messages only stored a small GIF; their GIPHY id still finds the better one.
+ * When iOS won't start a video by itself (Low Power Mode refuses autoplay, even muted), and with
+ * Reduce Motion on, it shows the animated image (`url`, GIPHY's WebP/GIF) instead, which plays by
+ * itself the way GIFs do elsewhere on the phone (Josh, 2026-11-28: GIFs always play; iOS's own
+ * "Auto-Play Animated Images" switch is where they stop).
  */
 export function GifMedia({ media }) {
   const box = useRef(null);
   const onScreen = useOnScreen(box);
   const reduced = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const [paused, setPaused] = useState(reduced);
   const mp4Entry = useMemo(() => {
     const url = media.mp4 ?? (media.giphyId && /^[A-Za-z0-9]+$/.test(media.giphyId) ? `https://media.giphy.com/media/${media.giphyId}/giphy.mp4` : null);
     return url ? { url } : null;
@@ -220,16 +223,19 @@ export function GifMedia({ media }) {
   const image = useMediaUrl(media);
   const [failed, setFailed] = useState(false);
   const video = useRef(null);
+  // A refused play() (NotAllowedError) means no autoplay here: swap to the animated image. Pausing
+  // while it starts (scrolled away) rejects with AbortError, which changes nothing.
+  const start = (node) => node?.play?.()?.catch?.((error) => error?.name === "NotAllowedError" && setFailed(true));
   const ratio = media.width && media.height ? Math.min(2.4, Math.max(0.5, media.width / media.height)) : 4 / 3;
   useEffect(() => {
     const node = video.current;
     if (!node) return;
-    if (onScreen && !paused) node.play?.()?.catch?.(() => {});
+    if (onScreen) start(node);
     else node.pause?.();
-  }, [onScreen, paused, mp4]);
+  }, [onScreen, mp4]);
   return (
-    <div ref={box} className="gif" style={{ "--ar": ratio }} onClick={() => reduced && setPaused((p) => !p)}>
-      {mp4 && !failed ? (
+    <div ref={box} className="gif" style={{ "--ar": ratio }}>
+      {mp4 && !failed && !reduced ? (
         <video
           ref={video}
           src={onScreen || video.current ? mp4 : undefined}
@@ -237,11 +243,11 @@ export function GifMedia({ media }) {
           muted
           loop
           playsInline
-          autoPlay={!paused}
+          autoPlay
           preload="metadata"
           aria-label={media.alt ?? "a GIF"}
           onError={() => setFailed(true)}
-          onCanPlay={(event) => onScreen && !paused && event.currentTarget.play?.()?.catch?.(() => {})}
+          onCanPlay={(event) => onScreen && start(event.currentTarget)}
         />
       ) : (
         (image || still) && <img src={image ?? still} alt={media.alt ?? "a GIF"} loading="lazy" decoding="async" />
@@ -249,11 +255,6 @@ export function GifMedia({ media }) {
       <span className="gif__badge" aria-hidden="true">
         GIF
       </span>
-      {reduced && paused && (
-        <span className="tile__play" aria-hidden="true">
-          <ChatIcon name="play" size={20} />
-        </span>
-      )}
     </div>
   );
 }
