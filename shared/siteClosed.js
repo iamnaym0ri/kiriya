@@ -5,5 +5,6 @@
 // - nothing notifies Kiriya (server/push/webpush.js sendToSubscribers): chat, notes, letters, the
 //   note jar, quizzes and her scheduled surprises are still saved, but stay silent. Josh's own
 //   notifications keep working.
-// Set to false (and deploy) to open the website and turn her notifications back on.
-export const WEBSITE_CLOSED = true;
+// Set to false (and deploy) to open the website and turn her notifications back on. Opened on gift
+// day, 2026-11-29 (Josh: "let's begin").
+export const WEBSITE_CLOSED = false;
