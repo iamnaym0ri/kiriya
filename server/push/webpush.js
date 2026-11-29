@@ -1,5 +1,5 @@
 import webpush from "web-push";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { schema } from "../db/client.js";
 import { env } from "../env.js";
 import { apnsConfigured, sendNative } from "./apns.js";
@@ -58,10 +58,28 @@ export async function sendToSubscribers(db, message, { role: asked = null, ttlSe
   };
 }
 
+// Someone with the iPhone app hears through the app, so their iPhone/iPad web subscriptions (the old
+// Home Screen web app) stay quiet; otherwise every notification would arrive twice (Josh,
+// 2026-11-28: "seamless"). Other browsers, like a laptop, still hear. A deleted app's token is
+// cleared when Apple says it's gone (apns.js), and the web copy speaks again.
+const APPLE_MOBILE = /\b(?:iPhone|iPad|iPod)\b/;
+export function webTargets(subs, appRoles) {
+  return subs.filter((sub) => !(appRoles.has(sub.role) && APPLE_MOBILE.test(sub.userAgent ?? "")));
+}
+
+async function rolesWithTheApp(db) {
+  if (!apnsConfigured()) return new Set();
+  const rows = await db
+    .select({ role: schema.appDevices.role })
+    .from(schema.appDevices)
+    .where(and(isNotNull(schema.appDevices.apnsToken), isNull(schema.appDevices.revokedAt)));
+  return new Set(rows.map((row) => row.role));
+}
+
 async function sendWebPush(db, message, { role = null, ttlSeconds = 6 * 60 * 60 } = {}) {
   configure();
   const subs = await db.select().from(schema.pushSubscriptions);
-  const targets = role ? subs.filter((s) => s.role === role) : subs;
+  const targets = webTargets(role ? subs.filter((s) => s.role === role) : subs, await rolesWithTheApp(db));
   const payload = buildPayload(message);
   const results = [];
 

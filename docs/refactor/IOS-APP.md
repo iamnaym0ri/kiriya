@@ -77,6 +77,31 @@ https://kiriya.love/install/ walks her through it:
 - **Expiry.** Ad Hoc profiles last a year (the script prints the date), so rebuild before then.
   Keep the Apple Developer membership renewed.
 
+### Gift day, in order (prepared 2026-11-28; only on Josh's signal)
+
+1. **Open the website and her notifications.** Set `WEBSITE_CLOSED = false` in
+   shared/siteClosed.js, run the build and tests, commit and deploy. This is the only switch: browsers
+   get the real site again, `sendToSubscribers` stops holding her notifications, and the jobs stop
+   skipping her scheduled ones. What was sent while closed was saved silently, not queued, so
+   nothing floods her phone. (Rehearsed 2026-11-28: build and full test suite pass with it set to
+   false.)
+2. **Test mode off:** `POST /api/admin/app-test/mode {"on": false}` (admin token, `x-kw: 1`).
+   Then check `GET /api/admin/app-test` says `mode.on: false`.
+3. **Josh sends her https://kiriya.love/install.** She taps **Send my phone's ID**, and Josh's phone
+   says "A phone sent its ID for the app ♡". Her ID is the newest entry in
+   `GET /api/admin/install/devices` that isn't Josh's (00008030-000C4D5C346B402E).
+4. `node ios/install/register-phone.mjs <her udid> "Kiriya's iPhone"`, then
+   `ios/build.sh adhoc-resign`. Check the printout says 2 devices, then commit and deploy
+   `public/install/app/`. It keeps the same build number, so Josh's phone shows no update note.
+5. **She installs it:** **Install kiriya.love**, then Developer Mode (Settings → Privacy & Security
+   → Developer Mode → Restart → Turn On), her passphrase, **Allow** notifications, the widgets. The
+   page also tells her to delete the old Safari icon if she has one.
+   - Her old Home Screen web app had a web push subscription (last used 2026-11-27). Once her app
+     has a token, `webTargets` (server/push/webpush.js) keeps that iPhone web copy quiet, so
+     nothing arrives twice.
+6. **Developer Mode stays on.** An Ad Hoc app won't open while it's off (the install page says
+   "Keep it on"). Turning it back on brings everything back as it was.
+
 ## The earlier plan: TestFlight (chosen 2026-11-24, replaced by Ad Hoc 2026-11-28)
 
 She installs **TestFlight**, Apple's own free app for private apps, from the App Store, then
