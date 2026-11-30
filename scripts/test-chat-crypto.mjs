@@ -231,6 +231,9 @@ try {
     plainHistory.photo = await sendRaw(herCookie, { clientId: newId(), kind: "image", body: "old beach caption", media: { url: PLAIN_PHOTO, width: 800, height: 600 } });
     plainHistory.gif = await sendRaw(joshCookie, { clientId: newId(), kind: "gif", media: { url: "https://media2.giphy.com/media/oldcat/giphy.gif", giphyId: "oldcat", width: 200, height: 200 } });
     plainHistory.voice = await sendRaw(herCookie, { clientId: newId(), kind: "voice", media: { url: PLAIN_VOICE, duration: 3.5, peaks: [0.2, 0.7], mime: "audio/mp4" } });
+    // A signal and a reaction from those days too (sealed in place since round 3e).
+    plainHistory.tap = await sendRaw(herCookie, { clientId: newId(), kind: "tap", body: "night" });
+    await json(await request(`me/chat/messages/${plainHistory.photo.id}/reaction`, { method: "PUT", cookie: joshCookie, body: { emoji: "🥰" } }));
     assert.equal(plainHistory.text.enc, null, "stored plain while she has no key");
     // She keeps the photo in her memories while it's still plain.
     plainHistory.memory = await json(await request("me/memories", { method: "POST", cookie: herCookie, body: { kind: "message", sourceId: plainHistory.photo.id } }), 201);
@@ -405,7 +408,7 @@ try {
     const preview = await herPhone.openNotificationPreview({ enc: { v: 1, k: payload.sealed.k, n: payload.sealed.n }, sender: payload.sealed.s, kind: payload.sealed.t, clientId: payload.sealed.c });
     assert.equal(preview, "📷 a photo: look at this sunset");
     assert(!buildPayload(push).includes("sunset"));
-    // Signals stay what they were: a known key, no words.
+    // A plain signal from an older app (build 2) is still worded by the server, for now.
     const tap = chatNotification({ kind: "tap", body: "hug", id: randomUUID() }, "Josh");
     assert.match(tap.title, /Josh/);
   });
@@ -438,6 +441,69 @@ try {
     assert.equal((await joshPhone.openIncoming({ ...row, createdAt: row.createdAt.toISOString() })).body, "on my way!!");
   });
 
+  await test("Signals and reactions are sealed too: the server can't tell a hug from a goodnight, or read an emoji", async () => {
+    const { chatNotification } = await import("../server/lib/chat.js");
+    const { apnsNotification } = await import("../server/push/apns.js");
+    const { buildPayload } = await import("../server/push/webpush.js");
+    // A signal from her phone, sealed like any message.
+    const outgoing = await herPhone.sealOutgoing({ clientId: newId(), kind: "tap", body: "hug" });
+    assert(outgoing.enc?.n, "sealed, with a sealed preview for the notification");
+    assert.notEqual(outgoing.body, "hug");
+    const hug = await sendRaw(herPhone.session.cookie, outgoing);
+    const [row] = await db.select().from(schema.chatMessages).where(sqlEq(schema.chatMessages.id, hug.id));
+    assert(!JSON.stringify(row).includes("hug"), "nothing in the row names the signal");
+    assert.equal((await joshPhone.openIncoming(hug)).body, "hug");
+    // Its notification: only who it's from; the extension opens which one it is.
+    const push = chatNotification(hug, "Kiriya");
+    assert.deepEqual([push.kind, push.title, push.body, push.category, push.sealed.t], ["tap", "Kiriya", "a little something for you ♡", "TAP", "tap"]);
+    const compiled = apnsNotification(push).compile();
+    const payload = JSON.parse(compiled);
+    assert.equal(payload.aps["mutable-content"], 1);
+    assert.equal(payload.aps.sound, "tap.caf");
+    for (const words of ["hug", "squeez", "SignalsWidget-hug", "TAP_HUG"]) assert(!compiled.includes(words), `"${words}" must not be in the push`);
+    assert(!buildPayload(push).includes("hug"));
+    // What the notification extension does (KiriyaChatCrypto.swift signal): open `n` as kind "tap".
+    assert.equal(await joshPhone.openNotificationPreview({ enc: { v: 1, k: payload.sealed.k, n: payload.sealed.n }, sender: payload.sealed.s, kind: "tap", clientId: payload.sealed.c }), "hug");
+    // A signal can't be passed off as a text, or as Josh's.
+    assert.equal((await joshPhone.openIncoming({ ...hug, kind: "text" })).locked, true);
+    assert.equal((await joshPhone.openIncoming({ ...hug, sender: "admin" })).locked, true);
+
+    // A widget button, Siri or "Kiss back" on a notification: sealed natively, the way the Swift code does.
+    const { createDeviceKey } = await import("../server/lib/deviceKeys.js");
+    const widgetKey = (await createDeviceKey(db, "admin", "iPhone app")).key;
+    const keyNow = joshPhone.chatKeyState().current;
+    const raw = (await core.deriveChatKey(await core.unwrapIdentity((await serverKeys.readIdentity(db, "admin")).wrapped, phrases.admin, "admin"), { kiriya: (await serverKeys.readIdentity(db, "kiriya")).publicKey, admin: (await serverKeys.readIdentity(db, "admin")).publicKey }, "admin")).raw;
+    const chat = await core.importChatKey(raw);
+    const clientId = "n-push-5678-kiss";
+    const body = await core.sealValue(chat, { c: clientId, t: "kiss" }, core.aadFor("message", "admin", "tap"));
+    const n = await core.sealValue(chat, { c: clientId, t: "kiss" }, core.aadFor("notify", "admin", "tap"));
+    const sent = await request("widget/tap", { method: "POST", headers: { authorization: `Bearer ${widgetKey}` }, body: { body, enc: { v: 1, k: keyNow, n }, clientId } });
+    assert.equal(sent.status, 200, await sent.clone().text());
+    const [kiss] = await db.select().from(schema.chatMessages).where(sqlEq(schema.chatMessages.clientId, clientId));
+    assert.equal(kiss.kind, "tap");
+    assert.equal((await herPhone.openIncoming({ ...kiss, createdAt: kiss.createdAt.toISOString() })).body, "kiss");
+    // Build 2's plain widget signals still go through for now (sealed in place by the history pass).
+    assert.equal(serverKeys.PLAIN_SIGNALS_FOR_NOW, true);
+    assert.equal((await request("widget/tap", { method: "POST", headers: { authorization: `Bearer ${widgetKey}` }, body: { kind: "water" } })).status, 200);
+
+    // Reactions: sealed, bound to the message and the person.
+    const reaction = await joshPhone.sealReactionOut({ clientId: hug.clientId, role: "admin", emoji: "🫶" });
+    assert(core.isSealedReaction(reaction));
+    await json(await request(`me/chat/messages/${hug.id}/reaction`, { method: "PUT", cookie: joshPhone.session.cookie, body: { emoji: reaction } }));
+    const [stored] = await db.select().from(schema.chatReactions).where(sqlEq(schema.chatReactions.messageId, hug.id));
+    assert.equal(stored.emoji, reaction);
+    const page = await json(await request("me/chat/messages", { cookie: herPhone.session.cookie }));
+    const opened = await herPhone.openIncoming(page.messages.find((m) => m.id === hug.id));
+    assert.deepEqual(opened.reactions, { admin: "🫶" });
+    assert.equal(await herPhone.openReactionIn(reaction, { clientId: hug.clientId, role: "kiriya" }), null, "can't be passed off as hers");
+    assert.equal(await herPhone.openReactionIn(reaction, { clientId: "someone-else-1", role: "admin" }), null, "can't be moved to another message");
+    await json(await request(`me/chat/messages/${hug.id}/reaction`, { method: "PUT", cookie: joshPhone.session.cookie, body: { emoji: "v1.junk.short" } }), 400);
+
+    // The rest of the chat can't be kept readable either.
+    await json(await request("me/memories", { method: "POST", cookie: herPhone.session.cookie, body: { kind: "message", sourceId: hug.id, caption: "our first hug" } }), 400);
+    await json(await request("me/chat/stickers", { method: "POST", cookie: herPhone.session.cookie, body: { url: "/api/uploads/media?path=stickers%2Fx.png", label: "us" } }), 400);
+  });
+
   await test("Plain history is sealed in place, files included, and her memory of it too", async () => {
     const result = await herPhone.sealHistory({ upload: fakeUpload, fetchFile: fakeFetch });
     assert.equal(result.skipped, 0);
@@ -459,6 +525,16 @@ try {
     const memory = await joshPhone.openMemorySnapshot(memories.items.find((item) => item.id === plainHistory.memory.id).snapshot);
     assert.equal(memory.body, "old beach caption");
     assert.equal(memory.media.url, photo.media.url, "the memory and the message share the one sealed copy");
+    // The old signal and reaction are sealed now, and open as they were.
+    const oldTap = find(plainHistory.tap.id);
+    assert(oldTap.enc, "the old signal is sealed");
+    assert.notEqual(oldTap.body, "night");
+    assert.equal((await joshPhone.openIncoming(oldTap)).body, "night");
+    const beach = find(plainHistory.photo.id);
+    assert(core.isSealedReaction(beach.reactions.admin), "the old reaction is sealed");
+    assert.equal(photo.reactions.admin, "🥰");
+    const leftover = await json(await request("me/chat/keys/pending", { cookie: herPhone.session.cookie }));
+    assert.equal(leftover.reactions.length, 0);
     const everything = await dump();
     for (const old of [PLAIN_PHOTO, PLAIN_VOICE]) assert(!everything.includes(old), `${old} is no longer referenced`);
     // A second run finds nothing to do.
@@ -496,8 +572,13 @@ try {
 
   await test("A dump of the database holds no readable words, file keys or GIF links", async () => {
     const everything = await dump();
-    for (const words of ["pancakes", "waffles", "yesss", "first date", "sunset", "on my way", "first plain words", "beach", "oldcat", "giphy.com", "goodnight", "fireworks"])
+    for (const words of ["pancakes", "waffles", "yesss", "first date", "sunset", "on my way", "first plain words", "beach", "oldcat", "giphy.com", "goodnight", "fireworks", "🥰", "🫶"])
       assert(!everything.includes(words), `"${words}" must not be readable in the database`);
+    const reactions = JSON.stringify(await db.select().from(schema.chatReactions));
+    assert(!/"emoji":"(?!v1\.)/.test(reactions), "every reaction is sealed");
+    const signals = (await db.select().from(schema.chatMessages)).filter((row) => row.kind === "tap" && !row.deletedAt);
+    assert(signals.length >= 3);
+    for (const row of signals) assert(!["thinking", "hug", "kiss", "morning", "night", "miss"].includes(row.body), `signal ${row.clientId} is sealed`);
     // The wrapped private keys are there, and useless without a passphrase.
     assert(everything.includes('"kdf":"PBKDF2-SHA256"'));
   });

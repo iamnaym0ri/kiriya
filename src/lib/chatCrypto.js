@@ -12,7 +12,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { apiUrl, authHeaders, isBundledApp } from "./api.js";
 import { previewText } from "../../shared/chatPreview.js";
 import { cachedBytes } from "./mediaCache.js";
-import { CryptoError, aadFor, isSealedMessage, openBytes, openMessage, openPreview, openValue, sealBytes, sealMessage, sealValue } from "./chatCrypto/core.js";
+import { CryptoError, aadFor, isSealedMessage, isSealedReaction, openBytes, openMessage, openPreview, openReaction, openValue, sealBytes, sealMessage, sealReaction, sealValue } from "./chatCrypto/core.js";
 import { chatKeyState, currentKey, ensureChatKeys, hasChatKey, keyFor, subscribeChatKeys } from "./chatCrypto/keyring.js";
 
 export { rememberPassphrase, unlockChatKeys, rewrapForPassphraseChange, ensureChatKeys, chatKeyState } from "./chatCrypto/keyring.js";
@@ -36,8 +36,12 @@ export function useChatKeys() {
 
 // ---------- notification previews ----------
 
-/** The line her notification shows, made on the phone (the server only ever sees it sealed). */
-export const previewLine = (message) => previewText(message, 180);
+/**
+ * The line her notification shows, made on the phone (the server only ever sees it sealed). For a
+ * signal it is the signal's key: the notification extension turns it into that signal's own title,
+ * words, sound and buttons (ios/App/KiriyaNotificationService, KiriyaChatCrypto.swift).
+ */
+export const previewLine = (message) => (message.kind === "tap" ? String(message.body ?? "") : previewText(message, 180));
 
 // ---------- sending ----------
 
@@ -45,11 +49,12 @@ export const previewLine = (message) => previewText(message, 180);
  * Seals a message before it is sent or edited. Takes the request body ({ clientId, kind, body,
  * media, replyTo, … }; for an edit, the original message's clientId and kind) and returns it with
  * `body` sealed, the media entries' private parts sealed and an `enc` field. Signals (kind "tap")
- * stay plain: their body is one of seven known keys. Throws { code: "chat_locked" } when the chat
- * is sealed but this device hasn't been opened with the passphrase yet.
+ * are sealed too (round 3e, 2026-11-30), so the server can't tell a hug from a goodnight. Throws
+ * { code: "chat_locked" } when the chat is sealed but this device hasn't been opened with the
+ * passphrase yet.
  */
 export async function sealOutgoing(message) {
-  if (!message || message.kind === "tap") return message;
+  if (!message) return message;
   await ensureChatKeys();
   const state = chatKeyState();
   const key = currentKey();
@@ -111,15 +116,52 @@ const withoutEnc = ({ enc: _enc, ...rest }) => rest;
 export async function openIncoming(message) {
   if (!message || typeof message !== "object") return message;
   const replyTo = message.replyTo ? await openReply(message.replyTo) : message.replyTo;
-  if (!isSealedMessage(message)) return replyTo === message.replyTo ? message : { ...message, replyTo };
-  if (message.kind === "deleted") return { ...withoutEnc(message), body: "", media: null, replyTo };
+  const reactions = await openReactions(message);
+  const extra = reactions === message.reactions ? {} : { reactions };
+  if (!isSealedMessage(message)) return replyTo === message.replyTo && reactions === message.reactions ? message : { ...message, replyTo, ...extra };
+  if (message.kind === "deleted") return { ...withoutEnc(message), body: "", media: null, replyTo, ...extra };
   if (!hasChatKey(message.enc.k)) await ensureChatKeys();
   try {
     const opened = await openMessage(keyFor, message);
-    return { ...withoutEnc(message), body: opened.body, media: opened.media, replyTo, sealed: true };
+    return { ...withoutEnc(message), body: opened.body, media: opened.media, replyTo, ...extra, sealed: true };
   } catch {
-    return { ...withoutEnc(message), body: "", media: null, replyTo, locked: true };
+    return { ...withoutEnc(message), body: "", media: null, replyTo, ...extra, locked: true };
   }
+}
+
+// ---------- reactions ----------
+
+/**
+ * A reaction as it is sent: sealed under the chat key once the chat is sealed, the emoji as it is
+ * before. Throws { code: "chat_locked" } while this device waits for the passphrase.
+ */
+export async function sealReactionOut({ clientId, role, emoji }) {
+  if (!emoji) return null;
+  await ensureChatKeys();
+  const state = chatKeyState();
+  const key = currentKey();
+  if (state.status === "ready" && key?.key) return sealReaction(key, { clientId, role, emoji });
+  if (state.status === "locked") throw locked();
+  return emoji;
+}
+
+/** One reaction from the server or realtime, opened: the emoji, or null when it can't be read here. */
+export async function openReactionIn(value, { clientId, role }) {
+  if (!isSealedReaction(value)) return typeof value === "string" && value ? value : null;
+  const id = value.split(".")[1];
+  if (!hasChatKey(id)) await ensureChatKeys();
+  return openReaction(keyFor, value, { clientId, role });
+}
+
+async function openReactions(message) {
+  const reactions = message.reactions;
+  if (!reactions || typeof reactions !== "object" || !Object.values(reactions).some(isSealedReaction)) return reactions;
+  const out = {};
+  for (const [role, value] of Object.entries(reactions)) {
+    const emoji = await openReactionIn(value, { clientId: message.clientId, role });
+    if (emoji) out[role] = emoji;
+  }
+  return out;
 }
 
 /** A memory's copy of a message (`snapshot`), opened the same way. */

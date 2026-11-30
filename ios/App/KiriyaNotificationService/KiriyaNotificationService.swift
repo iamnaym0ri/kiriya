@@ -5,7 +5,8 @@ import UserNotifications
 /// Letters and little notes arrive with a drawn envelope, and new jar notes with the jar, so they
 /// look special next to an ordinary chat message. The pictures ship inside this extension, so
 /// nothing is downloaded. Chat messages sealed end to end arrive as "a new message ♡" with their
-/// preview sealed; it's opened here. The server marks those pushes `mutable-content`
+/// preview sealed; it's opened here. Sealed signals arrive as "a little something for you ♡" and get
+/// their own title, words, sound and buttons back here. The server marks those pushes `mutable-content`
 /// (server/push/apns.js); every other push never reaches this code. On any trouble the
 /// notification shows as sent.
 final class NotificationService: UNNotificationServiceExtension {
@@ -38,6 +39,23 @@ final class NotificationService: UNNotificationServiceExtension {
         if kind == "chat", let sealed = content.userInfo["sealed"] as? [String: Any], !KiriyaChatCrypto.previewsHidden,
            let words = KiriyaChatCrypto.preview(sealed), !words.isEmpty {
             content.body = words
+        }
+
+        // A signal sealed end to end (round 3e, 2026-11-30): the server only knew who it was from.
+        // Open which one it is, then give it back its own words, sound and buttons, as the server
+        // used to (KiriyaChatCrypto.swift KiriyaSignals, from shared/taps.js). Signals always showed
+        // their words, chat lock or not, and still do.
+        if kind == "tap", let sealed = content.userInfo["sealed"] as? [String: Any],
+           let signal = KiriyaChatCrypto.signal(sealed), let sender = sealed["s"] as? String,
+           let words = KiriyaSignals.words(signal, sender: sender, from: content.title) {
+            content.title = words.title
+            content.body = words.body
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: KiriyaSignals.sound(signal)))
+            content.categoryIdentifier = KiriyaSignals.category(signal, sender: sender)
+            // The app's own handlers (the heartbeat while open, "Hug back") read which signal it was.
+            var info = content.userInfo
+            info["tap"] = signal
+            content.userInfo = info
         }
 
         if let picture, let attachment = Self.attachment(named: picture) {

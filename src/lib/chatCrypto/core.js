@@ -18,6 +18,7 @@
 // Formats (the Swift side, ios/App/KiriyaShared/KiriyaChatCrypto.swift, reads the same ones):
 //   sealed value   base64url( iv[12] ‖ ciphertext ‖ tag[16] )
 //   message AAD    "kiriya.love/chat/v1|<field>|<sender>|<kind>"   field: message | media | notify
+//   reaction       "v1.<key id>.<sealed { c, e }>", AAD "kiriya.love/chat/v1|reaction|<role>|emoji"
 //   file           iv[12] ‖ ciphertext ‖ tag[16], AAD "kiriya.love/file/v1"
 
 const subtle = globalThis.crypto.subtle;
@@ -315,6 +316,34 @@ export async function openMessage(keyFor, message) {
   if (message.clientId && opened.c !== message.clientId) throw new CryptoError("wrong_message");
   const media = await mapEntries(message.media, (entry) => openEntry(entry, { key, aad: aadFor("media", sender, kind), clientId: opened.c }));
   return { body: typeof opened.t === "string" ? opened.t : "", media, clientId: opened.c };
+}
+
+// ---------- reactions ----------
+// A reaction is sealed like a message (round 3e, Josh 2026-11-30: "every single one of its content"):
+// the emoji and the message it belongs to, under the chat key, with the reacting person in the AAD.
+// On the server it is one opaque string, `v1.<key id>.<sealed { c: the message's clientId, e }>`.
+
+export const SEALED_REACTION = /^v1\.([A-Za-z0-9_-]{1,24})\.([A-Za-z0-9_-]{38,400})$/;
+export const isSealedReaction = (value) => typeof value === "string" && SEALED_REACTION.test(value);
+
+export async function sealReaction({ key, keyId }, { clientId, role, emoji }) {
+  if (!clientId || !ROLES.includes(role) || typeof emoji !== "string" || !emoji) throw new CryptoError("bad_reaction");
+  return `v1.${keyId}.${await sealValue(key, { c: clientId, e: emoji }, aadFor("reaction", role, "emoji"))}`;
+}
+
+/** The emoji of a sealed reaction, or null when it can't be opened here (or belongs elsewhere). */
+export async function openReaction(keyFor, value, { clientId, role }) {
+  const match = typeof value === "string" ? SEALED_REACTION.exec(value) : null;
+  if (!match) return null;
+  const key = await keyFor(match[1]);
+  if (!key) return null;
+  try {
+    const opened = await openValue(key, match[2], aadFor("reaction", role, "emoji"));
+    if (clientId && opened.c !== clientId) return null;
+    return typeof opened.e === "string" && opened.e ? opened.e.slice(0, 16) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The notification preview inside `enc.n`. */

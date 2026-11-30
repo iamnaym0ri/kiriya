@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
-import { and, asc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { schema } from "../db/client.js";
 import { env } from "../env.js";
@@ -159,13 +159,45 @@ export function uploadLinks(media) {
 }
 
 /**
- * Once both of them have a key pair, nothing but signals may arrive plain: a stale app build or a
- * notification Reply from a phone without the key is turned away (it says to open the chat),
- * rather than stored readable.
+ * Signals and reactions sent plain are still taken in for now, and sealed in place by the history
+ * pass moments later (src/lib/chatCrypto/history.js). Round 3e (2026-11-30) seals them, but build 2
+ * of the app seals neither: its widget, Siri and notification buttons, and the chat until its
+ * over-the-air update lands. Set to false once both phones run build 3 (docs/refactor/CHAT-CRYPTO.md).
+ */
+export const PLAIN_SIGNALS_FOR_NOW = true;
+
+const sealedRequired = () => Object.assign(new Error("Open the chat to send this one ♡"), { status: 400, code: "sealed_required" });
+
+/**
+ * Once both of them have a key pair, nothing may arrive plain: a stale app build or a notification
+ * Reply from a phone without the key is turned away (it says to open the chat), rather than stored
+ * readable. (Signals: see PLAIN_SIGNALS_FOR_NOW.)
  */
 export async function refusePlain(db, { kind, enc }) {
-  if (kind === "tap" || enc !== undefined) return;
-  if (await currentKeyId(db)) throw Object.assign(new Error("Open the chat to send this one ♡"), { status: 400, code: "sealed_required" });
+  if (enc !== undefined || (kind === "tap" && PLAIN_SIGNALS_FOR_NOW)) return;
+  if (await currentKeyId(db)) throw sealedRequired();
+}
+
+// A reaction: one emoji as typed (before the chat is sealed), or sealed on the phone,
+// "v1.<key id>.<sealed { c, e }>" (src/lib/chatCrypto/core.js sealReaction).
+export const SEALED_REACTION = /^v1\.[A-Za-z0-9_-]{1,24}\.[A-Za-z0-9_-]{38,400}$/;
+export const reactionValue = z.union([z.string().regex(SEALED_REACTION), z.string().min(1).max(16).refine((value) => !value.startsWith("v1."))]);
+export const isSealedReaction = (value) => typeof value === "string" && SEALED_REACTION.test(value);
+
+/** A plain reaction once the chat is sealed: refused, like a plain message (but see PLAIN_SIGNALS_FOR_NOW). */
+export async function refusePlainReaction(db, emoji) {
+  if (!emoji || isSealedReaction(emoji) || PLAIN_SIGNALS_FOR_NOW) return;
+  if (await currentKeyId(db)) throw sealedRequired();
+}
+
+/**
+ * Nothing else in the chat is kept readable either: a memory's caption (no screen writes one yet)
+ * and the shared sticker shelf (unused; stickers sent in the chat are sealed inside their message)
+ * are turned away once the chat is sealed.
+ */
+export async function refusePlainExtra(db, value) {
+  if (!value) return;
+  if (await currentKeyId(db)) throw Object.assign(new Error("That can't be kept readable in our private chat ♡"), { status: 400, code: "sealed_required" });
 }
 
 // ---------- notifications ----------
@@ -186,6 +218,19 @@ export function sealedNotification(message, from) {
   if (message.enc.n) sealed.n = message.enc.n;
   else if (typeof message.body === "string" && message.body.length <= BODY_IN_PUSH) sealed.b = message.body;
   return { title: from, body: GENERIC, navigate: "/world/chat", kind: "chat", threadId: "chat", messageId: message.id, sealed };
+}
+
+/**
+ * A signal sealed end to end: the server can't tell a hug from a goodnight, so the alert says only
+ * who it's from, and the notification extension opens the sealed key to put back that signal's own
+ * title, words, sound and buttons (ios/App/KiriyaNotificationService, KiriyaChatCrypto.swift
+ * KiriyaSignals). Without the extension (web push), it stays this gentle line.
+ */
+export function sealedTapNotification(message, from) {
+  const sealed = { k: message.enc.k, s: message.sender, t: "tap", c: message.clientId };
+  if (message.enc.n) sealed.n = message.enc.n;
+  else if (typeof message.body === "string" && message.body.length <= BODY_IN_PUSH) sealed.b = message.body;
+  return { title: from, body: "a little something for you ♡", navigate: "/world/chat", kind: "tap", category: "TAP", threadId: "chat", messageId: message.id, sealed };
 }
 
 /** The widget's "last message": the words are opened on the phone (KiriyaShared/KiriyaChatCrypto). */
@@ -226,7 +271,7 @@ export async function pendingWork(db, { limit = 20, after = null, memoriesAfter 
   const rows = await db
     .select()
     .from(schema.chatMessages)
-    .where(and(isNull(schema.chatMessages.deletedAt), ne(schema.chatMessages.kind, "tap"), stale(key), after ? gt(schema.chatMessages.createdAt, new Date(after)) : undefined))
+    .where(and(isNull(schema.chatMessages.deletedAt), stale(key), after ? gt(schema.chatMessages.createdAt, new Date(after)) : undefined))
     .orderBy(asc(schema.chatMessages.createdAt))
     .limit(limit);
   const memories = await db
@@ -236,14 +281,21 @@ export async function pendingWork(db, { limit = 20, after = null, memoriesAfter 
       and(
         eq(schema.memories.kind, "message"),
         or(sql`coalesce(${schema.memories.snapshot}->'enc', 'null'::jsonb) = 'null'::jsonb`, sql`${schema.memories.snapshot}->'enc'->>'k' <> ${key}`),
-        sql`${schema.memories.snapshot}->>'kind' <> 'tap'`,
         memoriesAfter ? gt(schema.memories.createdAt, new Date(memoriesAfter)) : undefined,
       ),
     )
     .orderBy(asc(schema.memories.createdAt))
     .limit(limit);
+  // Reactions still plain, or sealed with a retired key, with the clientId of their message.
+  const reactions = await db
+    .select({ messageId: schema.chatReactions.messageId, role: schema.chatReactions.role, emoji: schema.chatReactions.emoji, clientId: schema.chatMessages.clientId })
+    .from(schema.chatReactions)
+    .innerJoin(schema.chatMessages, eq(schema.chatMessages.id, schema.chatReactions.messageId))
+    .where(and(isNull(schema.chatMessages.deletedAt), sql`NOT starts_with(${schema.chatReactions.emoji}, ${`v1.${key}.`})`))
+    .limit(limit);
   return {
     current: key,
+    reactions: reactions.map((row) => ({ messageId: row.messageId, role: row.role, clientId: row.clientId, emoji: row.emoji, was: row.emoji })),
     messages: rows.map((row) => ({
       id: row.id,
       clientId: row.clientId,
@@ -267,7 +319,15 @@ const sealedMemory = z
     snapshot: z.object({ body: sealedValue.max(SEALED_BODY_MAX), enc: encSchema, media: sealedMedia, clientId: z.string().max(80) }).strict(),
   })
   .strict();
-const batchBody = z.object({ device: z.string().max(80), messages: z.array(sealedRow).max(40).default([]), memories: z.array(sealedMemory).max(40).default([]) }).strict();
+const sealedReactionRow = z.object({ messageId: z.string().uuid(), role: z.enum(ROLES), was: z.string().max(420), emoji: z.string().regex(SEALED_REACTION) }).strict();
+const batchBody = z
+  .object({
+    device: z.string().max(80),
+    messages: z.array(sealedRow).max(40).default([]),
+    memories: z.array(sealedMemory).max(40).default([]),
+    reactions: z.array(sealedReactionRow).max(40).default([]),
+  })
+  .strict();
 
 /**
  * Stores a batch the device sealed. Each row is written only if it is still what the device read
@@ -285,7 +345,7 @@ export async function storeSealed(db, role, input, { after = (task) => task(), n
   for (const item of data.messages) {
     if (item.enc.k !== key) continue;
     const [row] = await db.select().from(schema.chatMessages).where(eq(schema.chatMessages.id, item.id));
-    if (!row || row.deletedAt || row.kind === "tap" || fingerprint(row.body, row.enc) !== item.was) continue;
+    if (!row || row.deletedAt || fingerprint(row.body, row.enc) !== item.was) continue;
     await db.update(schema.chatMessages).set({ body: item.body, enc: item.enc, media: item.media }).where(eq(schema.chatMessages.id, item.id));
     const kept = new Set(uploadLinks(item.media));
     for (const link of uploadLinks(row.media)) if (!kept.has(link)) dropped.add(link);
@@ -300,6 +360,16 @@ export async function storeSealed(db, role, input, { after = (task) => task(), n
     const kept = new Set(uploadLinks(item.snapshot.media));
     for (const link of uploadLinks(row.snapshot.media)) if (!kept.has(link)) dropped.add(link);
     sealed++;
+  }
+  for (const item of data.reactions) {
+    if (!item.emoji.startsWith(`v1.${key}.`)) continue;
+    // Written only if that person's reaction is still what the device read.
+    const updated = await db
+      .update(schema.chatReactions)
+      .set({ emoji: item.emoji })
+      .where(and(eq(schema.chatReactions.messageId, item.messageId), eq(schema.chatReactions.role, item.role), eq(schema.chatReactions.emoji, item.was)))
+      .returning({ messageId: schema.chatReactions.messageId });
+    sealed += updated.length;
   }
   await writeKv(db, MIGRATION_KEY, { role, device: data.device, until: now.getTime() + LEASE_MS });
   if (dropped.size) await after(() => forgetUploads(db, [...dropped]));

@@ -233,7 +233,10 @@ export default function NativeApp() {
     else if (next.action === "pull-note") navigate(appPath("/world/mail?jar=pull"));
     else if (next.action === "heart") {
       const clientId = `q-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
-      api("/me/chat/messages", { method: "POST", body: { clientId, kind: "tap", body: "thinking" } })
+      // Sealed like every signal (src/lib/chatCrypto.js), so the server never learns which one.
+      import("../lib/chatCrypto.js")
+        .then(({ sealOutgoing }) => sealOutgoing({ clientId, kind: "tap", body: "thinking" }))
+        .then((body) => api("/me/chat/messages", { method: "POST", body }))
         .then(() => {
           haptic("success");
           queryClient.invalidateQueries({ queryKey: ["me", "chat"] });

@@ -33,6 +33,7 @@ import {
   unreadMessages,
 } from "../lib/chat.js";
 import { ablyConfigured, realtimeToken } from "../lib/realtime.js";
+import { reactionValue } from "../lib/chatKeys.js";
 
 // The private chat (mounted at /api/me/chat behind a kiriya/admin session) and "our memories"
 // (/api/me/memories). docs/refactor/PLAN.md phase 4.
@@ -109,10 +110,15 @@ chatRoutes.delete("/messages/:id", async (c) => {
 
 chatRoutes.put("/messages/:id/reaction", async (c) => {
   const id = uuid.safeParse(c.req.param("id"));
-  const body = z.object({ emoji: z.string().min(1).max(16).nullable() }).strict().safeParse(await c.req.json().catch(() => null));
+  // One emoji, or (once the chat is sealed) the phone's sealed copy of it (server/lib/chatKeys.js).
+  const body = z.object({ emoji: reactionValue.nullable() }).strict().safeParse(await c.req.json().catch(() => null));
   if (!id.success || !body.success) return c.json({ error: "bad_reaction", message: "That reaction didn’t stick." }, 400);
-  const result = await react(await getDb(), role(c), id.data, body.data.emoji);
-  return result ? c.json(result) : c.json({ error: "not_found", message: "That message isn’t here." }, 404);
+  try {
+    const result = await react(await getDb(), role(c), id.data, body.data.emoji);
+    return result ? c.json(result) : c.json({ error: "not_found", message: "That message isn’t here." }, 404);
+  } catch (error) {
+    return fail(c, error, "That reaction didn’t stick.");
+  }
 });
 
 chatRoutes.post("/read", async (c) => c.json(await markRead(await getDb(), role(c))));

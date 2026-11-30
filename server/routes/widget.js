@@ -257,7 +257,12 @@ export async function appSnapshot(db, person) {
 widgetRoutes.get("/app", async (c) => c.json(await appSnapshot(await getDb(), c.get("person"))));
 
 const clientId = z.string().regex(/^[\w-]{8,80}$/);
-const tapBody = z.object({ kind: z.enum(TAPS.map((tap) => tap.key)), clientId: clientId.optional() }).strict();
+// A signal: plain from app build 2, sealed on the phone from build 3 (KiriyaChatCrypto.swift sealTap),
+// when only the phones know which one it is.
+const tapBody = z.union([
+  z.object({ kind: z.enum(TAPS.map((tap) => tap.key)), clientId: clientId.optional() }).strict(),
+  z.object({ body: z.string().regex(/^[A-Za-z0-9_-]{38,400}$/), enc: encSchema, clientId }).strict(),
+]);
 // A reply sealed on the phone (KiriyaShared/KiriyaChatCrypto.swift) carries `enc` and a longer, opaque `text`.
 const replyBody = z
   .object({ text: z.string().trim().min(1).max(16000), enc: encSchema.optional(), replyTo: z.string().uuid().nullable().optional(), clientId: clientId.optional() })
@@ -276,7 +281,7 @@ async function sendFromPhone(c, schemaFor, toMessage) {
 }
 
 /** A widget button, "♡ back" on a notification, or Siri: one of the little taps. */
-widgetRoutes.post("/tap", (c) => sendFromPhone(c, tapBody, (data) => ({ kind: "tap", body: data.kind })));
+widgetRoutes.post("/tap", (c) => sendFromPhone(c, tapBody, (data) => (data.enc ? { kind: "tap", body: data.body, enc: data.enc } : { kind: "tap", body: data.kind })));
 
 /** Reply typed straight into a chat notification. */
 widgetRoutes.post("/reply", (c) => sendFromPhone(c, replyBody, (data) => ({ kind: "text", body: data.text, replyTo: data.replyTo ?? null, ...(data.enc ? { enc: data.enc } : {}) })));

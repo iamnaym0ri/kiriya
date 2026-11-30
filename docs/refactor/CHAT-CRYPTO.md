@@ -45,13 +45,29 @@ everything. If both passphrases were ever lost, old messages couldn't be recover
 - files: each photo, video, poster and voice note has its own random AES-256-GCM key; the uploaded
   bytes are `iv ‖ ciphertext ‖ tag` (`application/octet-stream`), and the key travels inside the
   sealed message. Her chat background photo is sealed the same way (`prefs.backgroundKey`).
-- signals ("thinking of you" taps) stay plain: their body is one of seven known keys.
+- signals ("thinking of you" taps) are sealed too since round 3e (2026-11-30, Josh: "every single one
+  of its content"): `body` = sealed `{ c, t: <signal key> }`, `enc.n` = the same key sealed for the
+  notification (AAD kind `tap`). The phones and the Swift code (`KiriyaChatCrypto.sealTap`) seal them.
+- reactions are sealed since round 3e: `chat_reactions.emoji` holds `v1.<key id>.<sealed { c: the
+  message's clientId, e: emoji }>`, AAD `kiriya.love/chat/v1|reaction|<role>|emoji`, so a reaction
+  can't be moved to another message or passed off as the other person's.
 
 ## What the server still sees
 
-Who sent what kind of message when, reactions (emoji), read times, reply links, taps, the number of
-photos in an album and their sizes, voice note and video lengths, and the opaque blobs. Letters,
-little notes and jar notes are not part of the chat and stay as they were.
+Who sent what kind of message when (a signal shows as "a signal", not which one), that someone
+reacted (not with what), read times, reply links, the number of photos in an album and their sizes,
+voice note and video lengths, and the opaque blobs. Letters, little notes and jar notes are not part
+of the chat and stay as they were. GIF searches go through the server to GIPHY as typed.
+
+Nothing else in the chat can be kept readable once it is sealed: a memory's caption (no screen
+writes one yet) and the shared sticker shelf (unused; stickers sent in the chat are sealed inside
+their message) are refused (`refusePlainExtra`).
+
+**Transition (2026-11-30).** Build 2 of the app sends signals from its widget, Siri and notification
+buttons plain, and the chat sent signals and reactions plain until its over-the-air update. Until
+both phones run build 3, the server still takes plain signals and reactions
+(`PLAIN_SIGNALS_FOR_NOW` in server/lib/chatKeys.js), and the history pass seals them in place
+moments later. Then set it to false, so they are refused like plain messages.
 
 ## Before both keys exist, and the history pass
 
@@ -67,7 +83,14 @@ memory points at it. Each row is written only if it is still what the device rea
 The server sends `title: <name>`, `body: "a new message ♡"`, `mutable-content` and `sealed: { k,
 s, t, c, n }`. The notification service extension opens `n` with the Keychain's chat key and shows
 the words, unless the chat lock hides previews (App Group flag `chatHidePreviews`). Web push can only
-say "a new message ♡". The widget snapshot's last message is sealed the same way
+say "a new message ♡".
+
+A sealed signal arrives as `title: <name>`, `body: "a little something for you ♡"`, sound `tap.caf`,
+category `TAP`. The extension opens which signal it is and gives it back its own title and words,
+its sound (`SignalsWidget-<key>.caf`), its buttons (`TAP_<KEY>`, `TAP_HUG_FOR_JOSH`) and `tap` in
+`userInfo`, exactly as the server used to word it. The words are a generated copy of shared/taps.js
+in KiriyaChatCrypto.swift (`node scripts/signal-words-swift.mjs --write` after changing taps.js;
+scripts/test-chat-signals.mjs checks they match). The widget snapshot's last message is sealed the same way
 (`ChatLast.words`). A Reply typed into a notification is sealed natively before it goes.
 
 ## Threat model, plainly
@@ -91,6 +114,9 @@ say "a new message ♡". The widget snapshot's last message is sealed the same w
 (PGlite, network off): both directions, replies, edits, albums with videos and posters, voice notes,
 GIFs, the push payload (size and contents), the widget, memories, a notification reply sealed the
 way Swift does it, a fresh device, Josh's preview of her side, a passphrase change, an admin reset,
-the history pass (files included), wrong keys and tampering failing safely, and a database dump with
-nothing readable. Swift ↔ JS interop was checked by hand (2026-11-27): each opens the other's
+the history pass (files included, old signals and reactions too), sealed signals and reactions (their
+push carries no signal name, a widget signal sealed the Swift way, a reaction that can't be moved or
+re-attributed), wrong keys and tampering failing safely, and a database dump with nothing readable.
+scripts/test-chat-signals.mjs keeps the iPhone's signal words, buttons and sounds the same as the
+server's. Swift ↔ JS interop was checked by hand (2026-11-27): each opens the other's
 messages and refuses a wrong sender.

@@ -241,7 +241,11 @@ try {
     assert.deepEqual([sealedText.body.length, sealedText.enc], [9000, enc]);
     await send(her, { kind: "text", body: "A".repeat(9000) }, 400);
     await send(her, { kind: "text", body: "x", enc: { blob: "A".repeat(5000) } }, 400);
-    await send(her, { kind: "tap", body: "hug", enc }, 400);
+    // Signals are sealed too since round 3e (2026-11-30): opaque here, and still no media.
+    const sealedTap = await send(her, { kind: "tap", body: "c2VhbGVkLXNpZ25hbA", enc });
+    assert.deepEqual([sealedTap.kind, sealedTap.body, sealedTap.enc], ["tap", "c2VhbGVkLXNpZ25hbA", enc]);
+    await send(her, { kind: "tap", body: "c2VhbGVkLXNpZ25hbA", enc, media: { url: "x" } }, 400);
+    await send(her, { kind: "tap", body: "not-a-signal" }, 400);
     const album = await send(her, { kind: "image", body: "c2VhbGVk", enc, media: { items: [{ type: "image", url: "/api/uploads/media?path=chat%2F400-ab12cd34.bin", width: 800, height: 600, mime: "image/webp", sealed: "a2V5" }] } });
     assert.equal(album.media.items[0].sealed, "a2V5");
     await send(her, { kind: "gif", body: "", enc, media: { sealed: "Z2lm", width: 480, height: 270 } });

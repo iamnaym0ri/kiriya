@@ -9,7 +9,7 @@ import { notificationPreview } from "./loveNotes.js";
 import { publish } from "./realtime.js";
 import { sendToSubscribers } from "../push/webpush.js";
 import { interceptTestSend } from "./appTestMode.js";
-import { forgetUploads, refusePlain, sealedNotification } from "./chatKeys.js";
+import { forgetUploads, reactionValue, refusePlain, refusePlainExtra, refusePlainReaction, sealedNotification, sealedTapNotification } from "./chatKeys.js";
 import { previewText } from "../../shared/chatPreview.js";
 
 // The private chat between Kiriya ("kiriya") and Josh ("admin"), docs/refactor/PLAN.md phase 4.
@@ -124,7 +124,9 @@ export const sendSchema = z
   .superRefine((input, ctx) => {
     const isSealed = input.enc !== undefined;
     if (input.kind === "text" && !input.body.trim()) ctx.addIssue({ code: "custom", message: "empty" });
-    if (input.kind === "tap" && (isSealed || !tapByKey[input.body])) ctx.addIssue({ code: "custom", message: "unknown tap" });
+    // A signal: one of the known keys, or sealed on the phone (round 3e), when nothing here can tell which.
+    if (input.kind === "tap" && !isSealed && !tapByKey[input.body]) ctx.addIssue({ code: "custom", message: "unknown tap" });
+    if (input.kind === "tap" && input.media !== undefined && input.media !== null) ctx.addIssue({ code: "custom", message: "bad media" });
     if (!isSealed && input.body.length > TEXT_MAX) ctx.addIssue({ code: "custom", message: "too long" });
     if (MEDIA[input.kind] && !mediaOk(input.kind, input.media, isSealed)) ctx.addIssue({ code: "custom", message: "bad media" });
     if (!isSealed && ["image", "gif", "sticker", "voice"].includes(input.kind) && input.body.length > CAPTION_MAX) ctx.addIssue({ code: "custom", message: "caption too long" });
@@ -270,7 +272,8 @@ export async function chatSummary(db, role) {
 
 export function chatNotification(message, from) {
   // Sealed (end to end): the words are only on the phones; the notification carries them sealed.
-  if (message.enc && message.kind !== "tap") return sealedNotification(message, from);
+  if (message.enc && message.kind === "tap") return sealedTapNotification(message, from);
+  if (message.enc) return sealedNotification(message, from);
   if (message.kind === "tap") {
     const tap = tapByKey[message.body];
     // Each of them in their own words (shared/taps.js), with the buttons that go with them.
@@ -413,8 +416,11 @@ async function forgetFiles(urls) {
 }
 
 export async function react(db, role, messageId, emoji) {
+  if (emoji && !reactionValue.safeParse(emoji).success) throw Object.assign(new Error("That reaction didn’t stick."), { status: 400 });
   const [message] = await db.select({ id: schema.chatMessages.id }).from(schema.chatMessages).where(eq(schema.chatMessages.id, messageId));
   if (!message) return null;
+  // Sealed on the phone once the chat is (src/lib/chatCrypto/core.js sealReaction): opaque here.
+  await refusePlainReaction(db, emoji);
   if (!emoji) await db.delete(schema.chatReactions).where(and(eq(schema.chatReactions.messageId, messageId), eq(schema.chatReactions.role, role)));
   else
     await db
@@ -552,6 +558,8 @@ export async function listStickers(db) {
 }
 export async function addSticker(db, role, { url, label = "" }) {
   if (!isUploadUrl(url, ["stickers"])) throw Object.assign(new Error("bad sticker"), { status: 400 });
+  // A shared shelf the server could read: closed once the chat is sealed (stickers sent in the chat are sealed in their message).
+  await refusePlainExtra(db, true);
   const [row] = await db.insert(schema.chatStickers).values({ url, label: String(label).slice(0, 60), createdBy: role }).returning();
   return row;
 }
@@ -589,6 +597,8 @@ const memoryKind = z.enum(["message", "note", "letter", "jar"]);
 export async function addMemory(db, role, { kind, sourceId, caption = "" }) {
   memoryKind.parse(kind);
   if (typeof sourceId !== "string" || sourceId.length > 80) throw Object.assign(new Error("bad source"), { status: 400 });
+  // No screen writes a caption yet; once the chat is sealed, one would have to come sealed too.
+  await refusePlainExtra(db, String(caption ?? "").trim());
   const snapshot = await snapshotOf(db, role, kind, sourceId);
   if (!snapshot) throw Object.assign(new Error("That can't be saved."), { status: 404 });
   const [row] = await db

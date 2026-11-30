@@ -1,13 +1,13 @@
 // Sealing the plain history in place. Messages (and memories of them) from before both of them had
 // a key pair are plain on the server, and messages sealed with a key that a reset retired need the
-// new one. Whichever device holds the key does it, a few at a time, while the chat is open:
+// new one. Signals and reactions too, since round 3e (2026-11-30). Whichever device holds the key does it, a few at a time, while the chat is open:
 // - photos, videos and voice notes are fetched, sealed with their own key and uploaded again; the
 //   server deletes the plain copy once nothing points at it (server/lib/chatKeys.js storeSealed);
 // - a lease keeps two devices from doing it at once, and the server writes a row only if it is
 //   still what the device read.
 import { api } from "../api.js";
 import { viewingAs } from "../viewAs.js";
-import { isSealedMessage, openMessage, sealBytes, sealMessage } from "./core.js";
+import { isSealedMessage, openMessage, openReaction, sealBytes, sealMessage, sealReaction, isSealedReaction } from "./core.js";
 import { chatKeyState, currentKey, ensureChatKeys, keyFor } from "./keyring.js";
 
 const DEVICE_KEY = "kiriya:chat-device";
@@ -87,6 +87,13 @@ async function sealMemory(memory, ctx) {
   return { id: memory.id, was: memory.was, snapshot: { body: sealed.body, enc: sealed.enc, media: sealed.media, clientId } };
 }
 
+/** A reaction still plain (or on a retired key), sealed with the current key for the same person. */
+async function sealOldReaction(reaction) {
+  const emoji = isSealedReaction(reaction.emoji) ? await openReaction(keyFor, reaction.emoji, { clientId: reaction.clientId, role: reaction.role }) : reaction.emoji;
+  if (!emoji) throw new Error("cant_open");
+  return { messageId: reaction.messageId, role: reaction.role, was: reaction.was, emoji: await sealReaction(currentKey(), { clientId: reaction.clientId, role: reaction.role, emoji }) };
+}
+
 let running = null;
 
 /**
@@ -119,7 +126,8 @@ async function rounds(job) {
     const query = new URLSearchParams({ ...(after ? { after } : {}), ...(memoriesAfter ? { memoriesAfter } : {}) });
     const work = await api(`/me/chat/keys/pending${query.size ? `?${query}` : ""}`);
     if (!work.current || work.current !== chatKeyState().current) break;
-    if (!work.messages.length && !work.memories.length) break;
+    const oldReactions = work.reactions ?? [];
+    if (!work.messages.length && !work.memories.length && !oldReactions.length) break;
     if (!job.claimed) {
       const lease = await api("/me/chat/keys/claim", { method: "POST", body: { device: device() } });
       if (!lease.ok) return { sealed: job.sealed, skipped: job.skipped, busy: true };
@@ -141,10 +149,20 @@ async function rounds(job) {
         job.skipped++;
       }
     }
+    const reactions = [];
+    for (const reaction of oldReactions) {
+      try {
+        reactions.push(await sealOldReaction(reaction));
+      } catch {
+        job.skipped++;
+      }
+    }
     after = work.messages.at(-1)?.createdAt ?? after;
     memoriesAfter = work.memories.at(-1)?.createdAt ?? memoriesAfter;
-    if (messages.length || memories.length) {
-      const result = await api("/me/chat/keys/sealed", { method: "POST", body: { device: device(), messages, memories } });
+    // Reactions come in one go (there are only ever a few); a second round would see none left.
+    if (oldReactions.length && !reactions.length && !work.messages.length && !work.memories.length) break;
+    if (messages.length || memories.length || reactions.length) {
+      const result = await api("/me/chat/keys/sealed", { method: "POST", body: { device: device(), messages, memories, ...(reactions.length ? { reactions } : {}) } });
       job.sealed += result.sealed;
       job.onProgress({ sealed: job.sealed, skipped: job.skipped });
     }

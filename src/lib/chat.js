@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api.js";
-import { openIncoming, sealFile, sealOutgoing } from "./chatCrypto.js";
+import { openIncoming, openReactionIn, sealFile, sealOutgoing, sealReactionOut } from "./chatCrypto.js";
 import { forgetChat, loadChat, rememberRaw, saveChat } from "./chatCache.js";
 import { uploadFile } from "./uploads.js";
 import { viewingAs } from "./viewAs.js";
@@ -186,6 +186,9 @@ export function updateMessage(queryClient, id, change) {
   );
 }
 
+/** A message in what's loaded, by its id. */
+const findMessage = (queryClient, id) => flatten(queryClient.getQueryData(chatKey)).find((m) => m.id === id) ?? null;
+
 function removeMessage(queryClient, id) {
   queryClient.setQueryData(chatKey, (data) => data && { ...data, pages: data.pages.map((page) => ({ ...page, messages: page.messages.filter((m) => m.id !== id) })) });
 }
@@ -269,14 +272,18 @@ export function useChatLive({ live, me, enabled = true }) {
           on("edited", () => catchUp());
           // The theme or background changed (theirs together), or their bubbles or typing style.
           on("look", () => queryClient.invalidateQueries({ queryKey: chatPrefsKey }));
-          on("reaction", ({ data }) =>
+          // Reactions travel sealed (src/lib/chatCrypto.js): opened here before they're shown.
+          on("reaction", async ({ data }) => {
+            const target = findMessage(queryClient, data.messageId);
+            if (!target) return;
+            const emoji = data.emoji ? await openReactionIn(data.emoji, { clientId: target.clientId, role: data.role }).catch(() => null) : null;
             updateMessage(queryClient, data.messageId, (m) => {
               const reactions = { ...m.reactions };
-              if (data.emoji) reactions[data.role] = data.emoji;
+              if (emoji) reactions[data.role] = emoji;
               else delete reactions[data.role];
               return { ...m, reactions };
-            }),
-          );
+            });
+          });
           on("deleted", ({ data }) => updateMessage(queryClient, data.id, gone));
           on("read", ({ data }) => setFirstPage(queryClient, (page) => ({ ...page, reads: { ...page.reads, [data.role]: data.at } })));
           on("typing", (message) => message.clientId !== me && showTyping(!message.data?.stop));
@@ -539,7 +546,11 @@ export function useDeleteMessage() {
 export function useReact() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, emoji }) => api(`/me/chat/messages/${id}/reaction`, { method: "PUT", body: { emoji } }),
+    mutationFn: async ({ id, emoji, me }) => {
+      // Sealed under the chat key, bound to this message and this person (src/lib/chatCrypto.js).
+      const value = emoji ? await sealReactionOut({ clientId: findMessage(queryClient, id)?.clientId, role: me, emoji }) : null;
+      return api(`/me/chat/messages/${id}/reaction`, { method: "PUT", body: { emoji: value } });
+    },
     onMutate: ({ id, emoji, me }) =>
       updateMessage(queryClient, id, (m) => {
         const reactions = { ...m.reactions };
