@@ -615,11 +615,13 @@
 .chat .msg.msg--quote[data-side="theirs"] {
   padding-left: 23px;
 }
+/* It stops short of both messages (Josh, 2026-11-30): a small gap after the quote's edge and above
+   the reply, so it points from one to the other without touching either. */
 .msg[data-quoted] > .msg__thread {
   position: absolute;
   top: calc(var(--thread-up, 26px) * -1);
-  width: 16px;
-  height: calc(var(--thread-up, 26px) + 12px);
+  width: 10px;
+  height: max(4px, calc(var(--thread-up, 26px) - 6px));
   border: 0 solid var(--thread-color);
   pointer-events: none;
   --thread-color: color-mix(in srgb, var(--chat-theirs-ink) 32%, var(--chat-theirs));
