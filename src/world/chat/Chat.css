@@ -1950,12 +1950,29 @@
 .composer__signal:active {
   transform: scale(0.84);
 }
-.composer__field .composer__signal + .composer__rich,
-.composer__field .composer__signal + textarea {
+.composer__field .composer__signal + .composer__input :is(.composer__rich, textarea, .composer__placeholder) {
   padding-left: 3px;
 }
-.composer__field .composer__signal + .composer__rich[data-empty]::before {
-  left: 3px;
+/* The field and its placeholder in one grid cell: a placeholder too long for a narrow phone wraps,
+   and the field grows to fit it (never cut off). */
+.composer__input {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.composer__input > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.composer__placeholder {
+  align-self: start;
+  padding: 11px 14px;
+  color: color-mix(in srgb, var(--chat-field-ink) 42%, transparent);
+  font: 16px/1.3 var(--font-ui);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 /* The eye: open, the words go as they are; shut, as a spoiler (the field shimmers faintly). */
 .composer__eye[aria-pressed="true"] {

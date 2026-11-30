@@ -459,7 +459,7 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
   const canSend = hasText || ready || Boolean(editing);
   const keepFocus = (event) => event.preventDefault();
   const replyName = replyTo ? (replyTo.sender === me ? "your message" : names?.[other]) : "";
-  const placeholder = editing?.kind === "image" ? "add a caption" : hideWords && !editing ? (photosReady ? "hidden caption…" : "a spoiler…") : photosReady ? "add a caption…" : "talk to me baby";
+  const placeholder = editing?.kind === "image" ? "add a caption" : hideWords && !editing ? "secret ? (>ᴗ•)" : photosReady ? "add a caption…" : "talk to me baby";
 
   return (
     <div
@@ -605,11 +605,14 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
                   <RedHeart size={21} className="composer__heart" />
                 </button>
               )}
+              {/* The field and its placeholder share one cell, so a long placeholder wraps and the field
+                  grows to fit it, instead of being cut off. */}
+              <div className="composer__input" onClick={(event) => event.target === event.currentTarget && field.current?.focus()}>
               {rich ? (
                 <RichField
                   ref={field}
                   label="Message"
-                  placeholder={placeholder}
+                  placeholder=""
                   empty={!text}
                   onFocus={() => {
                     setPanel(null);
@@ -634,7 +637,6 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
                 rows={1}
                 value={text}
                 maxLength={editing?.kind === "image" || ready ? undefined : TEXT_MAX}
-                placeholder={placeholder}
                 aria-label="Message"
                 enterKeyHint="send"
                 onFocus={() => {
@@ -664,6 +666,12 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
                 }}
               />
               )}
+              {!text && (
+                <span className="composer__placeholder" aria-hidden="true">
+                  {placeholder}
+                </span>
+              )}
+              </div>
             </div>
           </>
         )}
