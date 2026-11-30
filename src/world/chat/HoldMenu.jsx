@@ -11,7 +11,7 @@ import { canSave, saveLabel } from "./savePhotos.js";
 const time = (iso) =>
   new Date(iso).toLocaleString("en-SG", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Singapore" }).toLowerCase();
 
-export function HoldMenu({ held, me, preview, reactions = [], onPickEmoji, onClose, onReact, onReply, onEdit, onCopy, onSavePhotos, onSave, onDelete }) {
+export function HoldMenu({ held, me, preview, reactions = [], saved = false, onPickEmoji, onClose, onReact, onReply, onEdit, onCopy, onSavePhotos, onSave, onDelete }) {
   const { message, element } = held;
   const mine = message.sender === me;
   // Reactions are for the other person's messages only (Josh, 2026-11-30).
@@ -136,8 +136,8 @@ export function HoldMenu({ held, me, preview, reactions = [], onPickEmoji, onClo
             </button>
           )}
           {!preview && !message.locked && (
-            <button type="button" onClick={() => close(onSave)}>
-              save to our memories <ChatIcon name="save" size={20} />
+            <button type="button" disabled={saved} onClick={() => close(onSave)}>
+              {saved ? "in our memories" : "save to our memories"} <ChatIcon name="memories" size={20} />
             </button>
           )}
           {mine && !preview &&

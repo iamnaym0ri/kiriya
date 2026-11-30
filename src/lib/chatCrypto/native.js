@@ -85,3 +85,17 @@ export async function nativePickEmoji() {
   const { emoji } = await plugin.pickEmoji().catch(() => ({}));
   return typeof emoji === "string" && emoji ? emoji : null;
 }
+
+// ---------- installing a new build in one tap (app build 8 on) ----------
+
+/** Whether this app build steps aside to the Home Screen once "Install" is answered (KiriyaChatPlugin installUpdate). */
+export function canInstallInPlace() {
+  if (!nativeChatAvailable()) return false;
+  const header = globalThis.Capacitor?.PluginHeaders?.find?.((plugin) => plugin.name === "KiriyaChat");
+  return Boolean(header?.methods?.some?.((method) => method.name === "installUpdate"));
+}
+
+export async function installInPlace(url) {
+  const { opened } = await plugin.installUpdate({ url }).catch(() => ({ opened: false }));
+  return Boolean(opened);
+}

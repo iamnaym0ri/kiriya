@@ -2,7 +2,7 @@ import apn from "@parse/node-apn";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { schema } from "../db/client.js";
 import { env } from "../env.js";
-import { tapByKey } from "../../shared/taps.js";
+import { tapByKey, tapSound } from "../../shared/taps.js";
 
 // Native notifications for the kiriya.love iPhone app, through Apple's push service with a
 // token-based .p8 key (no certificates to renew). Ad hoc builds use the production gateway; a build
@@ -78,7 +78,7 @@ export function apnsNotification({ title, body, navigate = "/world", kind = null
   note.alert = { title: title.slice(0, 60), body: body.slice(0, 160) };
   // Each signal has its own sound in the app (ios/App/App/Sounds): the same soft heartbeat she learns,
   // then a little tail that says which. An app build without them plays the default sound.
-  note.sound = signal ? `SignalsWidget-${signal}.caf` : style.sound ?? "default";
+  note.sound = signal ? tapSound(signal) : style.sound ?? "default";
   if (Number.isInteger(badge)) note.badge = badge;
   note.pushType = "alert";
   note.priority = 10;

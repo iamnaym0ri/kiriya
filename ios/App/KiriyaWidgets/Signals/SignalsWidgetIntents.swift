@@ -8,12 +8,12 @@ extension SignalsWidgetSignal: AppEnum {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Little signal"
     static var caseDisplayRepresentations: [SignalsWidgetSignal: DisplayRepresentation] = [
         .thinking: DisplayRepresentation(title: "♡ thinking of you", subtitle: "(˘︶˘)♡"),
+        .love: DisplayRepresentation(title: "🩷 I love you", subtitle: "(˘ε˘)♡"),
         .hug: DisplayRepresentation(title: "🫂 a big hug", subtitle: "(っ´▽`)っ"),
         .kiss: DisplayRepresentation(title: "😘 a kiss", subtitle: "(˘ ³˘)♥"),
-        .morning: DisplayRepresentation(title: "☀️ good morning", subtitle: "(＾▽＾)ノ"),
+        .miss: DisplayRepresentation(title: "😖 miss you", subtitle: "(｡•︿•｡)"),
         .night: DisplayRepresentation(title: "🌙 goodnight", subtitle: "(－ω－)zZ"),
-        .miss: DisplayRepresentation(title: "🥺 miss you", subtitle: "(｡•︿•｡)"),
-        .water: DisplayRepresentation(title: "💧 drink some water", subtitle: "(˘▽˘)っ旦"),
+        .eat: DisplayRepresentation(title: "🍙 eat something", subtitle: "(˘ω˘)っ🍙"),
     ]
 }
 
@@ -71,7 +71,7 @@ struct SignalsWidgetConfigurationIntent: WidgetConfigurationIntent {
     @Parameter(title: "First", default: .thinking)
     var first: SignalsWidgetSignal
 
-    @Parameter(title: "Second", default: .hug)
+    @Parameter(title: "Second", default: .love)
     var second: SignalsWidgetSignal
 
     @Parameter(title: "Third", default: .kiss)

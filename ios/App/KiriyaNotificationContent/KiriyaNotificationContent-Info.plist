@@ -40,6 +40,8 @@
 				<string>TAP_NIGHT</string>
 				<string>TAP_MISS</string>
 				<string>TAP_WATER</string>
+				<string>TAP_LOVE</string>
+				<string>TAP_EAT</string>
 			</array>
 			<key>UNNotificationExtensionInitialContentSizeRatio</key>
 			<real>0.8</real>

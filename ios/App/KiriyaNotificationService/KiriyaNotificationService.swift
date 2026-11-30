@@ -52,7 +52,8 @@ final class NotificationService: UNNotificationServiceExtension {
             content.title = words.title
             content.body = words.body
             content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: KiriyaSignals.sound(signal)))
-            content.categoryIdentifier = KiriyaSignals.category(signal, sender: sender)
+            // An answer to one of theirs is answered no further (Josh, 2026-11-30): no buttons, no card.
+            content.categoryIdentifier = found.answers == nil ? KiriyaSignals.category(signal, sender: sender) : ""
             // The app's own handlers (the heartbeat while open, "Hug back") read which signal it was.
             var info = content.userInfo
             info["tap"] = signal

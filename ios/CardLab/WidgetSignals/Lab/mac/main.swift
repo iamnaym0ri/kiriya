@@ -79,7 +79,7 @@ func run() {
         let rows: [(String, [LabOverview.Item?])] = [
             ("Home Screen · small (she picks four, two or one in Edit Widget) and medium", [
                 item("small · four", LabScene(id: "a", family: .small, entry: e(.four, SignalsWidgetSignal.defaults, nil, true))),
-                item("small · two", LabScene(id: "b", family: .small, entry: e(.two, [.morning, .night], nil, true))),
+                item("small · two", LabScene(id: "b", family: .small, entry: e(.two, [.love, .night], nil, true))),
                 item("small · one big one", LabScene(id: "c", family: .small, entry: e(.one, [.hug], nil, true))),
                 item("medium", LabScene(id: "d", family: .medium, entry: e(.four, SignalsWidgetSignal.defaults, nil, true))),
             ]),

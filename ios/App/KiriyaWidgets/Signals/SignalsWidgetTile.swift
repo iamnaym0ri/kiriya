@@ -618,7 +618,6 @@ extension SignalsWidgetSignal {
     /// For the large widget's pairs: the full label where it fits on one line.
     var rowLabel: String {
         switch self {
-        case .water: return "drink water"
         default: return label
         }
     }
@@ -627,12 +626,12 @@ extension SignalsWidgetSignal {
     var tinyLabel: String {
         switch self {
         case .thinking: return "thinking"
+        case .love: return "love u"
         case .hug: return "hug"
         case .kiss: return "kiss"
-        case .morning: return "morning"
-        case .night: return "night"
         case .miss: return "miss u"
-        case .water: return "water"
+        case .night: return "night"
+        case .eat: return "eat"
         }
     }
 }

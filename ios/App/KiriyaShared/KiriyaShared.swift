@@ -115,15 +115,18 @@ enum KiriyaStore {
     }
 }
 
-/// The seven one-tap messages (shared/taps.js). Keys are what the server expects.
+/// The one-tap messages (shared/taps.js; the first seven are today's). Keys are what the server expects.
 enum TapCatalog {
     static let all: [(key: String, emoji: String, label: String)] = [
         ("thinking", "♡", "thinking of you"),
+        ("love", "🩷", "I love you"),
         ("hug", "🫂", "a hug"),
         ("kiss", "😘", "a kiss"),
-        ("morning", "☀️", "good morning"),
+        ("miss", "😖", "miss you"),
         ("night", "🌙", "goodnight"),
-        ("miss", "🥺", "miss you"),
+        ("eat", "🍙", "eat something"),
+        // retired (2026-11-30): only old signals name them
+        ("morning", "☀️", "good morning"),
         ("water", "💧", "drink some water"),
     ]
 
@@ -234,11 +237,11 @@ enum KiriyaAPI {
     /// 2026-11-30, KiriyaChatCrypto.sealTap). Before that: { kind, clientId }.
     /// `answers`: the key of their signal this one answers ("Hug back 🫂" on a notification sends
     /// "hug" answering "hug": "… hugged you back"; "Send one back ❤️" on a hug: "… responded with a heart").
-    static func sendTap(_ kind: String, clientId: String? = nil, answers: String? = nil) async throws {
+    static func sendTap(_ kind: String, clientId: String? = nil, answers: String? = nil, answering: String? = nil) async throws {
         let id = clientId ?? Self.clientId("w", UUID().uuidString, kind)
         var body: [String: Any] = ["kind": kind, "clientId": id]
         if let sender = KiriyaGroup.defaults?.string(forKey: KiriyaGroup.role), ["kiriya", "admin"].contains(sender),
-           let sealed = KiriyaChatCrypto.sealTap(kind, clientId: id, sender: sender, answers: answers) {
+           let sealed = KiriyaChatCrypto.sealTap(kind, clientId: id, sender: sender, answers: answers, answering: answering) {
             body = ["body": sealed.body, "enc": sealed.enc, "clientId": id]
         }
         try await post("api/widget/tap", body)

@@ -23,6 +23,7 @@ import {
   useMarkRead,
   useReact,
   useSaveMemory,
+  useSavedMessages,
   useSendMessage,
 } from "../../lib/chat.js";
 import { haptic, isAppShell, isNativeApp } from "../../lib/native.js";
@@ -74,7 +75,7 @@ function glide(root, before, { skip } = {}) {
   });
 }
 
-function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder, loadingOlder, onOlder, actions, preview, flashId, respondId, viewport, jumpRef }) {
+function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder, loadingOlder, onOlder, actions, preview, flashId, respondId, saved, viewport, jumpRef }) {
   const { scrollToMessage, scrollToEnd } = useMessageScroller();
   jumpRef.current = scrollToMessage;
   const content = useRef(null);
@@ -241,6 +242,8 @@ function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder
   }, [lastKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const myLast = [...visible].reverse().find((m) => m.sender === me && m.kind !== "tap" && !m.leaving)?.id;
+  // Signals already answered from this phone's side: each is answered once (Josh, 2026-11-30).
+  const answered = useMemo(() => new Set(list.filter((m) => m.kind === "tap" && m.sender === me && m.answering).map((m) => m.answering)), [list, me]);
   // Older pages come as she nears the top (not while the list is still settling at the bottom on open).
   const openedAt = useRef(performance.now());
   const onScroll = (event) => {
@@ -291,6 +294,8 @@ function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder
                   design={message.sender === me ? designs.mine : designs.theirs}
                   quoteDesign={message.replyTo?.sender ? (message.replyTo.sender === me ? designs.mine : designs.theirs) : undefined}
                   responding={respondId === message.id}
+                  answered={message.kind === "tap" && answered.has(message.id)}
+                  saved={Boolean(saved?.has(message.id))}
                 />
               </MessageScroller.Item>
             );
@@ -361,8 +366,9 @@ function ChatHeader({ name, online, typing, app, onOpenDesign }) {
         </span>
       </h1>
       <div className="chat__actions">
-        <Link className="chat__icon-button" to="/world/memories" aria-label="Our memories">
-          <ChatIcon name="book" />
+        <Link className="chat__memories" to="/world/memories" aria-label="Our memories">
+          <ChatIcon name="memories" size={18} />
+          <span>memories</span>
         </Link>
         <button type="button" className="chat__icon-button" aria-label="Chat design" onClick={onOpenDesign}>
           <ChatIcon name="palette" />
@@ -389,6 +395,7 @@ export default function ChatPage() {
   const discard = useDiscardMessage();
   const react = useReact();
   const saveMemory = useSaveMemory();
+  const savedIds = useSavedMessages({ enabled: Boolean(first) }).data;
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [held, setHeld] = useState(null);
@@ -550,14 +557,14 @@ export default function ChatPage() {
       },
       // Answering a signal: "send one back ♡" sends the same one ("Josh hugged you back"); "reply
       // with…" another ("Josh responded with a long hug"). `answers` is the key of theirs.
-      tapBack: (key, answers = key) => {
+      tapBack: (key, answers = key, answering = null) => {
         haptic("success");
         setRespondId(null);
-        latest.current.send.mutate({ clientId: newClientId(), kind: "tap", body: key, answers });
+        latest.current.send.mutate({ clientId: newClientId(), kind: "tap", body: key, answers, ...(answering ? { answering } : {}) });
       },
       closeRespond: () => setRespondId(null),
       retry: (message) =>
-        latest.current.send.mutate({ clientId: message.clientId, kind: message.kind, body: message.body, media: message.media, replyTo: message.replyTo, ...(message.answers ? { answers: message.answers } : {}) }),
+        latest.current.send.mutate({ clientId: message.clientId, kind: message.kind, body: message.body, media: message.media, replyTo: message.replyTo, ...(message.answers ? { answers: message.answers, answering: message.answering } : {}) }),
       discard: (message) => discard(message),
     }),
     [discard, say],
@@ -630,6 +637,7 @@ export default function ChatPage() {
           preview={preview}
           flashId={flashId}
           respondId={respondId}
+          saved={savedIds}
           viewport={viewport}
           jumpRef={jumpRef}
         />
@@ -667,6 +675,7 @@ export default function ChatPage() {
           me={me}
           preview={preview}
           reactions={quickReactions(list, me, held.message.reactions?.[me])}
+          saved={Boolean(savedIds?.has(held.message.id))}
           onPickEmoji={pickEmoji}
           onClose={() => setHeld(null)}
           onReact={(emoji) => {

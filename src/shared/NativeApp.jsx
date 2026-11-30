@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, appToken, isBundledApp } from "../lib/api.js";
 import { INSTALL_LINK, checkForUpdate, markAppReady, onNewerBuild } from "../lib/appUpdates.js";
+import { canInstallInPlace, installInPlace } from "../lib/chatCrypto/native.js";
 import { sessionKey, useSession } from "../lib/session.js";
 import { appPath } from "../lib/appLinks.js";
 import {
@@ -368,7 +369,10 @@ function NewBuildNote({ onLater }) {
           className="native-newbuild__install"
           onClick={() => {
             tapFeedback();
-            window.open(INSTALL_LINK, "_blank");
+            // iOS asks "Install?"; once answered, the app steps aside to the Home Screen where the
+            // install runs (app build 8 on). Older builds open the same link the plain way.
+            if (canInstallInPlace()) installInPlace(INSTALL_LINK).then((opened) => opened || window.open(INSTALL_LINK, "_blank"));
+            else window.open(INSTALL_LINK, "_blank");
           }}
         >
           install

@@ -68,6 +68,13 @@ export function ChatIcon({ name, size = 22, stroke = 1.8 }) {
     ),
     expand: <path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5" />,
     plus: <path d="M12 5.5v13M5.5 12h13" />,
+    // our memories: the save mark with a star inside (Josh, 2026-11-30)
+    memories: (
+      <>
+        <path d="M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1Z" />
+        <path d="m12 6.6 1.15 2.3 2.55.37-1.85 1.8.44 2.53L12 12.4l-2.29 1.2.44-2.53-1.85-1.8 2.55-.37Z" />
+      </>
+    ),
     download: (
       <>
         <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" />

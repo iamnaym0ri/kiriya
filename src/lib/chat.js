@@ -270,6 +270,8 @@ export function useChatLive({ live, me, enabled = true }) {
             catchUp();
           });
           on("edited", () => catchUp());
+          // Something was saved to (or taken out of) our memories: the marks in the chat follow.
+          on("memory", () => queryClient.invalidateQueries({ queryKey: savedMessagesKey }));
           // The theme or background changed (theirs together), or their bubbles or typing style.
           on("look", () => queryClient.invalidateQueries({ queryKey: chatPrefsKey }));
           // Reactions travel sealed (src/lib/chatCrypto.js): opened here before they're shown.
@@ -397,7 +399,7 @@ async function postMessage(message) {
     ...(message.media ? { media: cleanMedia(message.media) } : {}),
     replyTo: message.replyTo?.id ?? null,
     // A signal answering another: which one, inside the seal (src/lib/chatCrypto/core.js), never in the clear.
-    ...(message.kind === "tap" && message.answers ? { answers: message.answers } : {}),
+    ...(message.kind === "tap" && message.answers ? { answers: message.answers, ...(message.answering ? { answering: message.answering } : {}) } : {}),
   });
   return openOne(await api("/me/chat/messages", { method: "POST", body }));
 }
@@ -625,5 +627,23 @@ export function useChatSummary({ enabled = true, every } = {}) {
 }
 
 export function useSaveMemory() {
-  return useMutation({ mutationFn: ({ kind, sourceId, caption = "" }) => api("/me/memories", { method: "POST", body: { kind, sourceId, caption } }) });
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, sourceId, caption = "" }) => api("/me/memories", { method: "POST", body: { kind, sourceId, caption } }),
+    // The saved mark shows on the message at once (and the memories page has it next time).
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["me", "memories"] }),
+  });
+}
+
+export const savedMessagesKey = ["me", "memories", "ids"];
+/** The chat messages kept in our memories, as a Set of ids (Josh, 2026-11-30: a little mark on each). */
+export function useSavedMessages({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: savedMessagesKey,
+    queryFn: () => api("/me/memories/ids"),
+    select: (data) => new Set(data?.messages ?? []),
+    enabled,
+    staleTime: 30_000,
+    refetchInterval: 120_000,
+  });
 }

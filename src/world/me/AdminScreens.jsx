@@ -4,7 +4,7 @@ import { api } from "../../lib/api.js";
 import { useIsAdmin } from "../../lib/session.js";
 import { haptic, isNativeApp, refreshWidgets } from "../../lib/native.js";
 import { shrinkImage, uploadFile } from "../../lib/uploads.js";
-import { TAPS } from "../../../shared/taps.js";
+import { SIGNALS as TAPS } from "../../../shared/taps.js";
 import { EditField, EditSheet } from "../../shared/admin/AdminEdit.jsx";
 import { appTestKey, useAppTest } from "./AdminDesk.jsx";
 import { glanceKey } from "./ProfileCard.jsx";

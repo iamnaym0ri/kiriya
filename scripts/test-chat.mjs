@@ -310,7 +310,10 @@ try {
     assert.equal(his("kiss").body, "(˘ ³˘)♥  mwaaaaaahhh");
     assert.deepEqual([his("morning").title, his("morning").body], ["morning babyyy❤️", "(＾▽＾)ノ  sleep well hunn?"]);
     assert.deepEqual([his("night").title, his("night").body], ["goodnight my lovee❤️😌", "(－ω－)zZ  sleeep well"]);
-    assert.deepEqual([his("miss").title, his("miss").body], ["Josh misses you 🥺", "(｡•︿•｡)  Come here babyy🥺❤️"]);
+    // miss you wears 😖 since 2026-11-30; his own words keep their 🥺.
+    assert.deepEqual([his("miss").title, his("miss").body], ["Josh misses you 😖", "(｡•︿•｡)  Come here babyy🥺❤️"]);
+    assert.deepEqual([his("love").title, his("love").body, his("love").category], ["Josh loves you 🩷", "(˘ε˘)♡  more than anything", "TAP_LOVE"]);
+    assert.deepEqual([hers("eat").title, hers("eat").category], ["Kiriya says: eat something 🍙", "TAP_EAT"]);
     assert.deepEqual([his("water").title, his("water").body], ["Josh says: drink some water 💧", "(˘▽˘)っ旦  a little sip, for me?"]);
     assert.deepEqual([hers("thinking").title, hers("thinking").body, hers("thinking").category], ["Kiriya is thinking of you ♡", "(˘︶˘)♡  and I love u moreee🥹", "TAP"]);
     assert.deepEqual([hers("hug").body, hers("hug").category], ["(っ´▽`)っ  squeezing u reallyy tightt, hug me backk🥺", "TAP_HUG_FOR_JOSH"]);

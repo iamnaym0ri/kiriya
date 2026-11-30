@@ -46,7 +46,7 @@ enum SignalsWidgetMemory {
         }
         if let at = KiriyaStore.lastTapDate(),
            let kind = KiriyaGroup.defaults?.string(forKey: KiriyaGroup.lastTapKind),
-           let signal = SignalsWidgetSignal(rawValue: kind),
+           let signal = SignalsWidgetSignal(key: kind),
            at > (latest?.at ?? .distantPast).addingTimeInterval(1) {
             latest = SignalsWidgetMoment(signal: signal, at: at, outcome: .sent)
         }
@@ -81,7 +81,14 @@ enum SignalsWidgetSender {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["kind": signal.rawValue, "clientId": clientId])
+        // Sealed on the phone like every signal (KiriyaChatCrypto.sealTap), so the server can't tell
+        // which one it is; plain only before the chat has its keys.
+        var body: [String: Any] = ["kind": signal.key, "clientId": clientId]
+        if let sender = KiriyaGroup.defaults?.string(forKey: KiriyaGroup.role), ["kiriya", "admin"].contains(sender),
+           let sealed = KiriyaChatCrypto.sealTap(signal.key, clientId: clientId, sender: sender) {
+            body = ["body": sealed.body, "enc": sealed.enc, "clientId": clientId]
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let data: Data
         let response: URLResponse
         do {
@@ -108,12 +115,12 @@ enum SignalsWidgetSender {
             moment.problem = .notSetUp
         } else {
             // A fresh id per press: each tap is its own little message (the server dedupes retries of one).
-            let clientId = KiriyaAPI.clientId("w", UUID().uuidString, signal.rawValue)
+            let clientId = KiriyaAPI.clientId("w", UUID().uuidString, signal.key)
             do {
                 let answer = try await transport(signal, clientId)
                 moment.outcome = answer.test ? .test : .sent
                 moment.at = Date()
-                KiriyaStore.markTapSent(signal.rawValue, at: moment.at)
+                KiriyaStore.markTapSent(signal.key, at: moment.at)
             } catch SignalsWidgetSendError.problem(let problem, let message) {
                 moment.problem = problem
                 moment.message = message.map { String($0.prefix(80)) }

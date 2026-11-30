@@ -47,6 +47,8 @@ final class NoteCardModel: ObservableObject {
     @Published var signalSender = ""
     @Published var reply: Reply = .idle
     @Published var notificationId = ""
+    /// The signal's own message id: an answer says which signal it answers (once each).
+    var messageId: String?
     /// Closes the expanded notification (NotificationViewController).
     var dismiss: () -> Void = {}
 
@@ -71,6 +73,7 @@ final class NoteCardModel: ObservableObject {
             signalKey = (info["tap"] as? String).flatMap { KiriyaSignals.entry($0) != nil ? $0 : nil } ?? "thinking"
             signalSender = ((info["sealed"] as? [String: Any])?["s"] as? String) ?? ""
             notificationId = notification.request.identifier
+            messageId = info["messageId"] as? String
             text = content.body
             reply = .idle
             stage = .sealed
@@ -93,11 +96,12 @@ final class NoteCardModel: ObservableObject {
         Self.warmServices()
         // iOS keeps a notification's changed buttons, so a card shown again starts from the full set.
         switch kind {
-        case .note: setActions([NotificationButtons.openNote, NotificationButtons.heart, NotificationButtons.openApp])
+        // Only signals offer "Send one back ❤️" (Josh, 2026-11-30): a note or a letter is just itself.
+        case .note: setActions([NotificationButtons.openNote, NotificationButtons.openApp])
         case .letter:
             setActions(letter?.isLocked == true
-                ? [NotificationButtons.heart, NotificationButtons.openApp]
-                : [NotificationButtons.openLetter, NotificationButtons.heart, NotificationButtons.openApp])
+                ? [NotificationButtons.openApp]
+                : [NotificationButtons.openLetter, NotificationButtons.openApp])
             fetchWholeLetter()
         case .jar: setActions([NotificationButtons.pull(again: false), NotificationButtons.openApp])
         case .signal: break // its own buttons come from its category (load returns before this)
@@ -109,7 +113,7 @@ final class NoteCardModel: ObservableObject {
         if kind == .letter, letter?.isLocked == true { return }
         probe(kind == .letter ? "open letter" : "open note")
         withAnimation(.spring(response: 0.55, dampingFraction: 0.78)) { stage = .open }
-        setActions([NotificationButtons.heart, NotificationButtons.openApp])
+        setActions([NotificationButtons.openApp])
         let id = kind == .letter ? letter?.id : noteId
         guard let id else { return }
         let isLetter = kind == .letter
@@ -216,12 +220,13 @@ final class NoteCardModel: ObservableObject {
         }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { reply = .sending(key) }
         let answers = signalKey
+        let answering = messageId
         let clientId = KiriyaAPI.clientId("n", notificationId, "re-\(key)")
         Task {
             do {
                 // Long enough for the little splash to be seen.
                 try await Task.sleep(nanoseconds: 380_000_000)
-                try await KiriyaAPI.sendTap(key, clientId: clientId, answers: answers)
+                try await KiriyaAPI.sendTap(key, clientId: clientId, answers: answers, answering: answering)
                 KiriyaStore.markTapSent(key)
                 WidgetCenter.shared.reloadAllTimelines()
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { reply = .sent(key) }
@@ -447,15 +452,18 @@ struct SignalReplyCard: View {
     let reply: NoteCardModel.Reply
     let onPick: (String) -> Void
 
-    static let order = ["thinking", "hug", "kiss", "morning", "night", "miss", "water"]
-    private static let words = ["thinking": "thinking", "hug": "hug", "kiss": "kiss", "morning": "morning", "night": "night", "miss": "miss you", "water": "water"]
-    private static let emoji = ["thinking": "❤️", "hug": "🫂", "kiss": "😘", "morning": "☀️", "night": "🌙", "miss": "🥺", "water": "💧"]
+    static let order = ["thinking", "love", "hug", "kiss", "miss", "night", "eat"]
+    private static let words = ["thinking": "thinking", "love": "love you", "hug": "hug", "kiss": "kiss", "miss": "miss you", "night": "night", "eat": "eat",
+                                "morning": "morning", "water": "water"]
+    private static let emoji = ["thinking": "❤️", "love": "🩷", "hug": "🫂", "kiss": "😘", "miss": "😖", "night": "🌙", "eat": "🍙",
+                                "morning": "☀️", "water": "💧"]
     /// The chat's colours for each (src/world/chat/signals.jsx SIGNAL_LOOK); ♡ is red into a hint of purple.
     private static let colour: [String: Color] = [
-        "thinking": Color(red: 1.0, green: 0.176, blue: 0.333), "hug": Color(red: 1.0, green: 0.604, blue: 0.322),
-        "kiss": Color(red: 1.0, green: 0.361, blue: 0.659), "morning": Color(red: 0.961, green: 0.722, blue: 0.180),
-        "night": Color(red: 0.365, green: 0.420, blue: 0.847), "miss": Color(red: 1.0, green: 0.231, blue: 0.188),
-        "water": Color(red: 0.133, green: 0.737, blue: 0.831),
+        "thinking": Color(red: 1.0, green: 0.176, blue: 0.333), "love": Color(red: 1.0, green: 0.122, blue: 0.180),
+        "hug": Color(red: 1.0, green: 0.604, blue: 0.322), "kiss": Color(red: 1.0, green: 0.176, blue: 0.608),
+        "miss": Color(red: 1.0, green: 0.451, blue: 0.522), "night": Color(red: 0.365, green: 0.420, blue: 0.847),
+        "eat": Color(red: 0.706, green: 0.549, blue: 0.949),
+        "morning": Color(red: 0.961, green: 0.722, blue: 0.180), "water": Color(red: 0.133, green: 0.737, blue: 0.831),
     ]
     private static let purple = Color(red: 0.706, green: 0.298, blue: 1.0)
 

@@ -169,14 +169,10 @@ struct SignalsWidgetIconShape: Shape {
             seam.addQuadCurve(to: p(0.87, 0.52), control: p(0.5, 0.64))
             return lips.subtracting(seam.strokedPath(StrokeStyle(lineWidth: 0.06 * s, lineCap: .round)))
 
-        case .morning:
-            var path = circle(0.5, 0.5, 0.21)
-            for i in 0..<8 {
-                let angle = CGFloat(i) * .pi / 4
-                let inner = CGPoint(x: 0.5 + cos(angle) * 0.32, y: 0.5 + sin(angle) * 0.32)
-                let outer = CGPoint(x: 0.5 + cos(angle) * 0.45, y: 0.5 + sin(angle) * 0.45)
-                path.addPath(line([p(inner.x, inner.y), p(outer.x, outer.y)], width: 0.085))
-            }
+        case .love:
+            // "I love you": a big heart with a little one leaning on it.
+            var path = SignalsWidgetHeart().path(in: box(0.02, 0.16, 0.74, 0.66))
+            path.addPath(SignalsWidgetHeart().path(in: box(0.6, 0.06, 0.38, 0.34)))
             return path
 
         case .night:
@@ -187,26 +183,28 @@ struct SignalsWidgetIconShape: Shape {
             return path
 
         case .miss:
-            // A round face with big pleading eyes (a highlight in each) and a little wobbly mouth.
+            // 😖: a round face, eyes squeezed shut (> <) and a little wobbly mouth.
             var face = circle(0.5, 0.52, 0.44)
-            for x in [0.34, 0.66] as [CGFloat] {
-                face = face.subtracting(circle(x, 0.52, 0.12))
-                face.addPath(circle(x - 0.035, 0.485, 0.045))
-                face.addPath(circle(x + 0.045, 0.565, 0.022))
-            }
-            face = face.subtracting(line([p(0.22, 0.33), p(0.37, 0.27)], width: 0.055))
-            face = face.subtracting(line([p(0.78, 0.33), p(0.63, 0.27)], width: 0.055))
+            face = face.subtracting(line([p(0.25, 0.4), p(0.38, 0.48), p(0.25, 0.56)], width: 0.06))
+            face = face.subtracting(line([p(0.75, 0.4), p(0.62, 0.48), p(0.75, 0.56)], width: 0.06))
             var mouth = Path()
-            mouth.move(to: p(0.41, 0.78))
-            mouth.addQuadCurve(to: p(0.59, 0.78), control: p(0.5, 0.7))
-            return face.subtracting(mouth.strokedPath(StrokeStyle(lineWidth: 0.055 * s, lineCap: .round)))
+            mouth.move(to: p(0.34, 0.74))
+            mouth.addLine(to: p(0.42, 0.68))
+            mouth.addLine(to: p(0.5, 0.74))
+            mouth.addLine(to: p(0.58, 0.68))
+            mouth.addLine(to: p(0.66, 0.74))
+            return face.subtracting(mouth.strokedPath(StrokeStyle(lineWidth: 0.055 * s, lineCap: .round, lineJoin: .round)))
 
-        case .water:
-            let drop = SignalsWidgetDrop().path(in: box(0.2, 0.06, 0.6, 0.86))
-            var shine = Path()
-            shine.move(to: p(0.33, 0.6))
-            shine.addQuadCurve(to: p(0.43, 0.8), control: p(0.31, 0.75))
-            return drop.subtracting(shine.strokedPath(StrokeStyle(lineWidth: 0.07 * s, lineCap: .round)))
+        case .eat:
+            // "eat something": an onigiri, its nori band cut out at the bottom.
+            var rice = Path()
+            rice.move(to: p(0.5, 0.08))
+            rice.addCurve(to: p(0.92, 0.78), control1: p(0.64, 0.1), control2: p(0.98, 0.62))
+            rice.addCurve(to: p(0.08, 0.78), control1: p(0.86, 0.96), control2: p(0.14, 0.96))
+            rice.addCurve(to: p(0.5, 0.08), control1: p(0.02, 0.62), control2: p(0.36, 0.1))
+            rice.closeSubpath()
+            let nori = Path(roundedRect: box(0.34, 0.56, 0.32, 0.3), cornerRadius: 0.04 * s)
+            return rice.subtracting(nori).union(Path(roundedRect: box(0.38, 0.6, 0.24, 0.22), cornerRadius: 0.03 * s))
         }
     }
 }
@@ -233,9 +231,10 @@ struct SignalsWidgetDoodle: View {
                 cross(0.3, x: 0, y: 0.04)
                 ring(0.3, x: -0.42, y: 0.04, alpha: 0.8)
                 mark(SignalsWidgetHeart(), 0.22, 0.19, x: -0.2, y: 0.46, alpha: 0.7)
-            case .morning:
-                mark(SignalsWidgetSparkle(), 0.42, 0.42, x: 0, y: 0)
-                mark(SignalsWidgetSparkle(), 0.24, 0.24, x: -0.48, y: 0.36, alpha: 0.75)
+            case .love:
+                mark(SignalsWidgetHeart(), 0.4, 0.34, x: 0, y: 0.02)
+                mark(SignalsWidgetHeart(), 0.24, 0.2, x: -0.48, y: 0.32, alpha: 0.75)
+                mark(SignalsWidgetSparkle(), 0.2, 0.2, x: -0.16, y: 0.5, alpha: 0.7)
             case .night:
                 mark(SignalsWidgetStar(), 0.36, 0.36, x: 0, y: 0)
                 mark(SignalsWidgetStar(), 0.2, 0.2, x: -0.5, y: 0.3, alpha: 0.75)
@@ -243,10 +242,11 @@ struct SignalsWidgetDoodle: View {
             case .miss:
                 hollowHeart(0.4, x: 0, y: 0.04)
                 hollowHeart(0.24, x: -0.5, y: 0.38, alpha: 0.75)
-            case .water:
-                mark(SignalsWidgetDrop(), 0.26, 0.36, x: 0, y: 0)
-                mark(Circle(), 0.13, 0.13, x: -0.4, y: 0.2, alpha: 0.75)
-                mark(SignalsWidgetDrop(), 0.16, 0.22, x: -0.22, y: 0.46, alpha: 0.7)
+            case .eat:
+                // a sparkle and a few grains of rice
+                mark(SignalsWidgetSparkle(), 0.34, 0.34, x: 0, y: 0)
+                mark(Capsule(), 0.16, 0.09, x: -0.42, y: 0.22, alpha: 0.75)
+                mark(Capsule(), 0.12, 0.07, x: -0.2, y: 0.46, alpha: 0.7)
             }
         }
         .frame(width: size, height: size, alignment: .topTrailing)

@@ -296,12 +296,14 @@ async function openEntry(entry, { key, aad, clientId }) {
  * Seals a message about to be sent (or an edit, with the original's clientId and kind). `preview`
  * is the short line a notification shows ("good morning ♡", "📷 a photo: look!!").
  */
-export async function sealMessage({ key, keyId }, { clientId, sender, kind, body = "", media = null, preview = null, answers = null, ...rest }) {
+export async function sealMessage({ key, keyId }, { clientId, sender, kind, body = "", media = null, preview = null, answers = null, answering = null, ...rest }) {
   if (!clientId || !sender || !kind) throw new CryptoError("bad_message");
   // A signal sent in answer to one of theirs says which, inside the seal (`re`: that signal's key),
   // in the body and the notification preview alike, so only the phones know: the same one is sent
   // back ("Kiriya kissed you back"), another responds ("Josh responded with a long hug").
   const answer = kind === "tap" && typeof answers === "string" && /^[a-z]{2,16}$/.test(answers) ? { re: answers } : {};
+  // …and which of their signals exactly (`ri`, its id): each signal is answered once (Josh, 2026-11-30).
+  if (answer.re && typeof answering === "string" && /^[\w-]{8,80}$/.test(answering)) answer.ri = answering;
   const sealedBody = await sealValue(key, { c: clientId, t: String(body ?? ""), ...answer }, aadFor("message", sender, kind));
   const sealedMedia = await mapEntries(media, (entry, top) => sealEntry(entry, { key, aad: aadFor("media", sender, kind), clientId, kind, top }));
   const enc = { v: 1, k: keyId };
@@ -320,7 +322,13 @@ export async function openMessage(keyFor, message) {
   const opened = await openValue(key, message.body, aadFor("message", sender, kind));
   if (message.clientId && opened.c !== message.clientId) throw new CryptoError("wrong_message");
   const media = await mapEntries(message.media, (entry) => openEntry(entry, { key, aad: aadFor("media", sender, kind), clientId: opened.c }));
-  return { body: typeof opened.t === "string" ? opened.t : "", media, clientId: opened.c, answers: typeof opened.re === "string" ? opened.re : null };
+  return {
+    body: typeof opened.t === "string" ? opened.t : "",
+    media,
+    clientId: opened.c,
+    answers: typeof opened.re === "string" ? opened.re : null,
+    answering: typeof opened.ri === "string" ? opened.ri : null,
+  };
 }
 
 // ---------- reactions ----------

@@ -10,7 +10,7 @@ import { sealFile } from "../../lib/chatCrypto.js";
 import { uploadFile } from "../../lib/uploads.js";
 import { haptic, isAppShell, tapFeedback } from "../../lib/native.js";
 import { PREVIEW_MESSAGE } from "../../lib/viewAs.js";
-import { TAPS } from "../../../shared/taps.js";
+import { SIGNALS } from "../../../shared/taps.js";
 import { prepare, release } from "./attachments.js";
 import { clock } from "./media.jsx";
 import { snippetOf } from "./Message.jsx";
@@ -81,7 +81,7 @@ function Signals({ onPick, onClose }) {
         </button>
       </div>
       <div className="signals" role="group">
-        {TAPS.map((tap, i) => (
+        {SIGNALS.map((tap, i) => (
           <button
             key={tap.key}
             type="button"

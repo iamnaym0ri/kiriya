@@ -632,6 +632,12 @@ export async function listMemories(db, { before = null, shelf = null, limit = 30
     .limit(limit + 1);
   return { items: rows.slice(0, limit), next: rows.length > limit ? rows[limit - 1].createdAt.toISOString() : null };
 }
+/** The chat messages kept in our memories (their ids), for the little saved mark in the chat. */
+export async function savedMessageIds(db) {
+  const rows = await db.select({ id: schema.memories.sourceId }).from(schema.memories).where(eq(schema.memories.kind, "message"));
+  return rows.map((row) => row.id);
+}
+
 /** How many memories sit on each shelf, for the page's tabs. */
 export async function memoryCounts(db) {
   const entries = await Promise.all(

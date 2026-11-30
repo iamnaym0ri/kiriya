@@ -9,11 +9,16 @@ import { useId } from "react";
 // with a hint of purple: the only one drawn as a (subtle) gradient, `color` into `color2`.
 export const SIGNAL_LOOK = {
   thinking: { word: "thinking", color: "#ff2d55", color2: "#b44cff" },
+  // Josh, 2026-11-30: "I love you" a bright red, kiss a bright pink, miss you a warm pink with a dash
+  // of orange, "eat something" lilac.
+  love: { word: "love you", color: "#ff1f2e" },
   hug: { word: "hug", color: "#ff9a52" },
-  kiss: { word: "kiss", color: "#ff5ca8" },
-  morning: { word: "morning", color: "#f5b82e" },
+  kiss: { word: "kiss", color: "#ff2d9b" },
+  miss: { word: "miss you", color: "#ff7385" },
   night: { word: "night", color: "#5d6bd8" },
-  miss: { word: "miss you", color: "#ff3b30" },
+  eat: { word: "eat", color: "#b48cf2" },
+  // retired: only old signals in the chat still wear these
+  morning: { word: "morning", color: "#f5b82e" },
   water: { word: "water", color: "#22bcd4" },
 };
 

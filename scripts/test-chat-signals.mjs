@@ -58,18 +58,19 @@ test("The extension gives a sealed signal back its words, sound, buttons and key
   // The Swift rules the checks above mirror, as written.
   assert.match(swift, /if signal == "thinking" \{ return "TAP" \}/);
   assert.match(swift, /return sender == "kiriya" && signal == "hug" \? "\\\(base\)_FOR_JOSH" : base/);
-  assert.match(swift, /static func sound\(_ signal: String\) -> String \{ "SignalsWidget-\\\(signal\)\.caf" \}/);
-  assert.match(apns, /SignalsWidget-\$\{signal\}\.caf/, "the same sound files the server names for plain signals");
-  for (const piece of ["KiriyaChatCrypto.signal(sealed)", "content.title = words.title", "content.body = words.body", "content.sound =", "content.categoryIdentifier = KiriyaSignals.category", 'info["tap"] = signal'])
+  assert.match(swift, /static func sound\(_ signal: String\) -> String \{ "SignalsWidget-\\\(entry\(signal\)\?\["sound"\] \?\? signal\)\.caf" \}/);
+  assert.match(apns, /tapSound\(signal\)/, "the same sound files the server names for plain signals");
+  for (const piece of ["KiriyaChatCrypto.signal(sealed)", "content.title = words.title", "content.body = words.body", "content.sound =", "content.categoryIdentifier = found.answers == nil ? KiriyaSignals.category(signal, sender: sender) : \"\"", 'info["tap"] = signal'])
     assert(service.includes(piece), piece);
   // Sealing on the phone: the same AAD and plaintext as src/lib/chatCrypto/core.js.
-  assert.match(swift, /static func sealTap\(_ signal: String, clientId: String, sender: String, answers: String\? = nil\)/);
-  assert.match(swift, /if let answers \{ plain\["re"\] = answers \}/, "what it answers: re inside the seal");
+  assert.match(swift, /static func sealTap\(_ signal: String, clientId: String, sender: String, answers: String\? = nil, answering: String\? = nil\)/);
+  assert.match(swift, /plain\["re"\] = answers/, "what it answers: re inside the seal");
+  assert.match(swift, /plain\["ri"\] = answering/, "which signal exactly: ri inside the seal");
   assert.match(swift, /opened\["re"\] as\? String/);
   assert.match(swift, /forKey: "signalWords"/, "reads the app's latest words");
   assert.match(swift, /aad\("message", sender: sender, kind: "tap"\)/);
   assert.match(swift, /aad\("notify", sender: sender, kind: "tap"\)/);
-  assert.match(await readFile(new URL("../ios/App/KiriyaShared/KiriyaShared.swift", import.meta.url), "utf8"), /KiriyaChatCrypto\.sealTap\(kind, clientId: id, sender: sender, answers: answers\)/);
+  assert.match(await readFile(new URL("../ios/App/KiriyaShared/KiriyaShared.swift", import.meta.url), "utf8"), /KiriyaChatCrypto\.sealTap\(kind, clientId: id, sender: sender, answers: answers, answering: answering\)/);
 });
 
 
@@ -91,4 +92,16 @@ test("Each signal reads right on both phones: fresh, sent back, and answered wit
     assert.equal(signalWordsTable()[tap.key]["back.push"], tap.back.push);
     assert.equal(signalWordsTable()[tap.key]["respond.push"], `{from} responded with ${tap.respond.with} ${tap.emoji}`);
   }
+});
+
+test("The seven offered today, the two retired still readable, and sounds borrowed where new", async () => {
+  const { SIGNALS, tapSound } = await import("../shared/taps.js");
+  assert.deepEqual(SIGNALS.map((tap) => tap.key), ["thinking", "love", "hug", "kiss", "miss", "night", "eat"]);
+  assert.equal(tapByKey.morning.retired, true);
+  assert.equal(tapByKey.water.retired, true);
+  assert.equal(tapLine(tapByKey.morning, { mine: false, from: "Josh" }), "Josh said good morning", "old signals still read right");
+  assert.equal(tapSound("love"), "SignalsWidget-morning.caf");
+  assert.equal(tapSound("eat"), "SignalsWidget-water.caf");
+  assert.equal(tapSound("hug"), "SignalsWidget-hug.caf");
+  assert.equal(signalWordsTable().love.sound, "morning");
 });

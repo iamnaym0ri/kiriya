@@ -4,7 +4,7 @@
 // springs back); double-tap it for a red heart, again to take it back (Josh, 2026-11-30, like
 // Instagram). Its time waits just off the right edge for when the chat is slid left (ChatPage.jsx).
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { TAPS, answerMode, tapByKey, tapLine, tapWords } from "../../../shared/taps.js";
+import { SIGNALS, answerMode, tapByKey, tapLine, tapWords } from "../../../shared/taps.js";
 import { haptic } from "../../lib/native.js";
 import { mediaItems } from "../../lib/chat.js";
 import { Album, GifMedia, QuoteThumb, StickerMedia } from "./media.jsx";
@@ -151,13 +151,14 @@ const clockOf = (seconds) => {
  * "Josh responded with a long hug". One that came to you offers "send one back ♡" and "reply
  * with…", which opens the other six to answer with (Josh, 2026-11-30).
  */
-function Signal({ message, mine, names, onTapBack, onCloseRespond, preview, responding }) {
+function Signal({ message, mine, names, onTapBack, onCloseRespond, preview, responding, answered }) {
   const [open, setOpen] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [splash, setSplash] = useState(null);
   const wrap = useRef(null);
   const motion = useRef(null);
-  const canAnswer = !mine && !preview;
+  // Answering is once per signal, and an answer isn't answered again (Josh, 2026-11-30).
+  const canAnswer = !mine && !preview && !answered && !message.answers;
 
   // Opened from a notification's "Reply with… ✦".
   useEffect(() => {
@@ -197,7 +198,7 @@ function Signal({ message, mine, names, onTapBack, onCloseRespond, preview, resp
     if (splash) return;
     setSplash({ key, from });
     setTimeout(() => {
-      onTapBack(key, tap.key);
+      onTapBack(key, tap.key, message.id);
       setSplash(null);
       if (from === "pick") close();
     }, reduceMotion() ? 0 : 380);
@@ -236,7 +237,7 @@ function Signal({ message, mine, names, onTapBack, onCloseRespond, preview, resp
       {rendered && canAnswer && (
         <div ref={wrap} className="signal__picker-wrap">
           <div className="signal__picker" role="group" aria-label="Reply with another signal">
-            {TAPS.filter((other) => other.key !== tap.key).map((other, i) => (
+            {SIGNALS.filter((other) => other.key !== tap.key).map((other, i) => (
               <button
                 key={other.key}
                 type="button"
@@ -350,6 +351,15 @@ function Status({ message, readByThem, actions, canRetry }) {
   return <div className="msg__status">{message.pending ? (uploading ? "sending your photos…" : "sending…") : readByThem ? "read ♡" : "sent <3"}</div>;
 }
 
+/** In our memories: the save mark with its star, on the message's top right corner (Josh, 2026-11-30). */
+function SavedMark() {
+  return (
+    <span className="msg__saved" role="img" aria-label="in our memories">
+      <ChatIcon name="memories" size={13} />
+    </span>
+  );
+}
+
 /** The time it was sent, waiting off the right edge until the chat is slid left. */
 function SentAt({ message }) {
   if (!message.createdAt || message.pending) return null;
@@ -365,7 +375,7 @@ function SentAt({ message }) {
  * jump(id), open(slides, index), heart(message), tapBack(key, answers), closeRespond(), retry(message),
  * discard(message) }.
  */
-export const Message = memo(function Message({ message, me, names, first, last, showStatus, readByThem, arrive, flash, leaving, preview, canRetry, actions, design, quoteDesign, responding }) {
+export const Message = memo(function Message({ message, me, names, first, last, showStatus, readByThem, arrive, flash, leaving, preview, canRetry, actions, design, quoteDesign, responding, answered, saved }) {
   const mine = message.sender === me;
   const row = useRef(null);
   const swipe = useRef(null);
@@ -546,7 +556,8 @@ export const Message = memo(function Message({ message, me, names, first, last, 
     return (
       <div ref={row} className="msg msg--signal" data-kind="tap" data-mine={mine || undefined} data-arrive={arrive || undefined} data-flash={flash || undefined} data-leaving={leaving || undefined} data-id={message.id} {...handlers}>
         <div ref={swipe} className="msg__swipe">
-          <Signal message={message} mine={mine} names={names} onTapBack={actions.tapBack} onCloseRespond={actions.closeRespond} preview={preview} responding={responding} />
+          <Signal message={message} mine={mine} names={names} onTapBack={actions.tapBack} onCloseRespond={actions.closeRespond} preview={preview} responding={responding} answered={answered} />
+          {saved && <SavedMark />}
         </div>
         <span className="msg__reply-hint" aria-hidden="true">
           <ChatIcon name="reply" size={18} />
@@ -591,6 +602,7 @@ export const Message = memo(function Message({ message, me, names, first, last, 
             ))}
           </div>
         )}
+        {saved && <SavedMark />}
         {burst > 0 && (
           <span key={burst} className="msg__burst" aria-hidden="true">
             <Heart size={64} />

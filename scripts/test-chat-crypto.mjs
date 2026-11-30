@@ -422,6 +422,8 @@ try {
     assert.equal(opened.body, "look at this sunset");
 
     const saved = await json(await request("me/memories", { method: "POST", cookie: herPhone.session.cookie, body: { kind: "message", sourceId: pancakes.id } }), 201);
+    // Both phones mark it in the chat: the saved messages' ids (no words).
+    assert((await json(await request("me/memories/ids", { cookie: joshPhone.session.cookie }))).messages.includes(pancakes.id));
     assert(!JSON.stringify(saved).includes("waffles"));
     const shelf = await json(await request("me/memories?shelf=messages", { cookie: herPhone.session.cookie }));
     const memory = shelf.items.find((item) => item.id === saved.id);
@@ -490,7 +492,9 @@ try {
     const herKiss = await herPhone.openIncoming(kissBack);
     assert.deepEqual([herKiss.body, herKiss.answers], ["kiss", "kiss"]);
     assert.deepEqual(await core.openValue(chat, kissBack.enc.n, core.aadFor("notify", "admin", "tap")), { c: kissBack.clientId, t: "kiss", re: "kiss" }, "what the notification extension opens");
-    const hugForMiss = await sendRaw(joshPhone.session.cookie, await joshPhone.sealOutgoing({ clientId: newId(), kind: "tap", body: "hug", answers: "miss" }));
+    const hugForMiss = await sendRaw(joshPhone.session.cookie, await joshPhone.sealOutgoing({ clientId: newId(), kind: "tap", body: "hug", answers: "miss", answering: hug.id }));
+    assert.equal((await herPhone.openIncoming(hugForMiss)).answering, hug.id, "which signal exactly it answers, sealed (each is answered once)");
+    assert(!JSON.stringify(await db.select().from(schema.chatMessages)).includes(`"ri"`), "nothing in the clear");
     assert.deepEqual([(await herPhone.openIncoming(hugForMiss)).body, (await herPhone.openIncoming(hugForMiss)).answers], ["hug", "miss"]);
     assert.equal((await herPhone.openIncoming(hug)).answers, undefined, "a first signal isn't marked");
     // Build 2's plain widget signals still go through for now (sealed in place by the history pass).

@@ -22,7 +22,9 @@ final class SignalsWidgetHeartbeat {
 
     /// Plays the heartbeat and the signal's sound. Call on arrival while the app is in the foreground.
     func play(_ key: String?) {
-        let key = key.flatMap { Self.keys.contains($0) ? $0 : nil } ?? "thinking"
+        // "I love you" and "eat something" play the sounds of the ones they replaced (shared/taps.js `sound`).
+        let borrowed = ["love": "morning", "eat": "water"]
+        let key = key.map { borrowed[$0] ?? $0 }.flatMap { Self.keys.contains($0) ? $0 : nil } ?? "thinking"
         queue.async {
             self.playSound(key)
             self.playHaptic()

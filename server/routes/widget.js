@@ -248,7 +248,7 @@ export async function appSnapshot(db, person) {
     chat: { last: chatPreview(chat.last, who, person) },
     nextEvent: ahead[0] ? widgetEvent(ahead[0], day) : null,
     events: cons.map((event) => widgetEvent(event, day)),
-    taps: TAPS.map(({ key, emoji, label }) => ({ key, emoji, label })),
+    taps: TAPS.filter((tap) => !tap.retired).map(({ key, emoji, label }) => ({ key, emoji, label })),
     links: { world: deep("/world"), chat: deep("/world/chat"), notes: deep("/world/notes"), jar: deep("/world#note-jar"), events: deep("/world#events") },
     updatedAt: new Date().toISOString(),
   };

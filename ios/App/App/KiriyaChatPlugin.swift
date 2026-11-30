@@ -13,7 +13,9 @@ import UIKit
 /// - saveToPhotos: a photo or video from the chat (opened on the phone first, so it's the real
 ///   picture, not the sealed bytes) saved into the Photos app, asking only to add (Josh, 2026-11-30);
 /// - pickEmoji: Apple's own emoji keyboard, straight away, for reacting with any emoji: the first
-///   emoji tapped comes back, or nothing if the keyboard is put away (Josh, 2026-11-30).
+///   emoji tapped comes back, or nothing if the keyboard is put away (Josh, 2026-11-30);
+/// - installUpdate: the one-tap install of a new build: iOS asks "Install?", and once that's
+///   answered the app steps aside to the Home Screen, where the install runs (Josh, 2026-11-30).
 @objc(KiriyaChatPlugin)
 public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KiriyaChatPlugin"
@@ -27,6 +29,7 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveToPhotos", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickEmoji", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "installUpdate", returnType: CAPPluginReturnPromise),
     ]
 
     private let identityService = "love.kiriya.app.chat-identity"
@@ -211,6 +214,37 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
         }).map { String($0) }
     }
 
+    // MARK: installing a new build
+
+    private var installAsked: Date?
+    private var installPromptSeen = false
+
+    @objc func installUpdate(_ call: CAPPluginCall) {
+        guard let link = call.getString("url"), link.hasPrefix("itms-services://"), let url = URL(string: link) else {
+            call.reject("Not an install link")
+            return
+        }
+        DispatchQueue.main.async {
+            self.installAsked = Date()
+            self.installPromptSeen = false
+            UIApplication.shared.open(url) { opened in
+                if !opened { self.installAsked = nil }
+                call.resolve(["opened": opened])
+            }
+        }
+    }
+
+    /// iOS's "Install?" covered the app and has been answered: off to the Home Screen, where the
+    /// icon shows the install. (Only when that prompt was really shown, within a couple of minutes.)
+    private func stepAsideForInstall() {
+        guard let asked = installAsked, installPromptSeen, Date().timeIntervalSince(asked) < 120 else { return }
+        installAsked = nil
+        installPromptSeen = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            UIControl().sendAction(#selector(URLSessionTask.suspend), to: UIApplication.shared, for: nil)
+        }
+    }
+
     // MARK: the chat lock's privacy cover
 
     @objc func setPrivacy(_ call: CAPPluginCall) {
@@ -224,6 +258,7 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc private func willResignActive() {
+        if installAsked != nil { installPromptSeen = true }
         guard coverOn, cover == nil, let window = bridge?.viewController?.view.window else { return }
         let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterialLight))
         view.frame = window.bounds
@@ -249,6 +284,7 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc private func didBecomeActive() {
         removeCover()
+        stepAsideForInstall()
     }
 
     private func removeCover() {

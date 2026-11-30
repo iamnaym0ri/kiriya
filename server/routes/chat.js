@@ -24,6 +24,7 @@ import {
   readPrefs,
   readState,
   removeMemory,
+  savedMessageIds,
   removeSticker,
   savePrefs,
   sendMessage,
@@ -32,7 +33,7 @@ import {
   clearTyping,
   unreadMessages,
 } from "../lib/chat.js";
-import { ablyConfigured, realtimeToken } from "../lib/realtime.js";
+import { ablyConfigured, publish, realtimeToken } from "../lib/realtime.js";
 import { reactionValue } from "../lib/chatKeys.js";
 
 // The private chat (mounted at /api/me/chat behind a kiriya/admin session) and "our memories"
@@ -149,7 +150,7 @@ chatRoutes.put("/prefs", async (c) => {
   }
 });
 
-chatRoutes.get("/taps", (c) => c.json({ taps: TAPS }));
+chatRoutes.get("/taps", (c) => c.json({ taps: TAPS.filter((tap) => !tap.retired) }));
 
 chatRoutes.get("/stickers", async (c) => c.json({ stickers: await listStickers(await getDb()) }));
 chatRoutes.post("/stickers", async (c) => {
@@ -249,15 +250,22 @@ memoryRoutes.get("/", async (c) => {
   const [page, counts] = await Promise.all([listMemories(db, query.data), query.data.before ? null : memoryCounts(db)]);
   return c.json({ ...page, ...(counts ? { counts } : {}) });
 });
+// Which chat messages are kept in our memories: both phones mark them in the chat (Josh, 2026-11-30).
+memoryRoutes.get("/ids", async (c) => c.json({ messages: await savedMessageIds(await getDb()) }));
 memoryRoutes.post("/", async (c) => {
   try {
-    return c.json(await addMemory(await getDb(), role(c), (await c.req.json().catch(() => null)) ?? {}), 201);
+    const saved = await addMemory(await getDb(), role(c), (await c.req.json().catch(() => null)) ?? {});
+    // The other phone marks it at once (only that something changed passes through Ably).
+    await background(() => publish("memory", { at: new Date().toISOString() }));
+    return c.json(saved, 201);
   } catch (error) {
     return fail(c, error, "That couldn’t be saved to your memories.");
   }
 });
 memoryRoutes.delete("/:id", async (c) => {
   const id = uuid.safeParse(c.req.param("id"));
-  return id.success && (await removeMemory(await getDb(), id.data, { after: background })) ? c.json({ ok: true }) : c.json({ error: "not_found", message: "That memory isn’t here." }, 404);
+  if (!id.success || !(await removeMemory(await getDb(), id.data, { after: background }))) return c.json({ error: "not_found", message: "That memory isn’t here." }, 404);
+  await background(() => publish("memory", { at: new Date().toISOString() }));
+  return c.json({ ok: true });
 });
 

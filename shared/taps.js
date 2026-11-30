@@ -26,6 +26,12 @@ export const TAPS = Object.freeze([
     respond: { with: "a heart" },
   },
   {
+    key: "love", emoji: "🩷", kaomoji: "(˘ε˘)♡", label: "I love you", push: "{from} loves you 🩷", note: "more than anything", sound: "morning",
+    line: { theirs: "{from} says I love you", mine: "You said I love you to {to}" },
+    back: { push: "{from} loves you too 🩷", note: "always and forever", theirs: "{from} loves you too", mine: "You love {to} too" },
+    respond: { with: "an \"I love you\"" },
+  },
+  {
     key: "hug", emoji: "🫂", kaomoji: "(っ´▽`)っ", label: "a big hug", push: "{from} sent you a big hug 🫂", note: "a long, warm squeeze",
     words: { admin: { note: "I'm hugging u now babyy can u feel itt?" }, kiriya: { note: "squeezing u reallyy tightt, hug me backk🥺" } },
     line: { theirs: "{from} sent you a big hug", mine: "You sent {to} a big hug" },
@@ -40,11 +46,11 @@ export const TAPS = Object.freeze([
     respond: { with: "a kiss" },
   },
   {
-    key: "morning", emoji: "☀️", kaomoji: "(＾▽＾)ノ", label: "good morning", push: "good morning from {from} ☀️", note: "have the loveliest day",
-    words: { admin: { push: "morning babyyy❤️", note: "sleep well hunn?" }, kiriya: { push: "good morninggg babe☀️🥰", note: "wakey wakeyy, I missed uu" } },
-    line: { theirs: "{from} said good morning", mine: "You said good morning to {to}" },
-    back: { push: "{from} said good morning back ☀️", note: "have the loveliest day too", theirs: "{from} said good morning back", mine: "You said good morning back to {to}" },
-    respond: { with: "a good morning" },
+    key: "miss", emoji: "😖", kaomoji: "(｡•︿•｡)", label: "miss you", push: "{from} misses you 😖", note: "wish you were here",
+    words: { admin: { note: "Come here babyy🥺❤️" }, kiriya: { note: "hurry back to mee🥺💕" } },
+    line: { theirs: "{from} misses you", mine: "You miss {to}" },
+    back: { push: "{from} misses you too 😖", note: "so so much", theirs: "{from} misses you too", mine: "You miss {to} too" },
+    respond: { with: "an \"I miss you\"" },
   },
   {
     key: "night", emoji: "🌙", kaomoji: "(－ω－)zZ", label: "goodnight", push: "goodnight from {from} 🌙", note: "sleep well, sweet dreams",
@@ -54,21 +60,34 @@ export const TAPS = Object.freeze([
     respond: { with: "a goodnight" },
   },
   {
-    key: "miss", emoji: "🥺", kaomoji: "(｡•︿•｡)", label: "miss you", push: "{from} misses you 🥺", note: "wish you were here",
-    words: { admin: { note: "Come here babyy🥺❤️" }, kiriya: { note: "hurry back to mee🥺💕" } },
-    line: { theirs: "{from} misses you", mine: "You miss {to}" },
-    back: { push: "{from} misses you too 🥺", note: "so so much", theirs: "{from} misses you too", mine: "You miss {to} too" },
-    respond: { with: "an \"I miss you\"" },
+    key: "eat", emoji: "🍙", kaomoji: "(˘ω˘)っ🍙", label: "eat something", push: "{from} says: eat something 🍙", note: "a little snack, for me?", sound: "water",
+    line: { theirs: "{from} says eat something", mine: "You reminded {to} to eat something" },
+    back: { push: "{from} is eating something too 🍙", note: "a bite for you, a bite for me", theirs: "{from} is eating something too", mine: "You're eating something too" },
+    respond: { with: "a reminder to eat something" },
+  },
+  // Retired (Josh, 2026-11-30: "I love you" and "eat something" took their places). Kept so the
+  // signals already sent still read right; never offered again (`retired`).
+  {
+    key: "morning", retired: true, emoji: "☀️", kaomoji: "(＾▽＾)ノ", label: "good morning", push: "good morning from {from} ☀️", note: "have the loveliest day",
+    words: { admin: { push: "morning babyyy❤️", note: "sleep well hunn?" }, kiriya: { push: "good morninggg babe☀️🥰", note: "wakey wakeyy, I missed uu" } },
+    line: { theirs: "{from} said good morning", mine: "You said good morning to {to}" },
+    back: { push: "{from} said good morning back ☀️", note: "have the loveliest day too", theirs: "{from} said good morning back", mine: "You said good morning back to {to}" },
+    respond: { with: "a good morning" },
   },
   {
-    key: "water", emoji: "💧", kaomoji: "(˘▽˘)っ旦", label: "drink some water", push: "{from} says: drink some water 💧", note: "a little sip, for me?",
+    key: "water", retired: true, emoji: "💧", kaomoji: "(˘▽˘)っ旦", label: "drink some water", push: "{from} says: drink some water 💧", note: "a little sip, for me?",
     words: { kiriya: { note: "stay hydratedd for mee💧" } },
     line: { theirs: "{from} says drink some water", mine: "You reminded {to} to drink water" },
     back: { push: "{from} is drinking water too 💧", note: "a sip for you, a sip for me", theirs: "{from} is drinking water too", mine: "You're drinking water too" },
     respond: { with: "a reminder to drink water" },
   },
 ]);
+/** The seven offered today, in order (the retired ones only read old signals). */
+export const SIGNALS = Object.freeze(TAPS.filter((tap) => !tap.retired));
+
 export const tapByKey = Object.fromEntries(TAPS.map((tap) => [tap.key, tap]));
+/** The sound a signal plays (ios/App/App/Sounds/SignalsWidget-<sound>.caf): its own, or one it borrows. */
+export const tapSound = (key) => `SignalsWidget-${tapByKey[key]?.sound ?? key}.caf`;
 
 /** How a signal answers another: "back" (the same one), "respond" (a different one), or null. */
 export const answerMode = (key, answers) => (!answers || !tapByKey[answers] ? null : answers === key ? "back" : "respond");
@@ -121,7 +140,7 @@ export function tapCategory(key, sender) {
 export function signalWordsTable() {
   const table = {};
   for (const tap of TAPS) {
-    const entry = { kaomoji: tap.kaomoji, push: tap.push, note: tap.note };
+    const entry = { kaomoji: tap.kaomoji, push: tap.push, note: tap.note, sound: tap.sound ?? tap.key };
     for (const sender of ["admin", "kiriya"]) {
       const own = tap.words?.[sender] ?? {};
       if (own.push) entry[`${sender}.push`] = own.push;

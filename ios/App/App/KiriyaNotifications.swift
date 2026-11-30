@@ -55,12 +55,14 @@ enum KiriyaNotificationCategories {
         // straight back (a hug for a hug). The server sends those as TAP_<KEY>; ♡ stays TAP.
         // Her hug on his phone has its own button, TAP_HUG_FOR_JOSH (shared/taps.js tapCategory).
         let backs: [(key: String, title: String, icon: String)] = [
+            ("love", "Love you more 🩷", "heart.fill"),
             ("hug", "Yess I cann", "figure.2.arms.open"),
             ("kiss", "Kiss back 😘", "heart.circle"),
             ("morning", "Good morning ☀️", "sun.max"),
             ("night", "Goodnight 🌙", "moon.stars"),
-            ("miss", "Miss you too 🥺", "heart"),
+            ("miss", "Miss you too 😖", "heart"),
             ("water", "You too 💧", "drop"),
+            ("eat", "Eating now 🍙", "fork.knife"),
         ]
         let theirs: [(id: String, key: String, title: String, icon: String)] =
             backs.map { ("TAP_\($0.key.uppercased())", $0.key, $0.title, $0.icon) }
@@ -73,16 +75,17 @@ enum KiriyaNotificationCategories {
         }
 
         UNUserNotificationCenter.current().setNotificationCategories(Set(signals + [
-            category("CHAT", [reply, heart], hidden: "a new message ♡"),
+            // A message is just a message: "Send one back ❤️" is only on signals (Josh, 2026-11-30).
+            category("CHAT", [reply], hidden: "a new message ♡"),
             category("TAP", [heart], hidden: "a little tap ♡"),
-            category("LETTER", [openLetter, heart, openApp], hidden: "a letter for you ✉︎"),
-            category("NOTE", [openHere, heart, openApp], hidden: "a little note for you ✉︎"),
+            category("LETTER", [openLetter, openApp], hidden: "a letter for you ✉︎"),
+            category("NOTE", [openHere, openApp], hidden: "a little note for you ✉︎"),
             category("JAR", [pull, openApp], hidden: "new notes in your jar ♡"),
             category("EVENT", [open], hidden: "news about an event"),
             category("REMINDER", [pull, openApp], hidden: "a little reminder ♡"),
             // A quiz question (or its answer): "Answer ✏️" opens it in the app (server/push/apns.js).
             category("QUIZ", [UNNotificationAction(identifier: Self.open, title: "Answer ✏️", options: [.foreground],
-                                                   icon: UNNotificationActionIcon(systemImageName: "pencil.and.scribble")), heart],
+                                                   icon: UNNotificationActionIcon(systemImageName: "pencil.and.scribble"))],
                      hidden: "a quiz question for you ♡"),
         ]))
     }
@@ -161,8 +164,9 @@ final class KiriyaNotificationDelegate: NSObject, UNUserNotificationCenterDelega
             // On a signal's notification it answers that signal: "… is thinking of you too" for a ♡,
             // "… responded with a heart" for anything else.
             let answers = (info["kind"] as? String) == "tap" ? ((info["tap"] as? String) ?? "thinking") : nil
+            let answering = answers == nil ? nil : info["messageId"] as? String
             runInBackground(completionHandler, failure: "your ♡ didn’t send. open the chat to try again?") {
-                try await KiriyaAPI.sendTap("thinking", clientId: clientId, answers: answers)
+                try await KiriyaAPI.sendTap("thinking", clientId: clientId, answers: answers, answering: answering)
                 KiriyaStore.markTapSent("thinking")
             }
 
@@ -182,7 +186,7 @@ final class KiriyaNotificationDelegate: NSObject, UNUserNotificationCenterDelega
             let key = String(action.dropFirst("BACK_".count))
             let clientId = KiriyaAPI.clientId("n", request.identifier, key)
             runInBackground(completionHandler, failure: "your \(TapCatalog.emoji(for: key)) didn’t send. open the chat to try again?") {
-                try await KiriyaAPI.sendTap(key, clientId: clientId, answers: key)
+                try await KiriyaAPI.sendTap(key, clientId: clientId, answers: key, answering: info["messageId"] as? String)
                 KiriyaStore.markTapSent(key)
             }
 
