@@ -8,6 +8,9 @@ import { mosaic, soloRatio } from "./layout.js";
 
 export { mosaic };
 
+/** Spoilers shown on this phone since the app opened (by clientId), so they stay shown (Message.jsx). */
+export const revealedSpoilers = new Set();
+
 export const clock = (seconds = 0) => {
   const s = Math.max(0, Math.round(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -34,7 +37,7 @@ function Progress({ value }) {
 }
 
 /** One photo or video in a message. `onOpen(index, element, urls)` opens the viewer. */
-function Tile({ item, index, solo, onOpen, register }) {
+function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal }) {
   const isVideo = item.type === "video";
   const src = useMediaUrl(item);
   const posterEntry = useMemo(() => (isVideo && item.poster ? item.poster : null), [isVideo, item.poster]);
@@ -55,6 +58,12 @@ function Tile({ item, index, solo, onOpen, register }) {
   // A solo video plays right in the bubble; one in a grid opens full screen.
   function tap(event) {
     if (uploading) return;
+    // A spoiler: the first tap only shows it (every photo of the message at once).
+    if (hidden) {
+      event.stopPropagation();
+      onReveal?.();
+      return;
+    }
     if (isVideo && solo && src) {
       event.stopPropagation();
       if (!playing) {
@@ -74,9 +83,10 @@ function Tile({ item, index, solo, onOpen, register }) {
       data-type={item.type}
       data-loaded={loaded || undefined}
       data-playing={playing || undefined}
+      data-spoiler={hidden || undefined}
       role="button"
       tabIndex={0}
-      aria-label={isVideo ? `a video, ${clock(item.duration)}` : (item.alt ?? "a photo")}
+      aria-label={hidden ? `a spoiler ${isVideo ? "video" : "photo"}, tap to see it` : isVideo ? `a video, ${clock(item.duration)}` : (item.alt ?? "a photo")}
       onClick={tap}
       onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && tap(event)}
     >
@@ -96,7 +106,13 @@ function Tile({ item, index, solo, onOpen, register }) {
           }}
         />
       )}
-      {isVideo && (
+      {hidden && (
+        <span className="tile__spoiler" aria-hidden="true">
+          <span className="spoiler__dust" />
+          {(solo || index === 0) && <span className="tile__spoiler-pill">✦ spoiler</span>}
+        </span>
+      )}
+      {isVideo && !hidden && (
         <>
           {!playing && (
             <span className="tile__play" aria-hidden="true">
@@ -132,7 +148,7 @@ function Tile({ item, index, solo, onOpen, register }) {
  * The photos and videos of one message: a single one at the bubble's full width and its own shape
  * (very tall or very wide ones are gently capped), several in Discord's mosaic.
  */
-export function Album({ items, onOpen }) {
+export function Album({ items, onOpen, hidden = false, onReveal }) {
   const urls = useRef([]);
   const register = useMemo(() => (index, value) => (urls.current[index] = value), []);
   const open = (index) =>
@@ -155,7 +171,7 @@ export function Album({ items, onOpen }) {
     const ratio = soloRatio(item.width, item.height);
     return (
       <div className="album album--solo" style={{ "--ar": ratio }}>
-        <Tile item={item} index={0} solo onOpen={open} register={register} />
+        <Tile item={item} index={0} solo onOpen={open} register={register} hidden={hidden} onReveal={onReveal} />
       </div>
     );
   }
@@ -163,7 +179,7 @@ export function Album({ items, onOpen }) {
     return (
       <div className="album album--feature">
         {items.map((item, i) => (
-          <Tile key={i} item={item} index={i} onOpen={open} register={register} />
+          <Tile key={i} item={item} index={i} onOpen={open} register={register} hidden={hidden} onReveal={onReveal} />
         ))}
       </div>
     );
@@ -176,7 +192,7 @@ export function Album({ items, onOpen }) {
         return (
           <div key={row} className="album__row" data-count={count}>
             {items.slice(start, start + count).map((item, i) => (
-              <Tile key={start + i} item={item} index={start + i} onOpen={open} register={register} />
+              <Tile key={start + i} item={item} index={start + i} onOpen={open} register={register} hidden={hidden} onReveal={onReveal} />
             ))}
           </div>
         );

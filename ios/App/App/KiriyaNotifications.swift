@@ -143,13 +143,16 @@ final class KiriyaNotificationDelegate: NSObject, UNUserNotificationCenterDelega
         let info = notification.request.content.userInfo
         let isSignal = (info["kind"] as? String) == "tap"
         if isSignal { SignalsWidgetHeartbeat.shared.play(info["tap"] as? String) }
-        let present: (UNNotificationPresentationOptions) -> Void = { options in
-            completionHandler(isSignal ? options.subtracting(.sound) : options)
+        // While the app is open, nothing pops up or sounds (Josh, 2026-11-30: "notifications are for when
+        // I'm outside the app"): the chat shows what arrives as it arrives. The app's own listeners still
+        // hear it (the router below); only the banner, sound and list entry are left out.
+        let present: (UNNotificationPresentationOptions) -> Void = { _ in
+            completionHandler([])
         }
         if let router {
             router.userNotificationCenter(center, willPresent: notification, withCompletionHandler: present)
         } else {
-            present([.banner, .list, .sound, .badge])
+            present([])
         }
     }
 

@@ -16,8 +16,12 @@ function chatPreview(chat) {
   const last = chat?.last;
   if (!last) return null;
   const who = last.sender === chat.me ? "you" : chat.names?.[last.sender] ?? "";
-  const what =
-    last.kind === "text"
+  // A spoiler or a view-once never shows here (Josh, 2026-11-30).
+  const what = last.once
+    ? "① view once"
+    : last.spoiler
+      ? "✦ a spoiler"
+      : last.kind === "text"
       ? last.body
       : last.kind === "tap"
         ? `${tapByKey[last.body]?.emoji ?? "♡"} ${tapByKey[last.body]?.label ?? ""}`

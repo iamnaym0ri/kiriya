@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api.js";
-import { openIncoming, openReactionIn, sealFile, sealOutgoing, sealReactionOut } from "./chatCrypto.js";
+import { onceUrl, openIncoming, openReactionIn, sealFile, sealOutgoing, sealReactionOut } from "./chatCrypto.js";
 import { forgetChat, loadChat, rememberRaw, saveChat } from "./chatCache.js";
 import { uploadFile } from "./uploads.js";
 import { viewingAs } from "./viewAs.js";
@@ -287,6 +287,8 @@ export function useChatLive({ live, me, enabled = true }) {
             });
           });
           on("deleted", ({ data }) => updateMessage(queryClient, data.id, gone));
+          // A view-once photo or video was opened: it's gone for both of them (Josh, 2026-11-30).
+          on("opened", ({ data }) => updateMessage(queryClient, data.id, (m) => ({ ...m, media: null, openedAt: data.at })));
           on("read", ({ data }) => setFirstPage(queryClient, (page) => ({ ...page, reads: { ...page.reads, [data.role]: data.at } })));
           on("typing", (message) => message.clientId !== me && showTyping(!message.data?.stop));
           const refreshPresence = () => ch.presence.get().then((members) => setOnline(members.some((m) => m.clientId !== me))).catch(() => {});
@@ -400,6 +402,9 @@ async function postMessage(message) {
     replyTo: message.replyTo?.id ?? null,
     // A signal answering another: which one, inside the seal (src/lib/chatCrypto/core.js), never in the clear.
     ...(message.kind === "tap" && message.answers ? { answers: message.answers, ...(message.answering ? { answering: message.answering } : {}) } : {}),
+    // A spoiler, or a view-once photo or video (Josh, 2026-11-30): plain flags, so no preview gives it away.
+    ...(message.spoiler ? { spoiler: true } : {}),
+    ...(message.kind === "image" && message.once ? { once: true } : {}),
   });
   return openOne(await api("/me/chat/messages", { method: "POST", body }));
 }
@@ -471,6 +476,41 @@ export function useSendMessage(me) {
         failure: error?.code === "chat_locked" ? "locked" : error?.status === 413 ? "too_big" : "failed",
       })),
   });
+}
+
+/**
+ * Opens a view-once photo or video sent to me (Josh, 2026-11-30): its files are fetched fresh and
+ * opened on this phone (never cached), shown once, and the server forgets them. `show(slides)` gets
+ * the viewer's slides and returns a promise that settles when the viewer closes; the object URLs are
+ * let go then. Resolves with the message as it now is ("opened").
+ */
+export async function openOnceMessage(queryClient, message, show) {
+  const items = mediaItems(message);
+  if (!message.id || !items.length) return message;
+  const slides = await Promise.all(
+    items.map(async (item) => ({
+      type: item.type,
+      src: await onceUrl(item),
+      width: item.width,
+      height: item.height,
+      alt: item.alt,
+    })),
+  );
+  const urls = slides.map((slide) => slide.src);
+  // Told as it opens, so it can't be opened twice (a closed app, a second phone).
+  const told = api(`/me/chat/messages/${message.id}/open`, { method: "POST" })
+    .then((saved) => openOne(saved))
+    .then((saved) => {
+      mergeMessages(queryClient, [saved]);
+      return saved;
+    })
+    .catch(() => null);
+  try {
+    await show(slides);
+  } finally {
+    urls.forEach((url) => URL.revokeObjectURL(url));
+  }
+  return (await told) ?? message;
 }
 
 /** Whether a failed album still has its files on this phone (so "try again" can work). */

@@ -2541,3 +2541,287 @@ html.app-shell .chat[data-kb-animate="1"] .chat__scroller {
 html.app-shell body[data-page="chat"] {
   overscroll-behavior: none;
 }
+
+/* ---------- spoilers and view once (Josh, 2026-11-30) ---------- */
+/* A spoiler: the words are still laid out (the bubble keeps its size) under drifting specks in the
+   bubble's own ink; a tap clears the specks and the words come into focus. */
+.spoiler {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.spoiler[data-shown] {
+  cursor: inherit;
+}
+.spoiler__words {
+  transition:
+    opacity 460ms var(--chat-ease),
+    filter 460ms var(--chat-ease);
+}
+.spoiler:not([data-shown]) .spoiler__words {
+  opacity: 0;
+  filter: blur(6px);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.spoiler__dust {
+  position: absolute;
+  inset: -2px -4px;
+  border-radius: 9px;
+  pointer-events: none;
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  /* Four layers of specks on different, unrelated periods, each drifting its own way: no grid shows. */
+  background-image:
+    radial-gradient(circle at 30% 40%, currentColor 0 0.85px, transparent 1.25px),
+    radial-gradient(circle at 70% 20%, color-mix(in srgb, currentColor 70%, transparent) 0 0.6px, transparent 1px),
+    radial-gradient(circle at 50% 80%, color-mix(in srgb, currentColor 85%, transparent) 0 0.95px, transparent 1.35px),
+    radial-gradient(circle at 15% 65%, color-mix(in srgb, currentColor 55%, transparent) 0 0.55px, transparent 0.95px);
+  background-size:
+    11px 13px,
+    17px 7px,
+    19px 23px,
+    7px 11px;
+  opacity: 0.8;
+  animation: spoiler-drift 3.2s linear infinite;
+  transition:
+    opacity 460ms var(--chat-ease),
+    transform 460ms var(--chat-ease);
+}
+.spoiler[data-shown] .spoiler__dust {
+  opacity: 0;
+  transform: scale(1.12);
+}
+@keyframes spoiler-drift {
+  from {
+    background-position:
+      0 0,
+      0 0,
+      0 0,
+      0 0;
+  }
+  to {
+    background-position:
+      11px -13px,
+      -17px 7px,
+      19px 23px,
+      -14px -11px;
+  }
+}
+
+/* A spoiler photo or video: deeply blurred under the specks, "✦ spoiler" on it; a tap brings it into focus. */
+.tile__img,
+.tile__local {
+  transition:
+    opacity 240ms ease,
+    filter 520ms var(--chat-ease),
+    transform 520ms var(--chat-ease);
+}
+.tile[data-spoiler] img {
+  filter: blur(28px) saturate(1.35);
+  transform: scale(1.2);
+}
+.tile__spoiler {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: color-mix(in srgb, #1a1020 16%, transparent);
+}
+.tile__spoiler .spoiler__dust {
+  inset: 0;
+  border-radius: 0;
+  background-color: transparent;
+  opacity: 0.85;
+}
+.tile__spoiler-pill {
+  position: relative;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #1a1020 46%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font: 700 13px/1 var(--font-ui);
+  letter-spacing: 0.03em;
+}
+
+/* View once: a little bubble with a dashed ① ("tap to view"), then "opened" for both. */
+.once {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 150px;
+  padding: 10px 18px 10px 12px;
+  white-space: normal;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.once__icon {
+  flex: none;
+}
+.once__words {
+  display: grid;
+  gap: 2px;
+  line-height: 1.15;
+}
+.once__words strong {
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.once__words small {
+  font-size: 12.5px;
+  opacity: 0.74;
+}
+.once[data-ready] {
+  cursor: pointer;
+}
+.once[data-ready] .once__icon {
+  animation: once-breathe 2.6s ease-in-out infinite;
+}
+.once[data-opened] {
+  opacity: 0.66;
+}
+.once[data-opened] .once__words strong {
+  font-weight: 500;
+}
+@keyframes once-breathe {
+  50% {
+    transform: scale(1.1) rotate(10deg);
+  }
+}
+
+/* The tray's two switches, and what they look like on the thumbnails. */
+.tray-wrap {
+  display: grid;
+}
+.tray__options {
+  display: flex;
+  gap: 8px;
+  padding: 2px 2px 0;
+  animation: sheet-in 240ms var(--chat-ease) both;
+}
+.tray__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border: 1.5px dashed color-mix(in srgb, var(--chat-accent) 50%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chat-bar-ink);
+  font: 700 13px/1 var(--font-ui);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 180ms,
+    color 180ms,
+    border-color 180ms,
+    transform 180ms var(--chat-spring);
+}
+.tray__option[aria-pressed="true"] {
+  border-style: solid;
+  border-color: var(--chat-accent);
+  background: var(--chat-accent);
+  color: var(--chat-accent-ink);
+}
+.tray__option:active {
+  transform: scale(0.93);
+}
+.tray .tray__item img {
+  transition: filter 300ms var(--chat-ease);
+}
+.tray[data-spoiler] .tray__item:not([data-type="sticker"]) img {
+  filter: blur(7px) saturate(1.3);
+}
+.tray__once {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: color-mix(in srgb, #1a1020 55%, transparent);
+  color: #fff;
+  animation: chat-pop 260ms var(--chat-spring) both;
+}
+
+/* Holding send: "send as a spoiler" (and "view once" with photos), just above the send button. */
+.composer__row {
+  position: relative;
+}
+.send-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 4;
+  display: grid;
+  min-width: 214px;
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--chat-menu);
+  color: var(--chat-menu-ink);
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--chat-ink) 24%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(20px);
+  backdrop-filter: saturate(1.4) blur(20px);
+  transform-origin: bottom right;
+  animation: send-menu-in 240ms var(--chat-spring) both;
+}
+.send-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: 700 15px/1.1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.send-menu button:active {
+  background: color-mix(in srgb, var(--chat-accent) 14%, transparent);
+}
+@keyframes send-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.86);
+  }
+}
+
+/* The viewer for a view-once: it says so, and nothing in it can be held to save. */
+.chat-viewer--once img,
+.chat-viewer--once video {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.chat-viewer .pswp__once-note {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom) + 28px);
+  left: 50%;
+  z-index: 10;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgb(20 12 28 / 0.6);
+  color: #fff;
+  font: 700 13px/1 var(--font-ui);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spoiler__dust,
+  .once[data-ready] .once__icon {
+    animation: none;
+  }
+}

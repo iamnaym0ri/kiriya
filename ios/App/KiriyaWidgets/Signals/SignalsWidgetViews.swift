@@ -3,8 +3,8 @@ import WidgetKit
 
 // The "Thinking of you" widget, laid out per size:
 //   small   four little buttons (or two, or one big one: Edit Widget)
-//   medium  a header and four tall buttons
-//   large   all seven: the ♡ across the top, then hug & kiss, morning & night, miss & water
+//   medium  a header and six buttons, three by two: every signal but goodnight (Josh, 2026-11-30)
+//   large   all seven: the ♡ across the top, then three pairs
 //   Lock Screen: one round button, or two side by side.
 // After a send, the tapped button says "sent ♡", the header says "sent to Josh ♡", and three little
 // hearts pop out of the button's picture and float up into its corner (WidgetKit animates the change
@@ -167,12 +167,13 @@ enum SignalsWidgetLayout {
             }
 
         case .medium:
-            let padX: CGFloat = 12, gap: CGFloat = 8
-            let top = header(family: .medium, size: size).maxY + 5
-            let w = (W - padX * 2 - gap * 3) / 4
-            let h = H - top - 12
-            return entry.signals.prefix(4).enumerated().map { index, signal in
-                Tile(signal: signal, variant: .stack, rect: CGRect(x: padX + CGFloat(index) * (w + gap), y: top, width: w, height: h))
+            let padX: CGFloat = 11, gap: CGFloat = 7
+            let top = header(family: .medium, size: size).maxY + 4
+            let w = (W - padX * 2 - gap * 2) / 3
+            let h = (H - top - 11 - gap) / 2
+            return SignalsWidgetSignal.mediumOrder.enumerated().map { index, signal in
+                Tile(signal: signal, variant: .chip,
+                     rect: CGRect(x: padX + CGFloat(index % 3) * (w + gap), y: top + CGFloat(index / 3) * (h + gap), width: w, height: h))
             }
 
         case .large:

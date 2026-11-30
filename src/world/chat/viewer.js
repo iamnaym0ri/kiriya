@@ -23,8 +23,10 @@ const CLOSE_SVG = '<svg aria-hidden="true" class="pswp__icn" viewBox="0 0 24 24"
  * Opens the viewer.
  * @param slides [{ type: "image"|"video", src, poster?, width, height, alt?, element? }]
  * @param index which slide to start on
+ * @param options `once`: a view-once photo or video (Josh, 2026-11-30): it says so, can't be held to
+ *   save, and closing it is for good; `onClose` is called once the viewer has closed.
  */
-export async function openViewer(slides, index = 0) {
+export async function openViewer(slides, index = 0, { once = false, onClose = null } = {}) {
   const [{ default: PhotoSwipeLightbox }, { default: PhotoSwipeVideoPlugin }] = await Promise.all([import("photoswipe/lightbox"), import("photoswipe-video-plugin")]);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const coarse = matchMedia("(pointer: coarse)").matches;
@@ -55,9 +57,17 @@ export async function openViewer(slides, index = 0) {
     closeTitle: "Close",
     closeSVG: CLOSE_SVG,
     errorMsg: "this one couldn’t open just now",
-    mainClass: "chat-viewer",
+    mainClass: once ? "chat-viewer chat-viewer--once" : "chat-viewer",
   });
-  new PhotoSwipeVideoPlugin(lightbox, { videoAttributes: { controls: "", playsinline: "", preload: "auto" }, autoplay: false });
+  const videoAttributes = once
+    ? { controls: "", playsinline: "", preload: "auto", controlslist: "nodownload noplaybackrate noremoteplayback", disablepictureinpicture: "", disableremoteplayback: "" }
+    : { controls: "", playsinline: "", preload: "auto" };
+  new PhotoSwipeVideoPlugin(lightbox, { videoAttributes, autoplay: once });
+  if (once)
+    lightbox.on("uiRegister", () =>
+      lightbox.pswp.ui.registerElement({ name: "once-note", order: 6, isButton: false, appendTo: "root", html: "① view once · it’s gone when you close it" }),
+    );
+  if (onClose) lightbox.on("destroy", () => onClose());
   // A video that can't start by itself (no gesture left) simply waits for its play button.
   lightbox.on("contentActivate", ({ content }) => {
     const video = content?.element;

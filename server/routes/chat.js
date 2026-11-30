@@ -20,6 +20,7 @@ import {
   notePresence,
   other,
   presenceOf,
+  openOnce,
   react,
   readPrefs,
   readState,
@@ -107,6 +108,16 @@ chatRoutes.delete("/messages/:id", async (c) => {
   return (await deleteMessage(await getDb(), role(c), id.data, { after: background }))
     ? c.json({ ok: true })
     : c.json({ error: "not_found", message: "Only your own messages can be deleted." }, 404);
+});
+
+// A view-once photo or video, opened by the one it was sent to (Josh, 2026-11-30): its files go now.
+// Josh peeking at her side never opens one of hers.
+chatRoutes.post("/messages/:id/open", async (c) => {
+  const id = uuid.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: "not_found", message: "That message isn’t here." }, 404);
+  if (c.get("session").previewBy) return c.json({ error: "preview", message: "Only she can open this one ♡" }, 403);
+  const message = await openOnce(await getDb(), role(c), id.data, { after: background });
+  return message ? c.json(message) : c.json({ error: "not_found", message: "This one isn’t yours to open." }, 404);
 });
 
 chatRoutes.put("/messages/:id/reaction", async (c) => {

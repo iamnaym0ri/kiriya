@@ -177,7 +177,7 @@ function LettersHub({ unread, day }) {
   const preview = !last
     ? "say hi ♡ photos, voice notes, stickers & little taps"
     : `${last.sender === chat.me ? "you" : chat.names[last.sender]}: ${
-        last.kind === "text" ? last.body : last.kind === "tap" ? `${tapByKey[last.body]?.emoji ?? "♡"} ${tapByKey[last.body]?.label ?? ""}` : last.kind === "deleted" ? "message unsent" : ({ image: "📷 a photo", gif: "a GIF", sticker: "a sticker", voice: "🎙️ a voice note" }[last.kind] ?? "a message")
+        last.once ? "① view once" : last.spoiler ? "✦ a spoiler" : last.kind === "text" ? last.body : last.kind === "tap" ? `${tapByKey[last.body]?.emoji ?? "♡"} ${tapByKey[last.body]?.label ?? ""}` : last.kind === "deleted" ? "message unsent" : ({ image: "📷 a photo", gif: "a GIF", sticker: "a sticker", voice: "🎙️ a voice note" }[last.kind] ?? "a message")
       }`;
   return (
     <section className="letters-hub" id="letters-hub" aria-labelledby="letters-hub-title">

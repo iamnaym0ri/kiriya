@@ -234,6 +234,16 @@ export async function mediaBlob(media) {
   return new Blob([bytes], { type: media?.mime ?? type ?? "application/octet-stream" });
 }
 
+/**
+ * A view-once photo or video (Josh, 2026-11-30): fetched fresh and opened, never kept on the phone
+ * (not in the media cache, not among the opened links). An object URL; revoke it when done.
+ */
+export async function onceUrl(media) {
+  const { bytes, type } = await fetchBytes(media.url);
+  const data = media?.sealed?.key ? await openBytes(bytes, media.sealed.key) : bytes;
+  return URL.createObjectURL(new Blob([data], { type: media?.sealed?.mime ?? media?.mime ?? type ?? "application/octet-stream" }));
+}
+
 function objectUrlFor(media) {
   const link = `${media.url}#${media.sealed?.key ?? ""}`;
   return opened.get(link) ?? remember(link, mediaBlob(media).then((blob) => URL.createObjectURL(blob)));

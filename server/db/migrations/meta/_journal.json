@@ -85,6 +85,13 @@
       "when": 1795814746805,
       "tag": "0011_chat_enc",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796064173341,
+      "tag": "0012_chat_spoiler_once",
+      "breakpoints": true
     }
   ]
 }

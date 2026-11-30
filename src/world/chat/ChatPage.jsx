@@ -25,6 +25,7 @@ import {
   useSaveMemory,
   useSavedMessages,
   useSendMessage,
+  openOnceMessage,
 } from "../../lib/chat.js";
 import { haptic, isAppShell, isNativeApp } from "../../lib/native.js";
 import { viewingAs } from "../../lib/viewAs.js";
@@ -513,7 +514,7 @@ export default function ChatPage() {
     navigate({ pathname: location.pathname, search: params.size ? `?${params}` : "", hash: location.hash }, { replace: true });
   }, [respondId, list]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef({});
-  latest.current = { list, me, send, preview, messages, react };
+  latest.current = { list, me, send, preview, messages, react, queryClient };
   const actions = useMemo(
     () => ({
       hold: (message, element) => {
@@ -539,6 +540,15 @@ export default function ChatPage() {
           setFlashId(id);
           setTimeout(() => setFlashId((current) => (current === id ? null : current)), 1600);
         });
+      },
+      // A view-once photo or video sent to me: shown once, full screen, then gone (Josh, 2026-11-30).
+      openOnce: (message) => {
+        const { preview: peeking, queryClient: client } = latest.current;
+        if (peeking || !message?.id || message.openedAt) return;
+        haptic("light");
+        openOnceMessage(client, message, (slides) => new Promise((resolve) => openViewer(slides, 0, { once: true, onClose: resolve }).catch(resolve))).catch(() =>
+          say("that couldn’t open just now ♡ try again in a moment"),
+        );
       },
       open: (slides, index) => {
         if (!slides[index]?.src && !slides[index]?.poster) return;

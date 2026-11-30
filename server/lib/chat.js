@@ -119,10 +119,15 @@ export const sendSchema = z
     media: z.unknown().optional(),
     replyTo: z.string().uuid().nullable().optional(),
     enc: opaque(ENC_MAX).optional(),
+    // Josh, 2026-11-30: words, photos and videos can go as a spoiler; photos and videos as view once.
+    spoiler: z.boolean().optional(),
+    once: z.boolean().optional(),
   })
   .strict()
   .superRefine((input, ctx) => {
     const isSealed = input.enc !== undefined;
+    if (input.spoiler && !["text", "image"].includes(input.kind)) ctx.addIssue({ code: "custom", message: "only words, photos and videos can be a spoiler" });
+    if (input.once && input.kind !== "image") ctx.addIssue({ code: "custom", message: "only photos and videos can be view once" });
     if (input.kind === "text" && !input.body.trim()) ctx.addIssue({ code: "custom", message: "empty" });
     // A signal: one of the known keys, or sealed on the phone (round 3e), when nothing here can tell which.
     if (input.kind === "tap" && !isSealed && !tapByKey[input.body]) ctx.addIssue({ code: "custom", message: "unknown tap" });
@@ -153,7 +158,7 @@ export function mediaUrls(media) {
 
 /** What a quoted message shows above a reply: a line of text and, for media, its first picture. */
 function replyPreviewMedia(row) {
-  if (!row.media) return null;
+  if (!row.media || row.once) return null;
   if (row.kind === "image") {
     const items = Array.isArray(row.media.items) ? row.media.items : [{ type: "image", ...row.media }];
     return { items: items.slice(0, 1), count: items.length };
@@ -186,6 +191,8 @@ function shape(row, reactions, replies) {
           body: replyGone ? "" : reply.enc ? reply.body : reply.body.slice(0, 140),
           media: replyGone ? null : replyPreviewMedia(reply),
           enc: replyGone ? null : (reply.enc ?? null),
+          ...(!replyGone && reply.spoiler ? { spoiler: true } : {}),
+          ...(!replyGone && reply.once ? { once: true } : {}),
         }
       : row.replyTo
         ? { id: row.replyTo, sender: null, kind: "deleted", body: "", media: null, enc: null }
@@ -193,6 +200,8 @@ function shape(row, reactions, replies) {
     reactions: Object.fromEntries(reactions.filter((r) => r.messageId === row.id).map((r) => [r.role, r.emoji])),
     createdAt: row.createdAt.toISOString(),
     editedAt: row.deletedAt ? null : (row.editedAt?.toISOString() ?? null),
+    ...(!row.deletedAt && row.spoiler ? { spoiler: true } : {}),
+    ...(!row.deletedAt && row.once ? { once: true, openedAt: row.openedAt?.toISOString() ?? null } : {}),
   };
 }
 
@@ -225,7 +234,7 @@ export async function listMessages(db, { before = null, after = null, limit = PA
     const rows = await db
       .select()
       .from(schema.chatMessages)
-      .where(or(gt(schema.chatMessages.createdAt, since), gt(schema.chatMessages.editedAt, since), gt(schema.chatMessages.deletedAt, since)))
+      .where(or(gt(schema.chatMessages.createdAt, since), gt(schema.chatMessages.editedAt, since), gt(schema.chatMessages.deletedAt, since), gt(schema.chatMessages.openedAt, since)))
       .orderBy(asc(schema.chatMessages.createdAt))
       .limit(200);
     return { messages: await decorate(db, rows), next: null };
@@ -265,6 +274,8 @@ export async function chatSummary(db, role) {
           kind: last.deletedAt ? "deleted" : last.kind,
           body: last.deletedAt ? "" : last.enc ? last.body : last.body.slice(0, 120),
           enc: last.deletedAt ? null : (last.enc ?? null),
+          ...(!last.deletedAt && last.spoiler ? { spoiler: true } : {}),
+          ...(!last.deletedAt && last.once ? { once: true } : {}),
           createdAt: last.createdAt.toISOString(),
         }
       : null,
@@ -284,7 +295,11 @@ export function chatNotification(message, from) {
     return { title: words.title, body: `${tap.kaomoji}  ${words.note}`, navigate: "/world/chat", kind: "tap", tap: tap.key, category: tapCategory(tap.key, message.sender), threadId: "chat", messageId: message.id };
   }
   // From before both of them had keys: "📷 4 photos: look!!", "🎬 a video", or the words of a text.
-  const body = message.kind === "text" ? notificationPreview(message.body, 140) : previewText({ kind: message.kind, body: notificationPreview(message.body, 100), media: message.media });
+  const hidden = message.spoiler || message.once;
+  const body =
+    message.kind === "text" && !hidden
+      ? notificationPreview(message.body, 140)
+      : previewText({ kind: message.kind, body: hidden ? "" : notificationPreview(message.body, 100), media: message.media, spoiler: message.spoiler, once: message.once });
   return { title: from, body, navigate: "/world/chat", kind: "chat", threadId: "chat", messageId: message.id };
 }
 
@@ -319,6 +334,8 @@ export async function sendMessage(db, role, input, { after = (task) => task(), n
       media: data.media ?? null,
       enc: data.enc ?? null,
       replyTo: data.replyTo ?? null,
+      spoiler: Boolean(data.spoiler),
+      once: Boolean(data.once),
       createdAt: now,
     })
     .onConflictDoNothing({ target: schema.chatMessages.clientId })
@@ -349,7 +366,7 @@ export async function sendMessage(db, role, input, { after = (task) => task(), n
 export async function editMessage(db, role, id, input, { now = new Date() } = {}) {
   const data = editSchema.parse(input);
   const [row] = await db.select().from(schema.chatMessages).where(eq(schema.chatMessages.id, id));
-  if (!row || row.sender !== role || row.deletedAt || !EDITABLE.includes(row.kind)) return null;
+  if (!row || row.sender !== role || row.deletedAt || row.once || !EDITABLE.includes(row.kind)) return null;
   await refusePlain(db, { kind: row.kind, enc: data.enc });
   const isSealed = data.enc !== undefined;
   const body = row.kind === "text" && !isSealed ? data.body.trim() : data.body;
@@ -395,6 +412,28 @@ export async function deleteMessage(db, role, id, { after = (task) => task() } =
       if (!kept) await forgetFiles(files);
     });
   return true;
+}
+
+/**
+ * Opens a view-once photo or video (Josh, 2026-11-30): only the one it was sent to, only once. Its
+ * phone has already fetched and opened the files when it asks; from here they're gone (the row keeps
+ * only "opened" and when), and the sender's phone hears "opened". Asking again just returns it.
+ * Returns the message, or null when there's no such view-once for `role` to open.
+ */
+export async function openOnce(db, role, id, { after = (task) => task(), now = new Date() } = {}) {
+  const [row] = await db.select().from(schema.chatMessages).where(eq(schema.chatMessages.id, id));
+  if (!row || !row.once || row.deletedAt || row.sender === role) return null;
+  if (row.openedAt) return (await decorate(db, [row]))[0];
+  const [opened] = await db
+    .update(schema.chatMessages)
+    .set({ openedAt: now, media: null })
+    .where(and(eq(schema.chatMessages.id, id), isNull(schema.chatMessages.openedAt), isNull(schema.chatMessages.deletedAt)))
+    .returning();
+  if (!opened) return (await decorate(db, (await db.select().from(schema.chatMessages).where(eq(schema.chatMessages.id, id)))))[0] ?? null;
+  await publish("opened", { id, at: now.toISOString() });
+  const files = mediaUrls(row.media);
+  if (files.length) await after(() => forgetFiles(files));
+  return (await decorate(db, [opened]))[0];
 }
 
 /** Removes chat files from storage (Blob in production, the dev folder locally). Never throws. */
@@ -578,6 +617,8 @@ export async function removeSticker(db, id) {
 async function snapshotOf(db, role, kind, sourceId) {
   if (kind === "message") {
     const [row] = await db.select().from(schema.chatMessages).where(and(eq(schema.chatMessages.id, sourceId), isNull(schema.chatMessages.deletedAt)));
+    // A view-once photo or video is never kept (Josh, 2026-11-30).
+    if (row?.once) return null;
     // Sealed messages stay sealed in the copy (with what the phones need to open it again).
     return row && { sender: row.sender, kind: row.kind, clientId: row.clientId, body: row.body, media: row.media, enc: row.enc ?? null, at: row.createdAt.toISOString() };
   }

@@ -17,7 +17,9 @@ export function HoldMenu({ held, me, preview, reactions = [], saved = false, onP
   // Reactions are for the other person's messages only (Josh, 2026-11-30).
   const canReact = !preview && !mine && message.kind !== "deleted" && !message.pending;
   const emojiField = useRef(null);
-  const editable = mine && !preview && (message.kind === "text" || message.kind === "image") && !message.locked;
+  // A view-once photo or video can't be edited, saved or kept in our memories (Josh, 2026-11-30).
+  const once = Boolean(message.once);
+  const editable = mine && !preview && !once && (message.kind === "text" || message.kind === "image") && !message.locked;
   const copyable = message.kind === "text" && !message.locked && Boolean(message.body);
   const [confirming, setConfirming] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -130,12 +132,12 @@ export function HoldMenu({ held, me, preview, reactions = [], saved = false, onP
               copy <ChatIcon name="copy" size={20} />
             </button>
           )}
-          {canSave(message) && (
+          {!once && canSave(message) && (
             <button type="button" onClick={() => close(onSavePhotos)}>
               {saveLabel(message)} <ChatIcon name="download" size={20} />
             </button>
           )}
-          {!preview && !message.locked && (
+          {!preview && !message.locked && !once && (
             <button type="button" disabled={saved} onClick={() => close(onSave)}>
               {saved ? "in our memories" : "save to our memories"} <ChatIcon name="memories" size={20} />
             </button>

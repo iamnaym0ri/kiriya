@@ -111,11 +111,7 @@ struct SignalsWidgetConfigurationIntent: WidgetConfigurationIntent {
             }
         } otherwise: {
             When(widgetFamily: .equalTo, .systemMedium) {
-                Summary("Send \(\.$first)") {
-                    \.$second
-                    \.$third
-                    \.$fourth
-                }
+                Summary("Six little signals: all but goodnight")
             } otherwise: {
                 When(widgetFamily: .equalTo, .accessoryCircular) {
                     Summary("Send \(\.$first)")

@@ -20,6 +20,8 @@ enum SignalsWidgetTileVariant: Hashable {
     case stack
     /// Picture beside words and kaomoji (the small widget's two, the large widget's pairs).
     case row
+    /// Picture beside words, no kaomoji: the medium widget's six, three by two (Josh, 2026-11-30).
+    case chip
     /// One big signal filling the small widget.
     case hero
     /// The large widget's wide ♡ across the top.
@@ -85,6 +87,16 @@ struct SignalsWidgetTileMetrics {
             labelWidth = w - leading - picture - gap - trailing
             lines = 1
             tracking = 0
+        case .chip:
+            picture = min(h * 0.56, w * 0.3)
+            kaomoji = 0
+            label = 11...min(15.5, max(12.5, h * 0.3))
+            leading = max(7, h * 0.15)
+            gap = max(4, w * 0.04)
+            trailing = max(8, h * 0.16)
+            labelWidth = w - leading - picture - gap - trailing
+            lines = 2
+            tracking = -0.25
         case .hero:
             picture = min(h * 0.4, 66)
             kaomoji = 14
@@ -206,7 +218,7 @@ struct SignalsWidgetTile: View {
         let m = metrics
         switch spec.variant {
         case .stack: return CGPoint(x: w / 2, y: h * (m.lines > 1 ? 0.3 : 0.33))
-        case .row, .banner: return CGPoint(x: m.leading + m.picture / 2, y: h / 2)
+        case .row, .chip, .banner: return CGPoint(x: m.leading + m.picture / 2, y: h / 2)
         case .hero: return CGPoint(x: w / 2, y: h * 0.44)
         case .circle, .capsule: return CGPoint(x: w / 2, y: h / 2)
         }
@@ -227,6 +239,7 @@ struct SignalsWidgetTile: View {
         switch spec.variant {
         case .stack: unit = min(w, h) * 0.2
         case .row: unit = h * 0.24
+        case .chip: unit = h * 0.22
         case .hero: unit = 24
         case .banner: unit = h * 0.24
         case .circle, .capsule: return []
@@ -281,6 +294,7 @@ struct SignalsWidgetTile: View {
         switch spec.variant {
         case .stack: return min(16, w * 0.21)
         case .row: return min(17, h * 0.27)
+        case .chip: return min(15, h * 0.3)
         case .hero: return 20
         case .banner: return 19
         case .circle: return w / 2
@@ -340,6 +354,7 @@ struct SignalsWidgetTile: View {
         switch variant {
         case .stack: return size.height > 100 ? signal.label : signal.shortLabel
         case .row, .hero: return signal.rowLabel
+        case .chip: return signal.label
         case .capsule, .circle: return signal.tinyLabel
         case .banner: return signal.label
         }
@@ -472,6 +487,20 @@ struct SignalsWidgetTile: View {
                 .padding(.trailing, m.trailing)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 doodle(min(22, h * 0.32)).padding(.top, 6).padding(.trailing, 7)
+            }
+
+        case .chip:
+            // Just the picture and the words (the kaomoji left out to make room for six).
+            ZStack(alignment: .topTrailing) {
+                HStack(spacing: m.gap) {
+                    picture(m.picture)
+                    label(align: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, m.leading)
+                .padding(.trailing, m.trailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                doodle(min(13, h * 0.25)).padding(.top, 4).padding(.trailing, 5)
             }
 
         case .hero:

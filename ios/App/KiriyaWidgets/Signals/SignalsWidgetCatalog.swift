@@ -112,6 +112,9 @@ enum SignalsWidgetSignal: String, CaseIterable, Hashable, Codable, Sendable {
     /// "I love you" beside the hug, kiss beside miss you, goodnight beside "eat something".
     static let largeOrder: [SignalsWidgetSignal] = [.thinking, .love, .hug, .kiss, .miss, .night, .eat]
 
+    /// The medium widget's six, three by two: every signal but goodnight (Josh, 2026-11-30).
+    static let mediumOrder: [SignalsWidgetSignal] = [.thinking, .love, .hug, .kiss, .miss, .eat]
+
     /// What a new widget shows before she picks her own.
     static let defaults: [SignalsWidgetSignal] = [.thinking, .love, .kiss, .miss]
 }

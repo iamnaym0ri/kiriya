@@ -7,6 +7,7 @@ import { schema } from "../db/client.js";
 import { env } from "../env.js";
 import { blobOptions, blobReadConfigured } from "./blob.js";
 import { isUploadUrl } from "./media.js";
+import { previewText } from "../../shared/chatPreview.js";
 
 // The server's side of the chat's end-to-end encryption (docs/refactor/CHAT-CRYPTO.md). It never
 // sees a key it could use: it keeps each person's public key and their private key wrapped under
@@ -214,10 +215,14 @@ const BODY_IN_PUSH = 2400;
  * anything, so it says just that.
  */
 export function sealedNotification(message, from) {
+  // A spoiler or a view-once photo (Josh, 2026-11-30): only the phone's own safe line (it says just
+  // "✦ a spoiler" or "① view once · 📷 a photo"), never the sealed words themselves.
+  const hidden = message.spoiler || message.once;
   const sealed = { k: message.enc.k, s: message.sender, t: message.kind, c: message.clientId };
   if (message.enc.n) sealed.n = message.enc.n;
-  else if (typeof message.body === "string" && message.body.length <= BODY_IN_PUSH) sealed.b = message.body;
-  return { title: from, body: GENERIC, navigate: "/world/chat", kind: "chat", threadId: "chat", messageId: message.id, sealed };
+  else if (!hidden && typeof message.body === "string" && message.body.length <= BODY_IN_PUSH) sealed.b = message.body;
+  const body = hidden && !sealed.n ? previewText({ kind: message.kind, media: message.media, spoiler: message.spoiler, once: message.once }) : GENERIC;
+  return { title: from, body, navigate: "/world/chat", kind: "chat", threadId: "chat", messageId: message.id, sealed };
 }
 
 /**
@@ -235,6 +240,7 @@ export function sealedTapNotification(message, from) {
 
 /** The widget's "last message": the words are opened on the phone (KiriyaShared/KiriyaChatCrypto). */
 export function sealedPreview(last) {
+  if (last.spoiler || last.once) return { preview: previewText({ kind: last.kind, media: last.media, spoiler: last.spoiler, once: last.once }) };
   return { preview: null, sealed: { k: last.enc.k, s: last.sender, t: last.kind, c: last.clientId ?? null, ...(last.body.length <= 8000 ? { b: last.body } : {}) } };
 }
 

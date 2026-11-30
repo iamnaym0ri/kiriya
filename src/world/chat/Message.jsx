@@ -3,11 +3,11 @@
 // the right to reply (it follows the finger, ticks once at the point where letting go replies, and
 // springs back); double-tap it for a red heart, again to take it back (Josh, 2026-11-30, like
 // Instagram). Its time waits just off the right edge for when the chat is slid left (ChatPage.jsx).
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SIGNALS, answerMode, tapByKey, tapLine, tapWords } from "../../../shared/taps.js";
 import { haptic } from "../../lib/native.js";
 import { mediaItems } from "../../lib/chat.js";
-import { Album, GifMedia, QuoteThumb, StickerMedia } from "./media.jsx";
+import { Album, GifMedia, QuoteThumb, StickerMedia, revealedSpoilers } from "./media.jsx";
 import { ChatIcon, VoiceNote } from "./parts.jsx";
 import { RedHeart, SIGNAL_LOOK, SignalGlyph } from "./signals.jsx";
 import { timeOf } from "./when.js";
@@ -46,6 +46,12 @@ const isBigEmoji = (text) => ONLY_EMOJI.test(text) && [...text.replace(/\s/g, ""
 export function snippetOf(message) {
   if (!message) return "";
   if (message.locked) return "…";
+  if (message.kind !== "deleted" && message.once) {
+    const items = mediaItems(message);
+    const what = !items.length ? "" : items.length > 1 ? " photos" : items[0]?.type === "video" ? " video" : " photo";
+    return `① view once${what}`;
+  }
+  if (message.kind !== "deleted" && message.spoiler) return "✦ a spoiler";
   switch (message.kind) {
     case "deleted":
       return "original message was deleted";
@@ -85,7 +91,8 @@ function QuoteRow({ quote, message, me, names, design, mine, arrive, onJump, swi
   const who = (role) => (role === me ? "you" : (names[role] ?? ""));
   const label =
     quote.sender === message.sender ? `${who(message.sender)} replied to ${message.sender === me ? "yourself" : "an earlier message"}` : `${who(message.sender)} replied to ${who(quote.sender)}`;
-  const visual = !missing && ["image", "gif", "sticker"].includes(quote.kind);
+  // A spoiler's or a view-once's quote never shows it (Josh, 2026-11-30): just "✦ a spoiler" or "① view once".
+  const visual = !missing && !quote.spoiler && !quote.once && ["image", "gif", "sticker"].includes(quote.kind);
   const items = quote.kind === "image" ? (quote.media?.items ?? (quote.media ? [quote.media] : [])) : [];
   const count = quote.media?.count ?? items.length;
   return (
@@ -281,19 +288,103 @@ function Edited({ message }) {
   return message.editedAt ? <span className="msg__edited">{message.saving ? " · saving…" : " edited"}</span> : null;
 }
 
-function Content({ message, onOpenMedia }) {
+/**
+ * A spoiler (Josh, 2026-11-30): words, photos and videos under a drifting shimmer until tapped, for
+ * both of them. Once shown it stays shown while the app is open (`revealedSpoilers`, media.jsx).
+ */
+function useSpoiler(message) {
+  const key = message.spoiler && message.kind !== "deleted" ? (message.clientId ?? message.id) : null;
+  const [shown, setShown] = useState(() => !key || revealedSpoilers.has(key));
+  const reveal = useCallback(() => {
+    if (!key) return;
+    revealedSpoilers.add(key);
+    setShown(true);
+    haptic("light");
+  }, [key]);
+  return [!key || shown, reveal];
+}
+
+/** Words hidden under the shimmer: still laid out (so the bubble keeps its size), just not readable. */
+function SpoilerWords({ shown, onReveal, children }) {
+  return (
+    <span
+      className="spoiler"
+      data-shown={shown || undefined}
+      role={shown ? undefined : "button"}
+      tabIndex={shown ? undefined : 0}
+      aria-label={shown ? undefined : "a spoiler, tap to see it"}
+      onClick={shown ? undefined : (event) => (event.stopPropagation(), onReveal())}
+      onKeyDown={shown ? undefined : (event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), onReveal())}
+    >
+      <span className="spoiler__words" aria-hidden={shown ? undefined : "true"}>
+        {children}
+      </span>
+      <span className="spoiler__dust" aria-hidden="true" />
+    </span>
+  );
+}
+
+/** A dashed ring with a 1 in it: view once (filled in once it's been opened). */
+function OnceIcon({ opened }) {
+  return (
+    <svg className="once__icon" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray={opened ? undefined : "3.1 2.3"} />
+      <path d="M10.2 9.3 12.7 7.6v8.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * A view-once photo or video (Josh, 2026-11-30). Only the one it was sent to can open it, once: "①
+ * photo · tap to view"; the sender sees "① photo · view once", then both see "opened".
+ */
+function OnceMedia({ message, mine, preview, onOpen }) {
+  const items = mediaItems(message);
+  const opened = Boolean(message.openedAt);
+  const what = items.length > 1 ? `${items.length} photos` : items[0]?.type === "video" ? "video" : "photo";
+  const canOpen = !mine && !opened && !preview && !message.pending && Boolean(message.id) && items.length > 0;
+  const sub = opened ? "opened" : mine ? (message.pending ? "sending…" : "view once") : preview ? "view once · only she can open it" : "tap to view";
+  return (
+    <span
+      className="bubble once"
+      data-opened={opened || undefined}
+      data-ready={canOpen || undefined}
+      role={canOpen ? "button" : undefined}
+      tabIndex={canOpen ? 0 : undefined}
+      aria-label={canOpen ? `a view-once ${what}, tap to view` : `a view-once ${what}, ${sub}`}
+      onClick={canOpen ? (event) => (event.stopPropagation(), onOpen(message)) : undefined}
+      onKeyDown={canOpen ? (event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), onOpen(message)) : undefined}
+    >
+      <OnceIcon opened={opened} />
+      <span className="once__words">
+        <strong>{opened ? (items.length ? what : "view once") : what}</strong>
+        <small>{sub}</small>
+      </span>
+    </span>
+  );
+}
+
+function Content({ message, mine, preview, onOpenMedia, onOpenOnce }) {
+  const [shown, reveal] = useSpoiler(message);
   if (message.locked) return <div className="bubble msg__locked">this one is still unlocking ♡</div>;
+  if (message.kind === "image" && message.once) return <OnceMedia message={message} mine={mine} preview={preview} onOpen={onOpenOnce} />;
   switch (message.kind) {
     case "image": {
       const items = mediaItems(message);
       return (
         <>
           <div className="msg__media">
-            <Album items={items} onOpen={onOpenMedia} />
+            <Album items={items} onOpen={onOpenMedia} hidden={!shown} onReveal={reveal} />
           </div>
           {message.body && (
             <div className="bubble bubble--caption">
-              {message.body}
+              {message.spoiler ? (
+                <SpoilerWords shown={shown} onReveal={reveal}>
+                  {message.body}
+                </SpoilerWords>
+              ) : (
+                message.body
+              )}
               <Edited message={message} />
             </div>
           )}
@@ -315,6 +406,15 @@ function Content({ message, onOpenMedia }) {
         </div>
       );
     default:
+      if (message.spoiler)
+        return (
+          <div className="bubble bubble--spoiler" data-shown={shown || undefined}>
+            <SpoilerWords shown={shown} onReveal={reveal}>
+              {message.body}
+            </SpoilerWords>
+            <Edited message={message} />
+          </div>
+        );
       return isBigEmoji(message.body) && !message.editedAt ? (
         <div className="msg__big">{message.body}</div>
       ) : (
@@ -576,6 +676,8 @@ export const Message = memo(function Message({ message, me, names, first, last, 
       className="msg"
       data-quoted={quoted ? "" : undefined}
       data-kind={message.kind}
+      data-once={(message.once && message.kind === "image") || undefined}
+      data-spoiler={(message.spoiler && message.kind !== "deleted") || undefined}
       data-design={design}
       data-mine={mine || undefined}
       data-first={first || undefined}
@@ -592,7 +694,7 @@ export const Message = memo(function Message({ message, me, names, first, last, 
       {/* The curved line up to the message it answers, in the replier's colours (iMessage-like). */}
       {quoted && <span className="msg__thread" aria-hidden="true" />}
       <div ref={swipe} className="msg__swipe">
-        <Content message={message} onOpenMedia={actions.open} />
+        <Content message={message} mine={mine} preview={preview} onOpenMedia={actions.open} onOpenOnce={actions.openOnce} />
         {reactions.length > 0 && (
           <div className="msg__reactions" aria-label={`reactions: ${reactions.join(" ")}`}>
             {reactions.map((emoji, i) => (

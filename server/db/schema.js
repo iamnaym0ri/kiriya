@@ -346,6 +346,12 @@ export const chatMessages = pgTable(
     // End-to-end encryption (round 3): opaque to the server; set when `body`/`media` are sealed.
     enc: jsonb("enc"),
     replyTo: uuid("reply_to"),
+    // Josh, 2026-11-30: a spoiler (words, photos or videos hidden under a shimmer until tapped) and
+    // view once (photos and videos only the other one can open, once; then the files are deleted and
+    // `opened_at` says when). Plain flags, so notifications and previews never give either away.
+    spoiler: boolean("spoiler").notNull().default(false),
+    once: boolean("once").notNull().default(false),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
     createdAt: createdAt(),
     editedAt: timestamp("edited_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
