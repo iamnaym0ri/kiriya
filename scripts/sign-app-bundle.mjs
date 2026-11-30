@@ -2,7 +2,7 @@
 // Signs the iPhone app's over-the-air update after a deploy (docs/refactor/IOS-APP.md, "Signed
 // updates"). Run on the iMac, the only place the private key lives (~/.kiriya-signing/):
 //
-//   node scripts/sign-app-bundle.mjs --token-file <admin token file>      after each deploy
+//   node scripts/sign-app-bundle.mjs                                       after each deploy
 //   node scripts/sign-app-bundle.mjs --dry-run --out record.json           check and sign, publish nothing
 //   node scripts/sign-app-bundle.mjs --init-key                            once: make the key pair
 //   node scripts/sign-app-bundle.mjs --public-key                          print the public key and id
@@ -17,7 +17,8 @@
 //     clean environment: this Node, the version, and the public inputs in mobile/app-build-env.json.
 //  4. Signs only if every file's SHA-256, the version, minBuild and appBuild are identical to what
 //     kiriya.love serves (ECDSA P-256 / SHA-256 over shared/appBundleSignature.js canonicalBundle).
-//  5. Stores the signature with PUT /api/admin/app-bundle/signature, then reads it back from the
+//  5. Stores the signature with PUT /api/app-bundle/signature (no login: only a signature that
+//     verifies with the app's key is kept), then reads it back from the
 //     public GET /api/app-bundle/signature and checks it the way the app will.
 // Exit codes: 0 signed (or checked, with --dry-run), 1 refused, 2 the deploy isn't live yet.
 import { execFileSync, spawn } from "node:child_process";
@@ -184,11 +185,6 @@ async function main() {
   // Fail early on the key and the token, before spending a minute on the build.
   const keyIssues = await keyProblems();
   if (keyIssues.length) throw new Error(keyIssues.join("\n"));
-  const tokenFile = args.tokenFile ?? process.env.KW_ADMIN_TOKEN_FILE;
-  if (!args.dryRun && !(tokenFile && existsSync(tokenFile))) {
-    console.error("✗ To publish, pass --token-file <file with an admin bearer token> (or use --dry-run to check and sign only).");
-    return 1;
-  }
 
   const sha = git("rev-parse", "--verify", `${args.commit}^{commit}`);
   const commitTime = Number(git("show", "-s", "--format=%ct", sha));
@@ -244,11 +240,11 @@ async function main() {
     return 0;
   }
 
-  const token = (await readFile(tokenFile, "utf8")).trim();
+  // No login: kiriya.love keeps a signature only if it verifies with the app's key (server/routes/appBundle.js).
   const bundle = { version: live.version, minBuild: live.minBuild ?? null, appBuild: live.appBuild ?? null, manifest: live.manifest.map(({ file_name, file_hash }) => ({ file_name, file_hash })) };
-  const stored = await fetchJson(`${args.site}/api/admin/app-bundle/signature`, {
+  const stored = await fetchJson(`${args.site}/api/app-bundle/signature`, {
     method: "PUT",
-    headers: { authorization: `Bearer ${token}`, "x-kw": "1", "content-type": "application/json" },
+    headers: { "x-kw": "1", "content-type": "application/json" },
     body: JSON.stringify({ record, bundle }),
   });
   if (!stored.ok) {

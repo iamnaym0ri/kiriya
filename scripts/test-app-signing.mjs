@@ -340,20 +340,21 @@ test("Server: only admin stores a signature, only one that verifies; anyone can 
 
   assert.equal((await request("app-bundle/signature?version=1.20261202.80000")).status, 404);
   assert.equal((await request("app-bundle/signature")).status, 400);
-  assert.equal((await request("admin/app-bundle/signature", { method: "PUT", cookie: kiriya, body: { record, bundle: bundleOf(latest) } })).status, 401, "admin only");
-  assert.equal((await request("admin/app-bundle/signature", { method: "PUT", body: { record, bundle: bundleOf(latest) } })).status, 401);
-  const noHeader = await handlers.PUT(new Request("https://kiriya.love/api?__route=admin/app-bundle/signature", { method: "PUT", headers: { cookie: admin, "content-type": "application/json" }, body: JSON.stringify({ record, bundle: bundleOf(latest) }) }));
+  // No login needed to store one (2026-11-30): only a signature that verifies with the app's key is kept.
+  const noHeader = await handlers.PUT(new Request("https://kiriya.love/api?__route=app-bundle/signature", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ record, bundle: bundleOf(latest) }) }));
   assert.equal(noHeader.status, 400, "writes need x-kw");
 
   const tampered = bundleOf(latest);
   tampered.manifest[0].file_hash = sha("evil");
-  const refused = await request("admin/app-bundle/signature", { method: "PUT", cookie: admin, body: { record, bundle: tampered } });
-  assert.equal(refused.status, 422);
+  const refused = await request("app-bundle/signature", { method: "PUT", body: { record, bundle: tampered } });
+  assert.equal(refused.status, 422, "a tampered manifest is refused, logged in or not");
+  assert.equal((await request("app-bundle/signature", { method: "PUT", cookie: admin, body: { record, bundle: tampered } })).status, 422);
   const foreign = await signBundle(latest, otherKey.privateKey, otherKey.trusted.id, { subtle });
-  assert.equal((await request("admin/app-bundle/signature", { method: "PUT", cookie: admin, body: { record: foreign, bundle: bundleOf(latest) } })).status, 422);
-  assert.equal((await request("admin/app-bundle/signature", { method: "PUT", cookie: admin, body: { record: { ...record, digest: "0".repeat(64) }, bundle: bundleOf(latest) } })).status, 422);
+  assert.equal((await request("app-bundle/signature", { method: "PUT", cookie: kiriya, body: { record: foreign, bundle: bundleOf(latest) } })).status, 422, "another key is refused");
+  assert.equal((await request("app-bundle/signature", { method: "PUT", body: { record: { ...record, digest: "0".repeat(64) }, bundle: bundleOf(latest) } })).status, 422);
+  assert.equal((await request("app-bundle/signature?version=1.20261202.80000")).status, 404, "nothing refused was kept");
 
-  const stored = await request("admin/app-bundle/signature", { method: "PUT", cookie: admin, body: { record, bundle: bundleOf(latest) } });
+  const stored = await request("app-bundle/signature", { method: "PUT", body: { record, bundle: bundleOf(latest) } });
   assert.equal(stored.status, 200);
   assert.equal((await stored.json()).version, latest.version);
 
@@ -367,8 +368,8 @@ test("Server: only admin stores a signature, only one that verifies; anyone can 
 
   // A second version is kept beside the first; re-signing a version replaces it.
   const next = manifest("1.20261202.90000");
-  await request("admin/app-bundle/signature", { method: "PUT", cookie: admin, body: { record: await signBundle(next, key.privateKey, key.trusted.id, { subtle }), bundle: bundleOf(next) } });
-  await request("admin/app-bundle/signature", { method: "PUT", cookie: admin, body: { record, bundle: bundleOf(latest) } });
+  await request("app-bundle/signature", { method: "PUT", body: { record: await signBundle(next, key.privateKey, key.trusted.id, { subtle }), bundle: bundleOf(next) } });
+  await request("app-bundle/signature", { method: "PUT", body: { record, bundle: bundleOf(latest) } });
   const list = await (await request("admin/app-bundle/signatures", { cookie: admin })).json();
   assert.deepEqual(list.records.map((r) => r.version), ["1.20261202.80000", "1.20261202.90000"]);
   assert.equal((await request("app-bundle/signature?version=1.20261202.90000")).status, 200);

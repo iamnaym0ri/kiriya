@@ -55,7 +55,11 @@ appBundleRoutes.get("/signature", async (c) => {
   return c.json(record);
 });
 
-appBundleAdminRoutes.put("/signature", async (c) => {
+// Storing one needs no login (Josh, 2026-11-30: the admin login expired every two days): a record is
+// kept only if its signature verifies with the app's own key over the manifest it names, so only
+// the iMac can make one that's accepted, and the phones check every signature themselves anyway.
+// Replaying a real one only re-stores what the iMac already approved.
+appBundleRoutes.put("/signature", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const parsed = putBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "bad_request", message: "That isn't a signature record." }, 400);

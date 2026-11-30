@@ -91,7 +91,7 @@ keeps running the version it has.
 
 ```sh
 PATH=~/.cache/rora-audit-toolchain/node-v22.23.3-darwin-x64/bin:$PATH \
-  node scripts/sign-app-bundle.mjs --token-file <file with an admin bearer token>
+  node scripts/sign-app-bundle.mjs
 ```
 
 It takes about two minutes and prints each step. Exit 0 means signed and published; exit 2 means
@@ -119,7 +119,7 @@ How it works:
    file name and SHA-256, sorted. The key is `~/.kiriya-signing/app-bundle-key.pem` (folder 700, file
    600, made with `--init-key`, never printed or committed). Its public half is `APP_BUNDLE_KEYS` in
    the same file, so it ships inside the app.
-5. **Publishing.** `PUT /api/admin/app-bundle/signature` (admin, `x-kw: 1`) stores the signature in
+5. **Publishing.** `PUT /api/app-bundle/signature` (`x-kw: 1`, no login since 2026-11-30: a record is kept only if its signature verifies with the app's key, so only the iMac can make one that's accepted) stores the signature in
    `kv` (`app_bundle_signatures`, last 20 versions) after checking that it verifies. The app reads it
    from the public `GET /api/app-bundle/signature?version=…`. The server can only withhold it.
 6. **The app** (`src/lib/appUpdates.js`) fetches latest.json and the signature, checks it with the
