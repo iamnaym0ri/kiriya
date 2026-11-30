@@ -15,6 +15,14 @@ export function ChatIcon({ name, size = 22, stroke = 1.8 }) {
       </>
     ),
     clip: <path d="M20.5 11.2 12.2 19.5a5.3 5.3 0 0 1-7.5-7.5l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a1.8 1.8 0 0 1-2.5-2.5l7.9-7.9" />,
+    // The composer's spoiler switch (Josh, 2026-11-30): open, the words go as they are; closed, as a spoiler.
+    eye: (
+      <>
+        <path d="M2.8 12S6.3 5.6 12 5.6 21.2 12 21.2 12 17.7 18.4 12 18.4 2.8 12 2.8 12Z" />
+        <circle cx="12" cy="12" r="2.9" />
+      </>
+    ),
+    eyeClosed: <path d="M3.2 10.2C5.4 13.4 8.5 15.2 12 15.2s6.6-1.8 8.8-5M5.9 13.4l-2 2.3M9.6 15l-.8 2.9M14.4 15l.8 2.9M18.1 13.4l2 2.3" />,
     mic: (
       <>
         <rect x="9" y="3" width="6" height="11" rx="3" />

@@ -186,8 +186,8 @@ function chatPreview(last, who, person) {
   if (isSealed(last)) return { from: who[last.sender], mine: last.sender === person, kind: last.kind, at: last.createdAt, ...sealedPreview(last) };
   const tap = last.kind === "tap" ? tapByKey[last.body] : null;
   const preview =
-    last.spoiler || last.once
-      ? previewText({ kind: last.kind, media: last.media, spoiler: last.spoiler, once: last.once })
+    last.spoiler || last.spoilerCaption || last.once
+      ? previewText({ kind: last.kind, media: last.media, spoiler: true, once: last.once })
       : last.kind === "text"
         ? notificationPreview(last.body, 120)
         : tap

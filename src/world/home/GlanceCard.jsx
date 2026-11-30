@@ -19,7 +19,7 @@ function chatPreview(chat) {
   // A spoiler or a view-once never shows here (Josh, 2026-11-30).
   const what = last.once
     ? "① view once"
-    : last.spoiler
+    : last.spoiler || last.spoilerCaption
       ? "✦ a spoiler"
       : last.kind === "text"
       ? last.body

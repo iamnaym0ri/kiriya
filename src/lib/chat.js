@@ -404,6 +404,7 @@ async function postMessage(message) {
     ...(message.kind === "tap" && message.answers ? { answers: message.answers, ...(message.answering ? { answering: message.answering } : {}) } : {}),
     // A spoiler, or a view-once photo or video (Josh, 2026-11-30): plain flags, so no preview gives it away.
     ...(message.spoiler ? { spoiler: true } : {}),
+    ...(message.kind === "image" && message.spoilerCaption && !message.once ? { spoilerCaption: true } : {}),
     ...(message.kind === "image" && message.once ? { once: true } : {}),
   });
   return openOne(await api("/me/chat/messages", { method: "POST", body }));

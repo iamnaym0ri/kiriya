@@ -73,6 +73,28 @@ test("Spoilers: words, photos and videos can be one; view once: only photos and 
   await send(josh, { kind: "voice", media: { url: "/api/uploads/media?path=chat%2F95-ab12cd34.m4a", duration: 3 }, once: true }, 400);
   const plain = await send(josh, { kind: "text", body: "just words" });
   assert.equal(plain.spoiler, undefined, "nothing extra on everyday messages");
+  assert.equal(plain.spoilerCaption, undefined);
+});
+
+test("A spoiler photo hides just the photo; its words only with spoilerCaption (Josh, 2026-11-30)", async () => {
+  const photoOnly = await send(josh, { kind: "image", body: "look!!", media: photoMedia(6), spoiler: true });
+  assert.equal(photoOnly.spoiler, true);
+  assert.equal(photoOnly.spoilerCaption, undefined, "the caption shows");
+  const both = await send(josh, { kind: "image", body: "it's a puppy", media: photoMedia(7), spoiler: true, spoilerCaption: true });
+  assert.equal(both.spoiler, true);
+  assert.equal(both.spoilerCaption, true);
+  const wordsOnly = await send(josh, { kind: "image", body: "guess", media: photoMedia(8), spoilerCaption: true });
+  assert.equal(wordsOnly.spoiler, undefined, "the photo shows");
+  assert.equal(wordsOnly.spoilerCaption, true);
+  await send(josh, { kind: "text", body: "hi", spoilerCaption: true }, 400);
+  await send(josh, { kind: "image", body: "x", media: photoMedia(9), once: true, spoilerCaption: true }, 400);
+  // Its notification, summary and quote don't give the caption away either.
+  const note = chat.chatNotification({ sender: "admin", id: "m", clientId: "c", kind: "image", body: "guess", media: photoMedia(8), spoilerCaption: true }, "Josh");
+  assert.equal(note.body, "✦ spoiler · 📷 a photo");
+  const summary = await json(await request("me/chat/summary", { cookie: her }));
+  assert.equal(summary.last.spoilerCaption, true);
+  const reply = await send(her, { kind: "text", body: "!!", replyTo: wordsOnly.id });
+  assert.equal(reply.replyTo.spoilerCaption, true);
 });
 
 test("Notifications, quotes and previews never give a spoiler or a view-once away", async () => {

@@ -121,6 +121,8 @@ export const sendSchema = z
     enc: opaque(ENC_MAX).optional(),
     // Josh, 2026-11-30: words, photos and videos can go as a spoiler; photos and videos as view once.
     spoiler: z.boolean().optional(),
+    // A photo's words hidden as well (or only them): its caption as a spoiler.
+    spoilerCaption: z.boolean().optional(),
     once: z.boolean().optional(),
   })
   .strict()
@@ -128,6 +130,7 @@ export const sendSchema = z
     const isSealed = input.enc !== undefined;
     if (input.spoiler && !["text", "image"].includes(input.kind)) ctx.addIssue({ code: "custom", message: "only words, photos and videos can be a spoiler" });
     if (input.once && input.kind !== "image") ctx.addIssue({ code: "custom", message: "only photos and videos can be view once" });
+    if (input.spoilerCaption && (input.kind !== "image" || input.once)) ctx.addIssue({ code: "custom", message: "only a photo's caption can be hidden that way" });
     if (input.kind === "text" && !input.body.trim()) ctx.addIssue({ code: "custom", message: "empty" });
     // A signal: one of the known keys, or sealed on the phone (round 3e), when nothing here can tell which.
     if (input.kind === "tap" && !isSealed && !tapByKey[input.body]) ctx.addIssue({ code: "custom", message: "unknown tap" });
@@ -192,6 +195,7 @@ function shape(row, reactions, replies) {
           media: replyGone ? null : replyPreviewMedia(reply),
           enc: replyGone ? null : (reply.enc ?? null),
           ...(!replyGone && reply.spoiler ? { spoiler: true } : {}),
+          ...(!replyGone && reply.spoilerCaption ? { spoilerCaption: true } : {}),
           ...(!replyGone && reply.once ? { once: true } : {}),
         }
       : row.replyTo
@@ -201,6 +205,7 @@ function shape(row, reactions, replies) {
     createdAt: row.createdAt.toISOString(),
     editedAt: row.deletedAt ? null : (row.editedAt?.toISOString() ?? null),
     ...(!row.deletedAt && row.spoiler ? { spoiler: true } : {}),
+    ...(!row.deletedAt && row.spoilerCaption ? { spoilerCaption: true } : {}),
     ...(!row.deletedAt && row.once ? { once: true, openedAt: row.openedAt?.toISOString() ?? null } : {}),
   };
 }
@@ -275,6 +280,7 @@ export async function chatSummary(db, role) {
           body: last.deletedAt ? "" : last.enc ? last.body : last.body.slice(0, 120),
           enc: last.deletedAt ? null : (last.enc ?? null),
           ...(!last.deletedAt && last.spoiler ? { spoiler: true } : {}),
+          ...(!last.deletedAt && last.spoilerCaption ? { spoilerCaption: true } : {}),
           ...(!last.deletedAt && last.once ? { once: true } : {}),
           createdAt: last.createdAt.toISOString(),
         }
@@ -295,11 +301,11 @@ export function chatNotification(message, from) {
     return { title: words.title, body: `${tap.kaomoji}  ${words.note}`, navigate: "/world/chat", kind: "tap", tap: tap.key, category: tapCategory(tap.key, message.sender), threadId: "chat", messageId: message.id };
   }
   // From before both of them had keys: "📷 4 photos: look!!", "🎬 a video", or the words of a text.
-  const hidden = message.spoiler || message.once;
+  const hidden = message.spoiler || message.spoilerCaption || message.once;
   const body =
     message.kind === "text" && !hidden
       ? notificationPreview(message.body, 140)
-      : previewText({ kind: message.kind, body: hidden ? "" : notificationPreview(message.body, 100), media: message.media, spoiler: message.spoiler, once: message.once });
+      : previewText({ kind: message.kind, body: hidden ? "" : notificationPreview(message.body, 100), media: message.media, spoiler: message.spoiler || message.spoilerCaption, once: message.once });
   return { title: from, body, navigate: "/world/chat", kind: "chat", threadId: "chat", messageId: message.id };
 }
 
@@ -335,6 +341,7 @@ export async function sendMessage(db, role, input, { after = (task) => task(), n
       enc: data.enc ?? null,
       replyTo: data.replyTo ?? null,
       spoiler: Boolean(data.spoiler),
+      spoilerCaption: Boolean(data.spoilerCaption),
       once: Boolean(data.once),
       createdAt: now,
     })

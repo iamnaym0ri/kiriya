@@ -217,11 +217,11 @@ const BODY_IN_PUSH = 2400;
 export function sealedNotification(message, from) {
   // A spoiler or a view-once photo (Josh, 2026-11-30): only the phone's own safe line (it says just
   // "✦ a spoiler" or "① view once · 📷 a photo"), never the sealed words themselves.
-  const hidden = message.spoiler || message.once;
+  const hidden = message.spoiler || message.spoilerCaption || message.once;
   const sealed = { k: message.enc.k, s: message.sender, t: message.kind, c: message.clientId };
   if (message.enc.n) sealed.n = message.enc.n;
   else if (!hidden && typeof message.body === "string" && message.body.length <= BODY_IN_PUSH) sealed.b = message.body;
-  const body = hidden && !sealed.n ? previewText({ kind: message.kind, media: message.media, spoiler: message.spoiler, once: message.once }) : GENERIC;
+  const body = hidden && !sealed.n ? previewText({ kind: message.kind, media: message.media, spoiler: message.spoiler || message.spoilerCaption, once: message.once }) : GENERIC;
   return { title: from, body, navigate: "/world/chat", kind: "chat", threadId: "chat", messageId: message.id, sealed };
 }
 
@@ -240,7 +240,7 @@ export function sealedTapNotification(message, from) {
 
 /** The widget's "last message": the words are opened on the phone (KiriyaShared/KiriyaChatCrypto). */
 export function sealedPreview(last) {
-  if (last.spoiler || last.once) return { preview: previewText({ kind: last.kind, media: last.media, spoiler: last.spoiler, once: last.once }) };
+  if (last.spoiler || last.spoilerCaption || last.once) return { preview: previewText({ kind: last.kind, media: last.media, spoiler: true, once: last.once }) };
   return { preview: null, sealed: { k: last.enc.k, s: last.sender, t: last.kind, c: last.clientId ?? null, ...(last.body.length <= 8000 ? { b: last.body } : {}) } };
 }
 

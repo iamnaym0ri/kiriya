@@ -25,9 +25,9 @@ export function mediaPhrase(kind, media) {
  * photo says only what it is (Josh, 2026-11-30): "✦ a spoiler", "✦ spoiler · 📷 a photo",
  * "① view once · 🎬 a video", never its words or caption.
  */
-export function previewText({ kind, body = "", media = null, spoiler = false, once = false }, max = 180) {
+export function previewText({ kind, body = "", media = null, spoiler = false, spoilerCaption = false, once = false }, max = 180) {
   if (once) return `① view once · ${mediaPhrase(kind, media)}`.slice(0, max);
-  if (spoiler) return (kind === "text" ? "✦ a spoiler" : `✦ spoiler · ${mediaPhrase(kind, media)}`).slice(0, max);
+  if (spoiler || spoilerCaption) return (kind === "text" ? "✦ a spoiler" : `✦ spoiler · ${mediaPhrase(kind, media)}`).slice(0, max);
   const text = String(body ?? "").replace(/\s+/g, " ").trim();
   if (kind === "text") return text.slice(0, max);
   const phrase = mediaPhrase(kind, media);

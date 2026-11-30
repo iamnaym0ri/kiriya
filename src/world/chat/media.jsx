@@ -5,11 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMediaUrl } from "../../lib/chatCrypto.js";
 import { ChatIcon } from "./parts.jsx";
 import { mosaic, soloRatio } from "./layout.js";
+import { SpoilerPill, pointIn, useDust } from "./spoiler.jsx";
 
 export { mosaic };
-
-/** Spoilers shown on this phone since the app opened (by clientId), so they stay shown (Message.jsx). */
-export const revealedSpoilers = new Set();
 
 export const clock = (seconds = 0) => {
   const s = Math.max(0, Math.round(seconds));
@@ -36,8 +34,12 @@ function Progress({ value }) {
   );
 }
 
-/** One photo or video in a message. `onOpen(index, element, urls)` opens the viewer. */
-function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal }) {
+/**
+ * One photo or video in a message. `onOpen(index, element, urls)` opens the viewer. A spoiler's
+ * (`spoiler`: { shown, point }) is blurred under white dust until tapped; then it comes into focus
+ * in a ring from the finger: a sharp copy over the blurred one, its round mask growing (Telegram-like).
+ */
+function Tile({ item, index, solo, onOpen, register, spoiler = null, onReveal }) {
   const isVideo = item.type === "video";
   const src = useMediaUrl(item);
   const posterEntry = useMemo(() => (isVideo && item.poster ? item.poster : null), [isVideo, item.poster]);
@@ -50,6 +52,22 @@ function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal })
   const video = useRef(null);
   const local = isVideo ? item.poster?.localUrl : item.localUrl;
   const uploading = typeof item.progress === "number" && item.progress < 100;
+  const canvas = useRef(null);
+  const phase = useDust({
+    shown: !spoiler || spoiler.shown,
+    canvas,
+    point: spoiler?.point,
+    options: () => ({ density: 0.03, stillDensity: 0.08, max: 2600, size: [1.2, 1.9], speed: [8, 20], color: "#fff", ringMs: 500 }),
+    onStart: (at) => {
+      const node = box.current;
+      const where = pointIn(at, node) ?? { x: (node?.clientWidth ?? 0) / 2, y: (node?.clientHeight ?? 0) / 2 };
+      node?.style.setProperty("--sx", `${where.x.toFixed(1)}px`);
+      node?.style.setProperty("--sy", `${where.y.toFixed(1)}px`);
+      node?.style.setProperty("--sr", "0px");
+    },
+    onRing: (radius) => box.current?.style.setProperty("--sr", `${radius.toFixed(1)}px`),
+  });
+  const hidden = phase !== "shown";
 
   useEffect(() => {
     register?.(index, { src, poster, element: box.current });
@@ -58,10 +76,10 @@ function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal })
   // A solo video plays right in the bubble; one in a grid opens full screen.
   function tap(event) {
     if (uploading) return;
-    // A spoiler: the first tap only shows it (every photo of the message at once).
+    // A spoiler: the first tap only shows it (every hidden part of the message at once).
     if (hidden) {
       event.stopPropagation();
-      onReveal?.();
+      if (phase === "hidden" || phase === "covering") onReveal?.();
       return;
     }
     if (isVideo && solo && src) {
@@ -83,7 +101,7 @@ function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal })
       data-type={item.type}
       data-loaded={loaded || undefined}
       data-playing={playing || undefined}
-      data-spoiler={hidden || undefined}
+      data-spoiler={hidden ? phase : undefined}
       role="button"
       tabIndex={0}
       aria-label={hidden ? `a spoiler ${isVideo ? "video" : "photo"}, tap to see it` : isVideo ? `a video, ${clock(item.duration)}` : (item.alt ?? "a photo")}
@@ -92,6 +110,7 @@ function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal })
     >
       {local && !loaded && <img className="tile__local" src={local} alt="" aria-hidden="true" draggable="false" />}
       {shown && <img className="tile__img" src={shown} alt="" draggable="false" decoding="async" loading="lazy" onLoad={onLoad} onError={onLoad} />}
+      {phase === "revealing" && shown && <img className="tile__sharp" src={shown} alt="" aria-hidden="true" draggable="false" />}
       {isVideo && playing && src && (
         <video
           ref={video}
@@ -106,12 +125,7 @@ function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal })
           }}
         />
       )}
-      {hidden && (
-        <span className="tile__spoiler" aria-hidden="true">
-          <span className="spoiler__dust" />
-          {(solo || index === 0) && <span className="tile__spoiler-pill">✦ spoiler</span>}
-        </span>
-      )}
+      {hidden && <canvas ref={canvas} className="tile__dust" aria-hidden="true" />}
       {isVideo && !hidden && (
         <>
           {!playing && (
@@ -148,7 +162,7 @@ function Tile({ item, index, solo, onOpen, register, hidden = false, onReveal })
  * The photos and videos of one message: a single one at the bubble's full width and its own shape
  * (very tall or very wide ones are gently capped), several in Discord's mosaic.
  */
-export function Album({ items, onOpen, hidden = false, onReveal }) {
+export function Album({ items, onOpen, spoiler = null, onReveal }) {
   const urls = useRef([]);
   const register = useMemo(() => (index, value) => (urls.current[index] = value), []);
   const open = (index) =>
@@ -171,7 +185,8 @@ export function Album({ items, onOpen, hidden = false, onReveal }) {
     const ratio = soloRatio(item.width, item.height);
     return (
       <div className="album album--solo" style={{ "--ar": ratio }}>
-        <Tile item={item} index={0} solo onOpen={open} register={register} hidden={hidden} onReveal={onReveal} />
+        <Tile item={item} index={0} solo onOpen={open} register={register} spoiler={spoiler} onReveal={onReveal} />
+        {spoiler && <SpoilerPill shown={spoiler.shown} />}
       </div>
     );
   }
@@ -179,8 +194,9 @@ export function Album({ items, onOpen, hidden = false, onReveal }) {
     return (
       <div className="album album--feature">
         {items.map((item, i) => (
-          <Tile key={i} item={item} index={i} onOpen={open} register={register} hidden={hidden} onReveal={onReveal} />
+          <Tile key={i} item={item} index={i} onOpen={open} register={register} spoiler={spoiler} onReveal={onReveal} />
         ))}
+        {spoiler && <SpoilerPill shown={spoiler.shown} />}
       </div>
     );
   let at = 0;
@@ -192,11 +208,12 @@ export function Album({ items, onOpen, hidden = false, onReveal }) {
         return (
           <div key={row} className="album__row" data-count={count}>
             {items.slice(start, start + count).map((item, i) => (
-              <Tile key={start + i} item={item} index={start + i} onOpen={open} register={register} hidden={hidden} onReveal={onReveal} />
+              <Tile key={start + i} item={item} index={start + i} onOpen={open} register={register} spoiler={spoiler} onReveal={onReveal} />
             ))}
           </div>
         );
       })}
+      {spoiler && <SpoilerPill shown={spoiler.shown} />}
     </div>
   );
 }

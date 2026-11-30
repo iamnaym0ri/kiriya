@@ -1,6 +1,8 @@
-// Where they write (round 3). Left to right: a quick signal, GIFs, the paper clip (up to 10 photos
-// and videos at once), the field ("talk to me baby") and the voice note button, which becomes send
-// while there are words or pictures. Emoji, stickers and Genmoji come from the iPhone's own
+// Where they write (round 3; laid out again by Josh, 2026-11-30). Left to right: the paper clip (up
+// to 10 photos and videos at once), GIFs (a picture icon), the spoiler switch (an eye: open, the
+// words go as they are; closed, they go as a spoiler), the field with the quick-signal heart inside
+// it on the left ("♥ talk to me baby"), and the voice note button, which becomes send while there
+// are words or pictures. Emoji, stickers and Genmoji come from the iPhone's own
 // keyboard: in the app the field is a plain-text contenteditable (RichField.jsx), so the keyboard
 // offers stickers and Genmoji; each one is lifted out of the words into the tray and goes as its own
 // sticker message. Pasted pictures join the tray too (a copied sticker as a sticker).
@@ -12,12 +14,14 @@ import { haptic, isAppShell, tapFeedback } from "../../lib/native.js";
 import { PREVIEW_MESSAGE } from "../../lib/viewAs.js";
 import { SIGNALS } from "../../../shared/taps.js";
 import { prepare, release } from "./attachments.js";
+import { createDust } from "./dust.js";
 import { clock } from "./media.jsx";
 import { snippetOf } from "./Message.jsx";
 import GifPicker from "./GifPicker.jsx";
 import { RichField, looksLikeSticker, setText as setFieldText, stickerPng } from "./RichField.jsx";
 import { ChatIcon } from "./parts.jsx";
 import { RedHeart, SIGNAL_LOOK, SignalGlyph } from "./signals.jsx";
+import { EyeOff } from "./spoiler.jsx";
 
 const MAX_VOICE_SECONDS = 120;
 const CAPTION_MAX = 500;
@@ -121,45 +125,76 @@ function OnceGlyph({ size = 15 }) {
 
 /**
  * Picked photos and videos, waiting above the field until they're sent, with two switches (Josh,
- * 2026-11-30): "spoiler" (hidden under a shimmer until tapped) and "view once" (they can open it
- * once, then it's gone). The thumbnails show what's on: blurred, and a ① on each.
+ * 2026-11-30): "spoiler" (blurred under dust until tapped) and "view once" (they can open it once,
+ * then it's gone). With spoiler on, beside it: hide just the photo, or the photo and the words with
+ * it (the same as the field's eye switch). The thumbnails show what's on: blurred, and a ① on each.
  */
-function Tray({ attachments, onRemove, spoiler, once, onToggle }) {
-  const photos = attachments.some((a) => a.type !== "sticker");
+function Tray({ attachments, onRemove, spoiler, words, once, onToggle, onWords }) {
+  const photos = attachments.filter((a) => a.type !== "sticker");
+  const noun = photos.length > 1 ? "album" : photos[0]?.type === "video" ? "video" : "photo";
   return (
     <div className="tray-wrap">
-      {photos && (
+      {photos.length > 0 && (
         <div className="tray__options" role="group" aria-label="How they're sent">
           <button type="button" className="tray__option" data-option="spoiler" aria-pressed={spoiler} onClick={() => onToggle("spoiler")}>
-            <span aria-hidden="true">✦</span> spoiler
+            <EyeOff size={15} /> spoiler
           </button>
+          {spoiler && (
+            <span className="tray__scope" role="radiogroup" aria-label="What the spoiler hides">
+              <button type="button" role="radio" aria-checked={!words} onClick={() => onWords(false)}>
+                {noun}
+              </button>
+              <button type="button" role="radio" aria-checked={words} aria-label={`${noun} and words`} onClick={() => onWords(true)}>
+                + words
+              </button>
+            </span>
+          )}
           <button type="button" className="tray__option" data-option="once" aria-pressed={once} onClick={() => onToggle("once")}>
             <OnceGlyph /> view once
           </button>
         </div>
       )}
-    <div className="tray" role="list" aria-label={`${attachments.length} of ${ALBUM_MAX} attached`} data-spoiler={spoiler || undefined} data-once={once || undefined}>
-      {attachments.map((a) => (
-        <span key={a.id} className="tray__item" role="listitem" data-type={a.type ?? "loading"} aria-label={a.type === "sticker" ? "a sticker" : undefined}>
-          {a.previewUrl || a.poster?.previewUrl ? <img src={a.type === "video" ? (a.poster?.previewUrl ?? "") : a.previewUrl} alt="" draggable="false" /> : <span className="tray__loading" aria-label="getting it ready" />}
-          {a.type === "video" && (
-            <span className="tray__duration" aria-hidden="true">
-              <ChatIcon name="play" size={10} stroke={2.4} /> {clock(a.duration)}
-            </span>
-          )}
-          {once && a.type !== "sticker" && (
-            <span className="tray__once" aria-hidden="true">
-              <OnceGlyph size={13} />
-            </span>
-          )}
-          <button type="button" className="tray__remove" aria-label="Remove" onClick={() => onRemove(a.id)}>
-            <ChatIcon name="close" size={12} stroke={2.6} />
-          </button>
-        </span>
-      ))}
-    </div>
+      <div className="tray" role="list" aria-label={`${attachments.length} of ${ALBUM_MAX} attached`} data-spoiler={spoiler || undefined} data-once={once || undefined}>
+        {attachments.map((a) => (
+          <span key={a.id} className="tray__item" role="listitem" data-type={a.type ?? "loading"} aria-label={a.type === "sticker" ? "a sticker" : undefined}>
+            {a.previewUrl || a.poster?.previewUrl ? <img src={a.type === "video" ? (a.poster?.previewUrl ?? "") : a.previewUrl} alt="" draggable="false" /> : <span className="tray__loading" aria-label="getting it ready" />}
+            {a.type === "video" && (
+              <span className="tray__duration" aria-hidden="true">
+                <ChatIcon name="play" size={10} stroke={2.4} /> {clock(a.duration)}
+              </span>
+            )}
+            {once && a.type !== "sticker" && (
+              <span className="tray__once" aria-hidden="true">
+                <OnceGlyph size={13} />
+              </span>
+            )}
+            <button type="button" className="tray__remove" aria-label="Remove" onClick={() => onRemove(a.id)}>
+              <ChatIcon name="close" size={12} stroke={2.6} />
+            </button>
+          </span>
+        ))}
+      </div>
     </div>
   );
+}
+
+/** While the eye is shut, a faint drift of spoiler dust behind the words she's writing. */
+function FieldDust() {
+  const canvas = useRef(null);
+  useEffect(() => {
+    if (!canvas.current) return undefined;
+    const dust = createDust(canvas.current, {
+      density: 0.035,
+      stillDensity: 0.06,
+      max: 1400,
+      speed: [5, 12],
+      alpha: 0,
+      color: () => getComputedStyle(canvas.current).color,
+    });
+    dust.fadeTo(1, 300);
+    return () => dust.destroy();
+  }, []);
+  return <canvas ref={canvas} className="composer__dust" aria-hidden="true" />;
 }
 
 export default function Composer({ names, me, replyTo, editing, onCancelReply, onCancelEdit, onSend, onEdit, notifyTyping, preview, fieldRef, designs }) {
@@ -169,11 +204,11 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
   const [busy, setBusy] = useState("");
   const [hint, setHint] = useState("");
   const [recording, setRecording] = useState(null); // { recorder, started, stream }
-  // Spoiler and view once for the photos waiting in the tray; holding send offers them too (Josh, 2026-11-30).
-  const [spoiler, setSpoiler] = useState(false);
+  // Spoilers (Josh, 2026-11-30): the tray's switch hides the photos; the eye hides the words (a text,
+  // or a caption). View once is the tray's other switch. All three are off again after each send.
+  const [hidePhotos, setHidePhotos] = useState(false);
+  const [hideWords, setHideWords] = useState(false);
   const [once, setOnce] = useState(false);
-  const [sendMenu, setSendMenu] = useState(false);
-  const sendHold = useRef({ timer: 0, held: false });
   const [elapsed, setElapsed] = useState(0);
   const ownField = useRef(null);
   const [rich] = useState(richFieldWanted);
@@ -231,13 +266,6 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
     return () => clearInterval(timer);
   }, [recording]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => attachments.forEach(release), []); // eslint-disable-line react-hooks/exhaustive-deps
-  // The "send as…" menu closes with a touch anywhere else.
-  useEffect(() => {
-    if (!sendMenu) return undefined;
-    const away = (event) => !event.target.closest?.(".send-menu, .composer__send") && setSendMenu(false);
-    document.addEventListener("pointerdown", away, true);
-    return () => document.removeEventListener("pointerdown", away, true);
-  }, [sendMenu]);
 
   if (preview)
     return (
@@ -315,19 +343,16 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
     setText("");
     if (rich) setFieldText(field.current, "");
     setAttachments([]);
-    setSpoiler(false);
+    setHidePhotos(false);
+    setHideWords(false);
     setOnce(false);
     notifyTyping("");
   }
 
-  /** `how`: { spoiler, once } from holding send; the tray's switches count too. */
-  function send(how = {}) {
-    setSendMenu(false);
-    // The tray's switches only count while there are photos in it.
+  function send() {
+    // The tray's switches only count while there are photos in it; the eye counts for any words.
     const hasPhotos = attachments.some((a) => a.type !== "sticker" && !a.loading);
-    const asSpoiler = Boolean(how.spoiler || (spoiler && hasPhotos));
-    const asOnce = Boolean(how.once || (once && hasPhotos));
-    const flags = (kind) => ({ ...(asSpoiler && (kind === "text" || kind === "image") ? { spoiler: true } : {}), ...(asOnce && kind === "image" ? { once: true } : {}) });
+    const asOnce = once && hasPhotos;
     const body = text.trim();
     const ready = attachments.filter((a) => !a.loading);
     if (editing) {
@@ -358,9 +383,18 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
     if (photos.length) {
       // A view-once goes without a caption (its words follow as their own message).
       const caption = body.length <= CAPTION_MAX && !asOnce ? body : "";
-      go({ clientId: newClientId(), kind: "image", body: caption, attachments: photos, replyTo: next(), ...flags("image") });
-      if (body && !caption) go({ clientId: newClientId(), kind: "text", body: body.slice(0, TEXT_MAX), replyTo: null, ...flags("text") });
-    } else if (body) go({ clientId: newClientId(), kind: "text", body: body.slice(0, TEXT_MAX), replyTo: next(), ...flags("text") });
+      go({
+        clientId: newClientId(),
+        kind: "image",
+        body: caption,
+        attachments: photos,
+        replyTo: next(),
+        ...(hidePhotos ? { spoiler: true } : {}),
+        ...(hideWords && caption ? { spoilerCaption: true } : {}),
+        ...(asOnce ? { once: true } : {}),
+      });
+      if (body && !caption) go({ clientId: newClientId(), kind: "text", body: body.slice(0, TEXT_MAX), replyTo: null, ...(hideWords ? { spoiler: true } : {}) });
+    } else if (body) go({ clientId: newClientId(), kind: "text", body: body.slice(0, TEXT_MAX), replyTo: next(), ...(hideWords ? { spoiler: true } : {}) });
     if (!stickers.length && !photos.length && !body) return;
     clearAfterSend();
     tapFeedback();
@@ -424,6 +458,7 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
   const canSend = hasText || ready || Boolean(editing);
   const keepFocus = (event) => event.preventDefault();
   const replyName = replyTo ? (replyTo.sender === me ? "your message" : names?.[other]) : "";
+  const placeholder = editing?.kind === "image" ? "add a caption" : hideWords && !editing ? (photosReady ? "a hidden caption…" : "write a spoiler…") : photosReady ? "add a caption…" : "talk to me baby";
 
   return (
     <div
@@ -497,30 +532,21 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
         <Tray
           attachments={attachments}
           onRemove={remove}
-          spoiler={spoiler && photosReady}
+          spoiler={hidePhotos && photosReady}
+          words={hideWords}
           once={once && photosReady}
           onToggle={(name) => {
             haptic("light");
-            if (name === "spoiler") setSpoiler((on) => !on);
+            if (name === "spoiler") setHidePhotos((on) => !on);
             else setOnce((on) => !on);
+          }}
+          onWords={(on) => {
+            haptic("light");
+            setHideWords(on);
           }}
         />
       )}
       <div className="composer__row">
-        {sendMenu && (
-          <>
-            <div className="send-menu" role="menu" aria-label="Send as">
-              <button type="button" role="menuitem" onPointerDown={keepFocus} onClick={() => send({ spoiler: true })}>
-                <span aria-hidden="true">✦</span> send as a spoiler
-              </button>
-              {photosReady && (
-                <button type="button" role="menuitem" onPointerDown={keepFocus} onClick={() => send({ once: true })}>
-                  <OnceGlyph size={17} /> send as view once
-                </button>
-              )}
-            </div>
-          </>
-        )}
         {recording ? (
           <>
             <button type="button" className="composer__tool" aria-label="Cancel recording" onClick={() => stopRecording(false)}>
@@ -534,12 +560,6 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
           <>
             {!editing && (
               <>
-                <button type="button" className="composer__tool composer__signal" aria-label="Send a signal" aria-pressed={panel === "signals"} onClick={() => toggle("signals")}>
-                  <RedHeart size={23} className="composer__heart" />
-                </button>
-                <button type="button" className="composer__tool composer__tool--gif" aria-label="GIFs" aria-pressed={panel === "gif"} onClick={() => toggle("gif")}>
-                  <span aria-hidden="true">GIF</span>
-                </button>
                 <button
                   type="button"
                   className="composer__tool"
@@ -552,14 +572,37 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
                 >
                   <ChatIcon name="clip" />
                 </button>
+                <button type="button" className="composer__tool" aria-label="GIFs" aria-pressed={panel === "gif"} onClick={() => toggle("gif")}>
+                  <ChatIcon name="image" />
+                </button>
+                <button
+                  type="button"
+                  className="composer__tool composer__eye"
+                  aria-label="Send the words as a spoiler"
+                  aria-pressed={hideWords}
+                  onPointerDown={keepFocus}
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    haptic("light");
+                    setHideWords((on) => !on);
+                  }}
+                >
+                  <ChatIcon name={hideWords ? "eyeClosed" : "eye"} />
+                </button>
               </>
             )}
-            <div className="composer__field">
+            <div className="composer__field" data-spoiler={(hideWords && !editing) || undefined}>
+              {hideWords && !editing && <FieldDust />}
+              {!editing && (
+                <button type="button" className="composer__signal" aria-label="Send a signal" aria-pressed={panel === "signals"} onPointerDown={keepFocus} onClick={() => toggle("signals")}>
+                  <RedHeart size={21} className="composer__heart" />
+                </button>
+              )}
               {rich ? (
                 <RichField
                   ref={field}
                   label="Message"
-                  placeholder={editing?.kind === "image" ? "add a caption" : photosReady ? "add a caption…" : "talk to me baby"}
+                  placeholder={placeholder}
                   empty={!text}
                   onFocus={() => {
                     setPanel(null);
@@ -584,7 +627,7 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
                 rows={1}
                 value={text}
                 maxLength={editing?.kind === "image" || ready ? undefined : TEXT_MAX}
-                placeholder={editing?.kind === "image" ? "add a caption" : photosReady ? "add a caption…" : "talk to me baby"}
+                placeholder={placeholder}
                 aria-label="Message"
                 enterKeyHint="send"
                 onFocus={() => {
@@ -622,34 +665,11 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
             type="button"
             className="composer__send"
             data-recording={recording ? true : undefined}
-            aria-label={recording ? "Send voice note" : editing ? "Save the edit" : "Send"}
-            aria-haspopup={recording || editing ? undefined : "menu"}
-            // Keeps the keyboard up after sending, like any messaging app. Holding it offers "send as
-            // a spoiler" (and "view once" for photos), like iMessage's send with effect.
-            onPointerDown={(event) => {
-              keepFocus(event);
-              if (recording || editing) return;
-              clearTimeout(sendHold.current.timer);
-              sendHold.current.held = false;
-              sendHold.current.timer = setTimeout(() => {
-                sendHold.current.held = true;
-                haptic("medium");
-                setSendMenu(true);
-              }, 450);
-            }}
-            onPointerUp={() => clearTimeout(sendHold.current.timer)}
-            onPointerLeave={() => clearTimeout(sendHold.current.timer)}
-            onPointerCancel={() => clearTimeout(sendHold.current.timer)}
-            onContextMenu={(event) => event.preventDefault()}
+            aria-label={recording ? "Send voice note" : editing ? "Save the edit" : hideWords ? "Send as a spoiler" : "Send"}
+            // Keeps the keyboard up after sending, like any messaging app.
+            onPointerDown={keepFocus}
             onMouseDown={keepFocus}
-            onClick={() => {
-              if (sendHold.current.held) {
-                sendHold.current.held = false;
-                return;
-              }
-              if (recording) stopRecording(true);
-              else send();
-            }}
+            onClick={() => (recording ? stopRecording(true) : send())}
           >
             <ChatIcon name={editing ? "check" : "up"} stroke={2.2} />
           </button>
