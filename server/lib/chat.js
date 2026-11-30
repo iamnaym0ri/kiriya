@@ -158,7 +158,10 @@ function replyPreviewMedia(row) {
     const items = Array.isArray(row.media.items) ? row.media.items : [{ type: "image", ...row.media }];
     return { items: items.slice(0, 1), count: items.length };
   }
-  if (row.kind === "voice") return { duration: row.media.duration };
+  // A voice note's quote is a miniature of it: its length and its waveform (sealed with it, so only
+  // the phones can read it; plain notes from before the keys carry it as it is).
+  if (row.kind === "voice")
+    return { duration: row.media.duration, ...(typeof row.media.sealed === "string" ? { sealed: row.media.sealed } : {}), ...(Array.isArray(row.media.peaks) ? { peaks: row.media.peaks } : {}) };
   return row.media;
 }
 

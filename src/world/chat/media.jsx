@@ -276,7 +276,7 @@ export function StickerMedia({ media }) {
 }
 
 /** The tiny picture beside a quoted reply (its first photo, the video's poster or the GIF's still). */
-export function QuoteThumb({ media, kind }) {
+export function QuoteThumb({ media, kind, className = "quote__thumb" }) {
   const entry = useMemo(() => {
     if (!media) return null;
     if (kind === "image") {
@@ -289,5 +289,5 @@ export function QuoteThumb({ media, kind }) {
   }, [media, kind]);
   const src = useMediaUrl(entry);
   if (!src) return null;
-  return <img className="quote__thumb" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" />;
+  return <img className={className} src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" />;
 }

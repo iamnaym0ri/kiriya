@@ -608,6 +608,104 @@
 .chat .msg.msg--quote + .msg[data-quoted] {
   margin-top: 3px;
 }
+/* room beside the quote for the curved line that runs down into the reply */
+.chat .msg.msg--quote[data-side="mine"] {
+  padding-right: 23px;
+}
+.chat .msg.msg--quote[data-side="theirs"] {
+  padding-left: 23px;
+}
+.msg[data-quoted] > .msg__thread {
+  position: absolute;
+  top: calc(var(--thread-up, 26px) * -1);
+  width: 16px;
+  height: calc(var(--thread-up, 26px) + 12px);
+  border: 0 solid var(--thread-color);
+  pointer-events: none;
+  --thread-color: color-mix(in srgb, var(--chat-theirs-ink) 32%, var(--chat-theirs));
+}
+.msg[data-quoted][data-mine] > .msg__thread {
+  right: 7px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-top-right-radius: 12px;
+  --thread-color: var(--chat-mine);
+}
+.msg[data-quoted]:not([data-mine]) > .msg__thread {
+  left: 7px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+  border-top-left-radius: 12px;
+}
+/* a photo, GIF or sticker: a miniature of it */
+.quote__mini {
+  position: relative;
+  display: block;
+  width: 76px;
+  height: 76px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--chat-theirs) 70%, transparent);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--chat-ink) 18%, transparent);
+}
+.quote__mini[data-kind="sticker"] {
+  background: none;
+  box-shadow: none;
+}
+.quote__mini-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.quote__mini[data-kind="sticker"] .quote__mini-img {
+  object-fit: contain;
+}
+.quote__mini-play,
+.quote__mini-count {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgb(0 0 0 / 0.4);
+  font: 700 11px/1 var(--font-ui);
+}
+.quote__mini-play {
+  inset: 50% auto auto 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+}
+.quote__mini-count {
+  right: 5px;
+  bottom: 5px;
+  padding: 3px 6px;
+  border-radius: 999px;
+}
+/* a voice note: a miniature of it, waveform and length */
+.chat .msg.msg--quote .bubble.quote__voice {
+  gap: 7px;
+  padding: 7px 12px 7px 10px;
+}
+.quote__bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+}
+.quote__bars i {
+  width: 2.5px;
+  height: calc(var(--h) * 100%);
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.7;
+}
+.quote__duration {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
 .quote__label {
   display: inline-flex;
   align-items: center;
@@ -672,7 +770,8 @@
 .msg__media {
   position: relative;
   max-width: 100%;
-  border-radius: var(--chat-radius);
+  /* Photos always get at least a soft corner (Josh, 2026-11-30), even in the square designs. */
+  border-radius: max(var(--chat-radius), 14px);
   overflow: hidden;
   background: color-mix(in srgb, var(--chat-theirs) 55%, var(--chat-bg));
   box-shadow: 0 1px 2px color-mix(in srgb, var(--chat-ink) 14%, transparent);
@@ -914,14 +1013,14 @@
 }
 .msg--signal .msg__swipe {
   align-items: stretch;
-  max-width: min(88%, 360px);
+  max-width: min(94%, 390px);
 }
 .signal {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 10px 12px;
-  padding: 12px 16px 12px 14px;
+  gap: 12px;
+  padding: 14px;
   border: 1px solid color-mix(in srgb, var(--sig, var(--chat-accent)) 26%, transparent);
   border-radius: 22px;
   background:
@@ -966,12 +1065,20 @@
 .signal__answers {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
+/* Both buttons: the same padding on every side (Josh, 2026-11-30); on a narrow card they stack. */
+.signal__back,
 .signal__other {
-  flex: none;
+  position: relative;
+  flex: 1 1 auto;
+  padding: 14px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.signal__other {
   min-height: 44px;
-  padding: 0 16px;
   border: 1px dashed color-mix(in srgb, var(--sig, var(--chat-accent)) 46%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--sig, var(--chat-accent)) 7%, var(--chat-theirs));
@@ -1035,10 +1142,92 @@
   text-overflow: ellipsis;
   color: color-mix(in srgb, var(--sig) 50%, var(--chat-theirs-ink));
 }
+.signal__picker-wrap {
+  grid-column: 1 / -1;
+  overflow: hidden;
+}
+.signal__pick {
+  position: relative;
+}
+/* A press: the button gives a little bounce and a splash of its emoji bursts out of it, then it sends. */
+.signal__pick[data-splash] .signal__pick-face {
+  animation: signal-press 380ms var(--chat-spring) both;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--sig) 60%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--sig) 22%, transparent);
+}
+.signal__back[data-splash] {
+  animation: signal-press 380ms var(--chat-spring) both;
+}
+@keyframes signal-press {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.16);
+  }
+  65% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.signal__splash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.signal__splash > span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  animation: signal-splash 440ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.signal__pick .signal__splash > span {
+  top: 22px;
+}
+@keyframes signal-splash {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) rotate(calc(var(--a) * -1)) scale(0.4);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(var(--d) * -1)) rotate(calc(var(--a) * -1)) scale(1);
+  }
+}
+/* A signal you just sent arrives as a little moment of its own: rises, settles with a spring. */
+.msg--signal[data-arrive] .msg__swipe {
+  animation: none;
+}
+.msg--signal[data-arrive] .signal {
+  animation: signal-arrive 560ms var(--chat-spring) both;
+}
+@keyframes signal-arrive {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.92);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
 /* "send one back ♡" wears the signal's own colour, like its emoji tile (Josh: not the purple). */
 .signal__back {
-  flex: 1;
-  min-width: 0;
   min-height: 44px;
   border: 1px solid color-mix(in srgb, var(--sig, var(--chat-accent)) 34%, transparent);
   border-radius: 999px;
