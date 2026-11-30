@@ -31,6 +31,15 @@
 				<string>LETTER</string>
 				<string>JAR</string>
 				<string>REMINDER</string>
+				<!-- A signal: answered right here with any of the others (Josh, 2026-11-30). -->
+				<string>TAP</string>
+				<string>TAP_HUG</string>
+				<string>TAP_HUG_FOR_JOSH</string>
+				<string>TAP_KISS</string>
+				<string>TAP_MORNING</string>
+				<string>TAP_NIGHT</string>
+				<string>TAP_MISS</string>
+				<string>TAP_WATER</string>
 			</array>
 			<key>UNNotificationExtensionInitialContentSizeRatio</key>
 			<real>0.8</real>

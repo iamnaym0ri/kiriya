@@ -113,7 +113,7 @@ export function tapCategory(key, sender) {
 
 /**
  * Every signal's words as one flat table: { key: { kaomoji, push, note, "admin.push", "admin.note",
- * "kiriya.push", "kiriya.note", "back.push", "back.note", "respond.push" } }. The iPhone's notification extension
+ * "kiriya.push", "kiriya.note", "back.push", "back.note", "respond.push", "respond.with" } }. The iPhone's notification extension
  * words sealed signals from it: built in (scripts/signal-words-swift.mjs writes it into
  * KiriyaChatCrypto.swift) and refreshed by the app from this file each time it opens (the App
  * Group's "signalWords"), so a change of words here reaches notifications without a new build.
@@ -131,7 +131,10 @@ export function signalWordsTable() {
       entry["back.push"] = tap.back.push;
       entry["back.note"] = tap.back.note;
     }
-    if (tap.respond) entry["respond.push"] = `{from} responded with ${tap.respond.with} ${tap.emoji}`;
+    if (tap.respond) {
+      entry["respond.push"] = `{from} responded with ${tap.respond.with} ${tap.emoji}`;
+      entry["respond.with"] = tap.respond.with;
+    }
     table[tap.key] = entry;
   }
   return table;

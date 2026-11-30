@@ -27,9 +27,8 @@ enum KiriyaNotificationCategories {
         // heart is red. The content extension uses the same buttons (KiriyaNotificationContent/NoteCardView.swift).
         let heart = UNNotificationAction(identifier: Self.heart, title: "Send one back ❤️", options: [],
                                          icon: UNNotificationActionIcon(systemImageName: "heart.fill"))
-        // A signal answered with a different one: opens the chat on it with the six others to pick from.
-        let respond = UNNotificationAction(identifier: Self.respond, title: "Reply with… ✦", options: [.foreground],
-                                           icon: UNNotificationActionIcon(systemImageName: "sparkles"))
+        // Answering a signal with a different one happens inside its notification now (press and hold:
+        // KiriyaNotificationContent's SignalReplyCard), so there's no button that opens the app for it.
         // A letter opens right inside its notification too (the content extension's letter card).
         let openLetter = UNNotificationAction(identifier: Self.openHere, title: "Open letter 💌", options: [],
                                               icon: UNNotificationActionIcon(systemImageName: "envelope.open"))
@@ -69,13 +68,13 @@ enum KiriyaNotificationCategories {
         let signals = theirs.map { back in
             category(back.id,
                      [UNNotificationAction(identifier: "BACK_\(back.key)", title: back.title, options: [],
-                                           icon: UNNotificationActionIcon(systemImageName: back.icon)), heart, respond],
+                                           icon: UNNotificationActionIcon(systemImageName: back.icon)), heart],
                      hidden: "a little tap ♡")
         }
 
         UNUserNotificationCenter.current().setNotificationCategories(Set(signals + [
             category("CHAT", [reply, heart], hidden: "a new message ♡"),
-            category("TAP", [heart, respond], hidden: "a little tap ♡"),
+            category("TAP", [heart], hidden: "a little tap ♡"),
             category("LETTER", [openLetter, heart, openApp], hidden: "a letter for you ✉︎"),
             category("NOTE", [openHere, heart, openApp], hidden: "a little note for you ✉︎"),
             category("JAR", [pull, openApp], hidden: "new notes in your jar ♡"),

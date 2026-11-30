@@ -14,6 +14,8 @@ import WidgetKit
 ///   app's own jar (Jar/) right here, the same draw as in the app (on Josh's phone, a preview that
 ///   changes nothing).
 /// - "Send one back ❤️" sends a heart without opening anything; "Open in app" opens the page.
+/// - A signal (Josh, 2026-11-30): the signal and "reply with", the other six, answered right here
+///   (SignalReplyCard); its "Kiss back 😘" and "Send one back ❤️" go on to the app's own delegate.
 /// Target membership: KiriyaNotificationContent (NoteCardView, Letter/, Jar/ and their fonts, via
 /// ios/scripts/add-native-targets.rb), plus ../KiriyaShared/KiriyaShared.swift.
 final class NotificationViewController: UIViewController, UNNotificationContentExtension {
@@ -23,6 +25,7 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         super.viewDidLoad()
         model.openInApp = { [weak self] in self?.extensionContext?.performNotificationDefaultAction() }
         model.setActions = { [weak self] actions in self?.extensionContext?.notificationActions = actions }
+        model.dismiss = { [weak self] in self?.extensionContext?.dismissNotificationContentExtension() }
         #if DEBUG
         model.probe = { label in FrameProbe.shared.watch(label) }
         #endif
@@ -59,6 +62,9 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         case KiriyaNotificationActions.pull:
             model.pull()
             completion(.doNotDismiss)
+        case KiriyaNotificationActions.heart where model.kind == .signal:
+            // On a signal, the app answers it (KiriyaNotifications.swift: "… responded with a heart").
+            completion(.dismissAndForwardAction)
         case KiriyaNotificationActions.heart:
             model.sendHeart(notificationId: response.notification.request.identifier)
             completion(.doNotDismiss)
