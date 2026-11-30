@@ -1,6 +1,27 @@
 // The bundled iPhone app's over-the-air versions (src/lib/appUpdates.js). No imports, so the tests can load it.
 
 /**
+ * The version for a moment (Unix seconds), 1.YYYYMMDD.HHMMSS in UTC with the time as a plain number
+ * (06:24:22 → 62422). vite.config.js uses the built commit's time, so Vercel and the iMac's signer
+ * (scripts/sign-app-bundle.mjs) give the same commit the same version, and the same files.
+ */
+export function versionFromTime(seconds) {
+  const stamp = new Date(Math.floor(Number(seconds)) * 1000).toISOString().replace(/\D/g, "");
+  return `1.${stamp.slice(0, 8)}.${Number(stamp.slice(8, 14))}`;
+}
+
+/** The moment (Unix seconds) a 1.YYYYMMDD.HHMMSS version stands for, or null if it isn't one. */
+export function timeFromVersion(version) {
+  const match = /^1\.(\d{4})(\d{2})(\d{2})\.(\d{1,6})$/.exec(String(version));
+  if (!match) return null;
+  const clock = match[4].padStart(6, "0");
+  const [hours, minutes, seconds] = [clock.slice(0, 2), clock.slice(2, 4), clock.slice(4, 6)].map(Number);
+  if (hours > 23 || minutes > 59 || seconds > 59) return null;
+  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), hours, minutes, seconds);
+  return versionFromTime(ms / 1000) === version ? ms / 1000 : null;
+}
+
+/**
  * Versions are 1.YYYYMMDD.HHMMSS (vite.config.js), so newer builds compare higher. Only newer ones
  * are taken: a TestFlight build made from code that isn't deployed yet must not swap itself back to
  * the older live copy. (A rollback deploy is a new build, so it still gets a newer version.)

@@ -48,8 +48,12 @@ for (const file of files) {
   manifest.push({ file_name: file, file_hash: sha256, download_url: `${site}/${file.split("/").map(encodeURIComponent).join("/")}` });
 }
 
+// The app takes this version only once the iMac has signed it (scripts/sign-app-bundle.mjs, the
+// signature covers version, minBuild, appBuild and every file_name + file_hash). `commit` and
+// `builtAt` are only for people reading the file.
+const commit = process.env.VERCEL_GIT_COMMIT_SHA || null;
 await mkdir(path.join(dist, "app-bundle"), { recursive: true });
-await writeFile(path.join(dist, "app-bundle/latest.json"), JSON.stringify({ version, minBuild, appBuild, builtAt: new Date().toISOString(), files: files.length, bytes, manifest }));
+await writeFile(path.join(dist, "app-bundle/latest.json"), JSON.stringify({ version, minBuild, appBuild, commit, builtAt: new Date().toISOString(), files: files.length, bytes, manifest }));
 
 if (!process.env.VERCEL) {
   await rm(out, { recursive: true, force: true });

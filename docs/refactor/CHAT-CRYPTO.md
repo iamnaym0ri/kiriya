@@ -98,15 +98,30 @@ scripts/test-chat-signals.mjs checks they match). The widget snapshot's last mes
 - **A database dump or backup, Blob storage, logs, Ably, Apple's push service**: only ciphertext,
   public keys and passphrase-wrapped private keys. Reading anything means guessing a passphrase at
   600 000 PBKDF2 rounds per guess, so a long passphrase matters.
-- **Someone running code on the live server** (a compromised deploy or Vercel account): the server
-  receives the raw passphrase at sign-in (`/session/unlock`), so it could capture it on the next
-  passphrase sign-in and unwrap that person's key. Worse, the same server ships the website's code
-  and the app's over-the-air updates, so it could ship code that reads the keys on the phone. End to
-  end encryption in a web app can't defend against the party that serves the code.
+- **Someone running code on the live server** (a compromised deploy, Vercel or GitHub account):
+  - **The app's code is pinned (signed updates, 2026-11-30).** The iPhone app takes an over-the-air
+    update only if its manifest is signed with a key that lives only on Josh's iMac, and the iMac
+    signs only after building the same commit itself and finding every file identical to what
+    Vercel serves (docs/refactor/IOS-APP.md, "Signed updates"). A hijacked server can hold updates
+    back, or replay an older signed manifest that the app then ignores as not newer, but it can't
+    put its own code in the app. Native builds are signed by Apple's Ad Hoc profile, which also
+    needs Josh's Mac.
+  - **The website is not pinned.** A browser loads whatever the server sends, so on the website a
+    hijacked server could still ship code that reads the keys. The app is where the chat is safe.
+  - **The passphrase still reaches the server** at a passphrase sign-in (`/session/unlock`, and the
+    app's first sign-in before Face ID takes over), so a hijacked server could capture it on the
+    next one and unwrap that person's key from the server's copy. Face ID unlocks don't send it.
+  - **Native bridge from iframes (open, needs a native build).** Capacitor's iOS bridge accepts
+    plugin calls from any frame, including the YouTube player page the app embeds from
+    `kiriya.love/api/embed/youtube`. A hijacked server could serve script there that calls native
+    plugins directly. It can't make the updater switch to its own files (the app only switches to
+    bundles it verified itself, by id), but it could, for example, drive other plugins. The fix is a
+    small Swift change that drops bridge messages from anything but the app's main frame
+    (IOS-APP.md, "Signed updates", open items).
 - **Sending a derived value instead of the raw passphrase** at sign-in would only stop a server that
   logs request bodies passively. It needs a sign-in migration (the stored scrypt hashes are of the
-  raw phrase), so it isn't worth it now; it would pair well with pinning the app's web bundle
-  (signed updates) if that ever becomes the next step.
+  raw phrase). Now that the app's code is pinned, it is the natural next step: the pinned app would
+  then never send the server anything it could unwrap a key with.
 
 ## Tests
 

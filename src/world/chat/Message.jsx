@@ -1,19 +1,41 @@
 // One message in the chat (round 3): its bubble, photos, GIF or voice note, the Discord-like quote
 // above a reply, reactions, "edited", and how it's sent and seen. Hold it for the menu; swipe it to
-// the left to reply (it follows the finger, ticks once at the point where letting go replies, and
-// springs back).
-import { memo, useRef } from "react";
+// the right to reply (it follows the finger, ticks once at the point where letting go replies, and
+// springs back); double-tap it for a red heart, again to take it back (Josh, 2026-11-30, like
+// Instagram). Its time waits just off the right edge for when the chat is slid left (ChatPage.jsx).
+import { memo, useRef, useState } from "react";
 import { tapByKey, tapWords } from "../../../shared/taps.js";
 import { haptic } from "../../lib/native.js";
 import { mediaItems } from "../../lib/chat.js";
 import { Album, GifMedia, QuoteThumb, StickerMedia } from "./media.jsx";
 import { ChatIcon, VoiceNote } from "./parts.jsx";
 import { SIGNAL_LOOK, SignalGlyph } from "./signals.jsx";
+import { timeOf } from "./when.js";
 
 const HOLD_MS = 420;
 const SWIPE_MAX = 96;
 const SWIPE_REPLY = 58;
-const time = (iso) => new Date(iso).toLocaleTimeString("en-SG", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Singapore" }).toLowerCase();
+const time = timeOf;
+// Two taps this close together (time and place) are a double-tap; a single tap on a photo waits
+// this long before it opens, so a double-tap on a photo hearts it instead.
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_PX = 32;
+const SINGLE_TAP_WAIT_MS = 260;
+const BURST_MS = 820;
+const reduceMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+// The same heart as the hold menu's first reaction (HoldMenu.jsx), drawn bright red wherever it shows.
+export const HEART = "♥";
+export const isHeart = (emoji) => emoji === HEART || emoji === "❤️";
+
+/** The bright red heart: in the reaction under a message, and the one that pops on a double-tap. */
+function Heart({ className, size = 16 }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 21.2S2.6 15.3 2.6 8.8A5 5 0 0 1 12 6.6a5 5 0 0 1 9.4 2.2c0 6.5-9.4 12.4-9.4 12.4Z" fill="currentColor" />
+      <path d="M7 7.6a2.6 2.6 0 0 0-2.2 2.3" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s){1,12}$/u;
 const isBigEmoji = (text) => ONLY_EMOJI.test(text) && [...text.replace(/\s/g, "")].length <= 8 && !/^[\d#*\s]+$/.test(text);
@@ -165,9 +187,19 @@ function Status({ message, readByThem, actions, canRetry }) {
   return <div className="msg__status">{message.pending ? (uploading ? "sending your photos…" : "sending…") : readByThem ? "read ♡" : "sent <3"}</div>;
 }
 
+/** The time it was sent, waiting off the right edge until the chat is slid left. */
+function SentAt({ message }) {
+  if (!message.createdAt || message.pending) return null;
+  return (
+    <time className="msg__time" dateTime={message.createdAt} aria-hidden="true">
+      {time(message.createdAt)}
+    </time>
+  );
+}
+
 /**
  * One message. `actions` is one stable object: { hold(message, element), reply(message),
- * jump(id), open(slides, index), tapBack(key), retry(message), discard(message) }.
+ * jump(id), open(slides, index), heart(message), tapBack(key), retry(message), discard(message) }.
  */
 export const Message = memo(function Message({ message, me, names, first, last, showStatus, readByThem, arrive, flash, leaving, preview, canRetry, actions, design }) {
   const mine = message.sender === me;
@@ -175,7 +207,28 @@ export const Message = memo(function Message({ message, me, names, first, last, 
   const swipe = useRef(null);
   const gesture = useRef(null);
   const swallowClick = useRef(false);
+  const lastTap = useRef(null);
+  const waitingTap = useRef(null);
+  const replaying = useRef(false);
+  const [burst, setBurst] = useState(0);
+  const burstTimer = useRef(0);
   const interactive = !message.pending && !message.failed && !leaving;
+  const heartable = interactive && !preview && Boolean(message.id) && !message.locked && message.kind !== "deleted" && message.kind !== "tap";
+
+  /** A second tap close enough to the first: heart it (or take the heart back). */
+  function doubleTap() {
+    clearTimeout(waitingTap.current);
+    waitingTap.current = null;
+    lastTap.current = null;
+    swallowClick.current = true;
+    // The big heart pops only when one is given (and not with Reduce Motion); the reaction shows either way.
+    if (!isHeart(message.reactions?.[me]) && !reduceMotion()) {
+      setBurst((n) => n + 1);
+      clearTimeout(burstTimer.current);
+      burstTimer.current = setTimeout(() => setBurst(0), BURST_MS);
+    }
+    actions.heart(message);
+  }
 
   function release(reply) {
     const g = gesture.current;
@@ -217,7 +270,7 @@ export const Message = memo(function Message({ message, me, names, first, last, 
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         clearTimeout(g.timer);
         if (row.current) delete row.current.dataset.pressed;
-        if (!preview && dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (!preview && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           g.mode = "swipe";
           row.current?.setAttribute("data-swiping", "");
           try {
@@ -226,16 +279,17 @@ export const Message = memo(function Message({ message, me, names, first, last, 
             // Capture is a nicety: without it the swipe still follows the finger.
           }
         } else {
+          // Sliding left shows every message's time (the conversation handles it, ChatPage.jsx).
           g.mode = "scroll";
           return;
         }
       }
       if (g.mode !== "swipe") return;
-      const pull = Math.max(0, -dx);
+      const pull = Math.max(0, dx);
       const offset = SWIPE_MAX * (1 - Math.exp(-pull / SWIPE_MAX));
       if (swipe.current) {
         swipe.current.style.transition = "none";
-        swipe.current.style.transform = `translate3d(${-offset}px, 0, 0)`;
+        swipe.current.style.transform = `translate3d(${offset}px, 0, 0)`;
       }
       const armed = pull >= SWIPE_REPLY;
       if (armed !== g.armed) {
@@ -250,16 +304,42 @@ export const Message = memo(function Message({ message, me, names, first, last, 
       const g = gesture.current;
       if (!g || g.id !== event.pointerId) return;
       if (g.mode === "swipe") swallowClick.current = true;
+      // A plain tap (no slide, no hold): the second of two quick ones hearts the message.
+      if (!g.mode && heartable) {
+        const now = performance.now();
+        const prev = lastTap.current;
+        if (prev && now - prev.at < DOUBLE_TAP_MS && Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < DOUBLE_TAP_PX) doubleTap();
+        else lastTap.current = { at: now, x: event.clientX, y: event.clientY };
+      }
       release(g.mode === "swipe" && g.armed);
     },
     onPointerCancel() {
       release(false);
     },
     onClickCapture(event) {
-      if (!swallowClick.current) return;
-      swallowClick.current = false;
+      if (replaying.current) return;
+      if (swallowClick.current) {
+        swallowClick.current = false;
+        event.stopPropagation();
+        event.preventDefault();
+        return;
+      }
+      // A tap on a photo or video waits a moment: if a second tap comes, it was a double-tap.
+      const tile = heartable ? event.target.closest(".tile") : null;
+      if (!tile || event.target.closest(".tile__expand")) return;
       event.stopPropagation();
       event.preventDefault();
+      clearTimeout(waitingTap.current);
+      const target = event.target;
+      waitingTap.current = setTimeout(() => {
+        waitingTap.current = null;
+        replaying.current = true;
+        try {
+          target.click();
+        } finally {
+          replaying.current = false;
+        }
+      }, SINGLE_TAP_WAIT_MS);
     },
     onContextMenu(event) {
       event.preventDefault();
@@ -278,6 +358,7 @@ export const Message = memo(function Message({ message, me, names, first, last, 
         <span className="msg__reply-hint" aria-hidden="true">
           <ChatIcon name="reply" size={18} />
         </span>
+        <SentAt message={message} />
       </div>
     );
 
@@ -306,14 +387,22 @@ export const Message = memo(function Message({ message, me, names, first, last, 
         {reactions.length > 0 && (
           <div className="msg__reactions" aria-label={`reactions: ${reactions.join(" ")}`}>
             {reactions.map((emoji, i) => (
-              <span key={i}>{emoji}</span>
+              <span key={`${i}${emoji}`} data-heart={isHeart(emoji) || undefined}>
+                {isHeart(emoji) ? <Heart className="msg__heart" size={15} /> : emoji}
+              </span>
             ))}
           </div>
+        )}
+        {burst > 0 && (
+          <span key={burst} className="msg__burst" aria-hidden="true">
+            <Heart size={64} />
+          </span>
         )}
       </div>
       <span className="msg__reply-hint" aria-hidden="true">
         <ChatIcon name="reply" size={18} />
       </span>
+      <SentAt message={message} />
       {mine && (showStatus || message.failed || message.pending) && <Status message={message} readByThem={readByThem} actions={actions} canRetry={canRetry} />}
     </div>
   );

@@ -1,0 +1,4 @@
+{
+  "//": "Public build inputs for the iPhone app bundle that Vercel takes from its env. scripts/sign-app-bundle.mjs builds each deploy with exactly these, so if a Vercel env value changes without this file, the iMac's build won't match and nothing gets signed (phones keep their version). VITE_VAPID_PUBLIC_KEY is public (it is in the live bundle); keep it equal to Vercel's. Never add VITE_API_ORIGIN. See docs/refactor/IOS-APP.md, Signed updates.",
+  "VITE_VAPID_PUBLIC_KEY": "BKCm1DfVL4DUesmiTL_hT4SzBCkbf9lSPEGQQ-cZgxNtHjOacDo-OozsL3b9ubSO3Cm80EOQGCLtE0pwjHV3cf0"
+}

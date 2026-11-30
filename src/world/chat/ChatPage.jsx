@@ -32,26 +32,22 @@ import Composer, { lockedHint } from "./Composer.jsx";
 import ChatLook from "./ChatLook.jsx";
 import { HoldMenu } from "./HoldMenu.jsx";
 import { useKeyboardLift } from "./keyboard.js";
-import { Message } from "./Message.jsx";
+import { HEART, Message, isHeart } from "./Message.jsx";
 import { openViewer } from "./viewer.js";
 import { useChatRoom } from "./lock/useChatRoom.jsx";
 import { WALLPAPERS } from "./wallpapers.js";
 import { ChatIcon } from "./parts.jsx";
 import { TypingIndicator } from "./theme/Typing.jsx";
+import { dayKey, dayLabel } from "./when.js";
 import "./Chat.css";
 
 const GROUP_GAP_MS = 5 * 60 * 1000;
 const LEAVE_MS = 240;
 const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const dayKey = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Singapore" });
-function dayLabel(iso) {
-  const key = dayKey(iso);
-  const today = dayKey(new Date().toISOString());
-  const yesterday = dayKey(new Date(Date.now() - 86_400_000).toISOString());
-  if (key === today) return "today";
-  if (key === yesterday) return "yesterday";
-  return new Date(iso).toLocaleDateString("en-SG", { weekday: "short", day: "numeric", month: "long", timeZone: "Asia/Singapore" }).toLowerCase();
-}
+// Slide the chat to the left and every message's time shows beside it (Josh, 2026-11-30, like
+// Instagram): it follows the finger up to REVEAL_MAX, a little past it with resistance, and springs
+// back when let go. Swiping a single message to the right replies (Message.jsx).
+const REVEAL_MAX = 62;
 const keyOf = (message) => message.clientId ?? message.id;
 
 /** Where each message row is on screen right now (for gliding the others when one leaves). */
@@ -80,6 +76,84 @@ function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder
   jumpRef.current = scrollToMessage;
   const content = useRef(null);
   const other = me === "kiriya" ? "admin" : "kiriya";
+
+  // Slide left anywhere in the conversation: the messages move over together (one CSS variable,
+  // --reveal, so a frame is one style write) and their times come in from the right edge.
+  useEffect(() => {
+    const node = content.current;
+    if (!node) return undefined;
+    let g = null;
+    let frame = 0;
+    let swallowUntil = 0;
+    let returning = 0;
+    const set = (px) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => node.style.setProperty("--reveal", px.toFixed(1)));
+    };
+    const end = (event) => {
+      if (!g || (event && g.id !== event.pointerId)) return;
+      const was = g.mode;
+      g = null;
+      if (was !== "times") return;
+      swallowUntil = performance.now() + 350;
+      // Springs back (Chat.css [data-returning]); at rest the messages carry no translate at all.
+      node.dataset.returning = "";
+      delete node.dataset.revealing;
+      set(0);
+      clearTimeout(returning);
+      returning = setTimeout(() => delete node.dataset.returning, 600);
+    };
+    const down = (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (g) end();
+      g = { id: event.pointerId, x0: event.clientX, y0: event.clientY, mode: null };
+    };
+    const move = (event) => {
+      if (!g || g.id !== event.pointerId) return;
+      const dx = event.clientX - g.x0;
+      const dy = event.clientY - g.y0;
+      if (!g.mode) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          g.mode = "times";
+          clearTimeout(returning);
+          delete node.dataset.returning;
+          node.dataset.revealing = "";
+          try {
+            node.setPointerCapture(event.pointerId);
+          } catch {
+            // Capture is a nicety: without it the slide still follows the finger.
+          }
+        } else {
+          g.mode = "other";
+          return;
+        }
+      }
+      if (g.mode !== "times") return;
+      const pull = Math.max(0, -dx);
+      set(pull <= REVEAL_MAX ? pull : REVEAL_MAX + (pull - REVEAL_MAX) * 0.18);
+    };
+    // A slide never also counts as a tap on whatever it started on.
+    const click = (event) => {
+      if (performance.now() > swallowUntil) return;
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    node.addEventListener("pointerdown", down);
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", end);
+    node.addEventListener("pointercancel", end);
+    node.addEventListener("click", click, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(returning);
+      node.removeEventListener("pointerdown", down);
+      node.removeEventListener("pointermove", move);
+      node.removeEventListener("pointerup", end);
+      node.removeEventListener("pointercancel", end);
+      node.removeEventListener("click", click, true);
+    };
+  }, []);
 
   // Messages that just went (deleted here or on the other phone) stay a moment to fold away.
   const [ghosts, setGhosts] = useState(() => new Map());
@@ -405,7 +479,7 @@ export default function ChatPage() {
 
   // One stable set of actions for every message (so a message re-renders only when it changes).
   const latest = useRef({});
-  latest.current = { list, me, send, preview, messages };
+  latest.current = { list, me, send, preview, messages, react };
   const actions = useMemo(
     () => ({
       hold: (message, element) => {
@@ -438,6 +512,14 @@ export default function ChatPage() {
           slides.filter((s) => s.src || s.poster),
           slides.slice(0, index).filter((s) => s.src || s.poster).length,
         ).catch(() => say("that couldn’t open just now"));
+      },
+      // Double-tap a message: a red heart, or taking it back if it's already yours (Josh, 2026-11-30).
+      heart: (message) => {
+        const { me: mine, preview: peeking } = latest.current;
+        if (peeking || !message?.id) return;
+        const on = !isHeart(message.reactions?.[mine]);
+        if (on) haptic("light");
+        latest.current.react.mutate({ id: message.id, emoji: on ? HEART : null, me: mine });
       },
       tapBack: (key) => {
         haptic("success");

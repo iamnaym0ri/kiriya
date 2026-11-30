@@ -173,6 +173,9 @@
 .chat__viewport {
   height: 100%;
   overflow-y: auto;
+  /* The times wait just past the right edge, and her bubbles slide past the left one, when the
+     chat is slid left: neither may make the page scroll sideways. */
+  overflow-x: hidden;
   overscroll-behavior: contain;
   padding: 10px 10px 8px;
   scrollbar-width: none;
@@ -183,6 +186,7 @@
   flex-direction: column;
   min-height: calc(100% - 34px);
   justify-content: flex-end;
+  touch-action: pan-y;
 }
 .chat__older,
 .chat__beginning {
@@ -296,6 +300,38 @@
 .msg[data-mine] {
   align-items: flex-end;
 }
+/* Slid left (ChatPage.jsx sets --reveal on .chat__content): every message moves over together and
+   springs back, with a little bounce, when let go. `translate` leaves `transform` to the arrivals. */
+.chat__content:is([data-revealing], [data-returning]) .msg {
+  translate: calc(var(--reveal, 0) * -1px) 0;
+}
+.chat__content[data-returning] .msg {
+  transition: translate 540ms cubic-bezier(0.2, 1.32, 0.36, 1);
+}
+.msg__time {
+  position: absolute;
+  top: 50%;
+  right: -58px;
+  width: 54px;
+  margin-top: -8px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--chat-meta);
+  /* A soft halo in the bubbles' colour, so a time stays readable over any wallpaper. */
+  text-shadow:
+    0 0 6px color-mix(in srgb, var(--chat-theirs) 92%, transparent),
+    0 0 2px color-mix(in srgb, var(--chat-theirs) 92%, transparent);
+  opacity: clamp(0, calc((var(--reveal, 0) - 12) / 38), 1);
+  pointer-events: none;
+}
+/* Beside the bubble, not the "read ♡" under it. */
+.msg:has(> .msg__status) .msg__time {
+  margin-top: -17px;
+}
 .msg[data-first] {
   margin-top: 12px;
 }
@@ -316,7 +352,7 @@
 }
 .msg__reply-hint {
   position: absolute;
-  right: 10px;
+  left: 10px;
   top: 50%;
   display: grid;
   place-items: center;
@@ -427,6 +463,82 @@
   box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--chat-ink) 30%, transparent);
   animation: chat-pop 300ms var(--chat-spring) both;
 }
+/* The heart: bright red, and it lands with a bounce (a double-tap, or the hold menu's ♥). */
+.msg__reactions span[data-heart] {
+  display: inline-grid;
+  place-items: center;
+  padding: 3px 7px;
+  color: #ff3040;
+  animation-name: msg-heart-in;
+  animation-duration: 420ms;
+}
+.msg__heart {
+  display: block;
+}
+@keyframes msg-heart-in {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  45% {
+    transform: scale(1.28);
+    opacity: 1;
+  }
+  70% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* Double-tap: a big red heart pops over the bubble, settles, then floats up and fades. Its row
+   rises above its neighbours meanwhile, so the heart isn't hidden under the next message. */
+.msg:has(> .msg__swipe > .msg__burst) {
+  z-index: 4;
+}
+.msg__burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  color: #ff3040;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 14px rgb(255 48 64 / 0.35));
+  animation: msg-heart-burst 820ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.msg__burst svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@keyframes msg-heart-burst {
+  0% {
+    transform: scale(0.25);
+    opacity: 0;
+  }
+  16% {
+    transform: scale(1.2);
+    opacity: 1;
+  }
+  28% {
+    transform: scale(0.92);
+  }
+  40% {
+    transform: scale(1.04);
+  }
+  55% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-22px) scale(0.86);
+    opacity: 0;
+  }
+}
+
 /* "sent <3" / "read ♡": just the words, no pill or box. */
 .msg__status {
   margin: 4px 6px 0;

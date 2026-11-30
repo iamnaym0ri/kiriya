@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import { versionFromTime } from "./shared/appVersion.js";
 
 // In development the same Hono app that runs on Vercel answers /api/* inside the Vite server.
 function devApi() {
@@ -24,14 +26,35 @@ function devApi() {
 }
 
 // Every build gets a version the iPhone app compares against /app-bundle/latest.json
-// (src/lib/appUpdates.js, scripts/build-app-bundle.mjs). Semver-shaped: 1.YYYYMMDD.HHMMSS (UTC).
+// (src/lib/appUpdates.js, scripts/build-app-bundle.mjs). Semver-shaped: 1.YYYYMMDD.HHMMSS (UTC) of
+// the commit being built (its committer time), so Vercel and the iMac's signer build the same commit
+// into the same files (signed updates: scripts/sign-app-bundle.mjs). Vercel builds from a git clone
+// and names the commit in VERCEL_GIT_COMMIT_SHA. Without git it falls back to the build time; the
+// signer then refuses unless told --trust-live-version, so phones just keep their version.
+function commitVersion() {
+  try {
+    const rev = process.env.VERCEL_GIT_COMMIT_SHA || "HEAD";
+    const out = execFileSync("git", ["show", "-s", "--format=%ct", rev], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const seconds = Number(out.trim());
+    return Number.isSafeInteger(seconds) && seconds > 0 ? versionFromTime(seconds) : null;
+  } catch {
+    return null;
+  }
+}
+
 function appBundleVersion() {
-  const stamp = new Date().toISOString().replace(/\D/g, "");
-  const version = process.env.KW_BUNDLE_VERSION || `1.${stamp.slice(0, 8)}.${Number(stamp.slice(8, 14))}`;
+  let version;
   return {
     name: "kiriya-app-bundle-version",
     apply: "build",
-    config: () => ({ define: { __APP_BUNDLE_VERSION__: JSON.stringify(version) } }),
+    config() {
+      version = process.env.KW_BUNDLE_VERSION || commitVersion();
+      if (!version) {
+        version = versionFromTime(Date.now() / 1000);
+        console.warn(`[app-bundle] no git commit to take the version from; using the build time ${version}`);
+      }
+      return { define: { __APP_BUNDLE_VERSION__: JSON.stringify(version) } };
+    },
     generateBundle() {
       this.emitFile({ type: "asset", fileName: "app-version.json", source: JSON.stringify({ version }) });
     },

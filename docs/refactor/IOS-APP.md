@@ -67,15 +67,111 @@ https://kiriya.love/install/ walks her through it:
    passphrase, notifications and widgets, the same as before.
 
 - **Notifications.** Ad Hoc builds use APNs production, which server/push/apns.js already sends to.
-- **Updates.** Site deploys still arrive over the air. A native change (widgets, notification
-  buttons or sounds, the icon, a new permission) needs `ios/build.sh adhoc` and a deploy. Each Ad
-  Hoc build gets the next build number (`public/install/app/build.json`, which goes into
-  `/app-bundle/latest.json` as `appBuild`). An app with an older one shows "a new version of
-  kiriya.love is ready ♡ · install · later" above the tab bar (`NewBuildNote` in
-  src/shared/NativeApp.jsx). **install** opens iOS's own Install prompt, and her data stays. The
-  same note shows when `mobile/app-native.json` `minBuild` is above her build.
+- **Updates.** Site deploys still arrive over the air, **once the iMac has signed them** (see
+  "Signed updates" below: after each deploy, run `node scripts/sign-app-bundle.mjs`). A native
+  change (widgets, notification buttons or sounds, the icon, a new permission) needs
+  `ios/build.sh adhoc` and a deploy. Each Ad Hoc build gets the next build number
+  (`public/install/app/build.json`, which goes into `/app-bundle/latest.json` as `appBuild`). An
+  app with an older one shows "a new version of kiriya.love is ready ♡ · install · later" above the
+  tab bar (`NewBuildNote` in src/shared/NativeApp.jsx). **install** opens iOS's own Install
+  prompt, and her data stays. The same note shows when `mobile/app-native.json` `minBuild` is above
+  her build. Both numbers count only from a signed manifest.
 - **Expiry.** Ad Hoc profiles last a year (the script prints the date), so rebuild before then.
   Keep the Apple Developer membership renewed.
+
+### Signed updates (2026-11-30)
+
+The app takes an over-the-air update only if `/app-bundle/latest.json` is signed with a key that
+lives only on this iMac. A hijacked Vercel, GitHub or kiriya.love server can then hold an update
+back, but it can't change the app's code (the chat's end-to-end encryption depends on that; see
+CHAT-CRYPTO.md, "Threat model"). A missing or wrong signature just means the update waits: the app
+keeps running the version it has.
+
+**After every deploy** (once Vercel shows the deploy as Ready), on the iMac in `~/kiriya`:
+
+```sh
+PATH=~/.cache/rora-audit-toolchain/node-v22.23.3-darwin-x64/bin:$PATH \
+  node scripts/sign-app-bundle.mjs --token-file <file with an admin bearer token>
+```
+
+It takes about two minutes and prints each step. Exit 0 means signed and published; exit 2 means
+Vercel hasn't finished (run it again in a minute); exit 1 means it refused, and it says why. Add
+`--dry-run` to check and sign without sending anything, and `--check-served` to also download every
+file kiriya.love serves and check its bytes.
+
+How it works:
+
+1. **One version per commit.** `vite.config.js` makes the version from the built commit's committer
+   time (`1.YYYYMMDD.HHMMSS` UTC, `git show -s --format=%ct`; on Vercel the commit is
+   `VERCEL_GIT_COMMIT_SHA` in its git clone). Building the same commit anywhere gives the same
+   version, so the same files. Without git it falls back to the build time and warns.
+2. **The iMac rebuilds the deploy.** The script takes the commit from this checkout (`main` by
+   default, `--commit <rev>` otherwise), never from the server. It reads the live latest.json, then
+   builds that commit from a clean `git archive` with `npm ci --ignore-scripts` and the same
+   `npm run build` Vercel runs. The build runs in a clean environment (this Node, the version, and
+   the public inputs in `mobile/app-build-env.json`: today only `VITE_VAPID_PUBLIC_KEY`) inside a
+   macOS sandbox that can't read `~/.kiriya-signing`. Builds are kept in
+   `~/.cache/kiriya-signing/builds/` (last three).
+3. **Identical or nothing.** It signs only if the version, `minBuild`, `appBuild`, and every file's
+   name and SHA-256 match what kiriya.love serves. Otherwise it lists the differences.
+4. **The signature.** ECDSA P-256 / SHA-256 (WebCrypto, which the iPhone's WebKit has) over
+   `canonicalBundle()` in `shared/appBundleSignature.js`: the version, minBuild, appBuild, and every
+   file name and SHA-256, sorted. The key is `~/.kiriya-signing/app-bundle-key.pem` (folder 700, file
+   600, made with `--init-key`, never printed or committed). Its public half is `APP_BUNDLE_KEYS` in
+   the same file, so it ships inside the app.
+5. **Publishing.** `PUT /api/admin/app-bundle/signature` (admin, `x-kw: 1`) stores the signature in
+   `kv` (`app_bundle_signatures`, last 20 versions) after checking that it verifies. The app reads it
+   from the public `GET /api/app-bundle/signature?version=…`. The server can only withhold it.
+6. **The app** (`src/lib/appUpdates.js`) fetches latest.json and the signature, checks it with the
+   built-in public key **before** looking at anything else in the manifest, and only then downloads.
+   The manifest's names and hashes are what was signed. Capgo's updater checks every downloaded file
+   against that SHA-256 natively (CryptoKit SHA-256 in `downloadManifestFileOnce`, before the file is
+   used), so the files applied are exactly the signed ones. The app reuses a downloaded bundle only if
+   it downloaded and verified that bundle itself (by bundle id, remembered in localStorage), never
+   because of its version name.
+
+Rollout notes:
+
+- **The first deploy with this code** reaches phones the old, unsigned way (their running code
+  doesn't check yet). Sign it anyway. From then on every deploy needs a signature.
+- **Native builds up to 3 don't check.** Their built-in copy of the site predates this, so after a
+  reinstall of one of them, the phone takes unsigned updates until it has updated once. Make the next
+  native build (`ios/build.sh adhoc`) from a commit that has this code.
+- **Versions follow commit time.** A deploy of a commit older than what phones run (redeploying an
+  old commit) isn't newer, so phones ignore it. To go back, make a new commit (a revert).
+
+Reproducibility, checked 2026-11-30 with Node 22.23.3 on the iMac against Vercel's Linux build:
+for both live commits that day (25ecf55 and 3cb4cd2), building the same commit with the live
+version and the live `VITE_VAPID_PUBLIC_KEY` gave all 788 files byte for byte identical. Nothing
+else differed: no absolute paths, no rolldown or Node differences, no other env values.
+
+If it ever refuses:
+
+- **"kiriya.love serves X, but this commit's version is Y"**: Vercel built without git and used its
+  build time. If the commit is right, `--trust-live-version` signs the live version, but only if it
+  lies between the commit's time and now (so a hijacked server can't push the version far ahead).
+- **Files differ**: something other than this commit's code went into Vercel's build. Usual causes:
+  a Vercel env value changed (`VITE_VAPID_PUBLIC_KEY`: update `mobile/app-build-env.json` in a
+  commit), a dependency resolved differently (check `package-lock.json` is committed), or you're
+  signing the wrong commit (`--commit`). If you can't explain the difference, don't sign: phones
+  keep their version and nothing breaks.
+- **Urgent fix and signing is stuck**: a native build (`ios/build.sh adhoc` and the install page)
+  carries its own copy of the site, signed by Apple's profile, and the updater starts from it again.
+- **A new key**: add it to `APP_BUNDLE_KEYS`, deploy and sign that deploy with the old key, then
+  switch keys. Losing the key means phones only get new code through a native build.
+
+Open items:
+
+- **The native bridge accepts calls from iframes** (Capacitor iOS `WebViewDelegationHandler` doesn't
+  check `message.frameInfo`). The YouTube player the app embeds comes from
+  `kiriya.love/api/embed/youtube`, so a hijacked server could call native plugins from there. It
+  can't make the updater switch to its files (it never learns a bundle id, and the app only switches
+  to bundles it verified), but it could drive other plugins. Fix at the next native build: drop
+  `WKScriptMessage`s whose `frameInfo.isMainFrame` is false (a `CAPBridgeViewController` subclass in
+  `MainViewController.swift`).
+- **Sticker markup** from the API was drawn as raw SVG (`src/world/play/Stickers.jsx`); markup now
+  only comes from the games' own sticker files in the bundle.
+- The website (browsers) isn't pinned; only the app is.
 
 ### Gift day, in order (prepared 2026-11-28; only on Josh's signal)
 

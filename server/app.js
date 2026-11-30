@@ -25,6 +25,7 @@ import { pastimeRoutes } from "./routes/gamesPastime.js";
 import { quizRoutes } from "./routes/quizzes.js";
 import { gamesLuckRoutes } from "./routes/gamesLuck.js";
 import { installAdminRoutes, installRoutes } from "./routes/install.js";
+import { appBundleAdminRoutes, appBundleRoutes } from "./routes/appBundle.js";
 
 const app = new Hono().basePath("/api");
 
@@ -86,6 +87,7 @@ app.route("/session/app", appSessionRoutes);
 app.route("/session", sessionRoutes);
 app.route("/public", publicRoutes);
 app.route("/install", installRoutes);
+app.route("/app-bundle", appBundleRoutes);
 
 app.route("/events", eventRoutes);
 
@@ -116,6 +118,7 @@ app.route("/admin/note-jar", adminNoteJarRoutes);
 app.route("/admin/games/secret-word", secretWordAdminRoutes);
 app.route("/admin/hub", hubRoutes);
 app.route("/admin/install", installAdminRoutes);
+app.route("/admin/app-bundle", appBundleAdminRoutes);
 app.route("/admin", adminRoutes);
 
 app.route("/jobs/feeds", feedJobRoutes);

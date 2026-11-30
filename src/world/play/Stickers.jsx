@@ -21,7 +21,9 @@ export function StickerPicture({ id, art, size = 64, className = "" }) {
       </span>
     );
   }
-  if (typeof drawing === "string" && drawing.trim().startsWith("<")) {
+  // Markup only from the games' own sticker files in this bundle, never from the API: `art` from the
+  // server is a catalogue key, and markup from there could run code (signed updates, IOS-APP.md).
+  if (typeof drawing === "string" && drawing === extra?.art && drawing.trim().startsWith("<")) {
     return (
       <svg className={`sticker-art ${className}`} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" dangerouslySetInnerHTML={{ __html: drawing }} />
     );
