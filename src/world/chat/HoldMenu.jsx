@@ -1,14 +1,16 @@
 // Holding a message (round 3): the chat blurs away, the message lifts out of it, quick reactions
-// sit above it and its menu below: reply, edit (your own words and captions), copy, save to our
-// memories, delete (yours; asks once more). Tap anywhere else to put it back.
+// sit above it and its menu below: reply, edit (your own words and captions), copy, save a photo or
+// video to your phone, save to our memories, delete (yours; asks once more). Tap anywhere else to
+// put it back.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChatIcon } from "./parts.jsx";
+import { canSave, saveLabel } from "./savePhotos.js";
 
 const QUICK_REACTIONS = ["♥", "😭", "😂", "🥺", "✨", "😍", "👍"];
 const time = (iso) =>
   new Date(iso).toLocaleString("en-SG", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Singapore" }).toLowerCase();
 
-export function HoldMenu({ held, me, preview, onClose, onReact, onReply, onEdit, onCopy, onSave, onDelete }) {
+export function HoldMenu({ held, me, preview, onClose, onReact, onReply, onEdit, onCopy, onSavePhotos, onSave, onDelete }) {
   const { message, element } = held;
   const mine = message.sender === me;
   const editable = mine && !preview && (message.kind === "text" || message.kind === "image") && !message.locked;
@@ -108,6 +110,11 @@ export function HoldMenu({ held, me, preview, onClose, onReact, onReply, onEdit,
           {copyable && (
             <button type="button" onClick={() => close(onCopy)}>
               copy <ChatIcon name="copy" size={20} />
+            </button>
+          )}
+          {canSave(message) && (
+            <button type="button" onClick={() => close(onSavePhotos)}>
+              {saveLabel(message)} <ChatIcon name="download" size={20} />
             </button>
           )}
           {!preview && !message.locked && (

@@ -25,7 +25,7 @@ import {
   useSaveMemory,
   useSendMessage,
 } from "../../lib/chat.js";
-import { haptic, isAppShell } from "../../lib/native.js";
+import { haptic, isAppShell, isNativeApp } from "../../lib/native.js";
 import { viewingAs } from "../../lib/viewAs.js";
 import PageLoader from "../../shared/PageLoader.jsx";
 import Composer, { lockedHint } from "./Composer.jsx";
@@ -39,6 +39,7 @@ import { WALLPAPERS } from "./wallpapers.js";
 import { ChatIcon } from "./parts.jsx";
 import { TypingIndicator } from "./theme/Typing.jsx";
 import { dayKey, dayLabel } from "./when.js";
+import { savePhotos } from "./savePhotos.js";
 import "./Chat.css";
 
 const GROUP_GAP_MS = 5 * 60 * 1000;
@@ -616,6 +617,14 @@ export default function ChatPage() {
               .then(() => say("copied ♡"))
               .catch(() => {})
           }
+          onSavePhotos={() => {
+            const message = held.message;
+            savePhotos(message).then(
+              (count) => (haptic("success"), say(!isNativeApp() ? "saved ♡" : count > 1 ? `saved ${count} to your photos ♡` : "saved to your photos ♡")),
+              (error) =>
+                error?.code === "cancelled" ? null : say(error?.code === "denied" ? "turn on Photos for kiriya.love in Settings to save ♡" : "that couldn’t be saved just now"),
+            );
+          }}
           onSave={() =>
             saveMemory.mutate(
               { kind: "message", sourceId: held.message.id },

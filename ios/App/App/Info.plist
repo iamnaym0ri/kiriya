@@ -54,6 +54,8 @@
 	<string>Take a photo to send in your chat.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Send photos from your library in your chat.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save photos and videos from your chat to your Photos.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID opens your little world without the passphrase.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

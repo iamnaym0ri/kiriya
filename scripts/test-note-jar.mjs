@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { eq, like } from "drizzle-orm";
+import { eq, isNull, like } from "drizzle-orm";
 import * as schema from "../server/db/schema.js";
 
 // Never a delivery provider: pushes are captured by a fake sender, and QStash stays off. Set before
@@ -13,7 +13,8 @@ process.env.QSTASH_TOKEN = "";
 process.env.VAPID_PUBLIC_KEY = "test-public";
 process.env.VAPID_PRIVATE_KEY = "test-private";
 const {
-  addJarNote, announceJar, announceTime, remindJar, reminderTime, chooseNote, deleteJarNote, editJarNote, jarNote, keepNote,
+  addJarNote, announceJar,
+  announceSkipped, announceTime, remindJar, reminderTime, chooseNote, deleteJarNote, editJarNote, jarNote, keepNote,
   listJarNotes, nextRelease, noteHistory, pullNote, readNoteJar, peekNote, reactToPull, herJarMarks,
 } = await import("../server/lib/noteJar.js");
 const { saveCheckin } = await import("../server/lib/checkin.js");
@@ -161,6 +162,37 @@ try {
     const night = await announceJar(db, { now: at("2026-11-27T15:00:00Z"), send: fakeSend });
     assert.equal(night.skipped, "after her notification hours");
     assert.equal(sent.length, 1);
+  });
+
+  await test("Skipping the wait tells her at once inside her hours; late at night the morning does", async () => {
+    sent.length = 0;
+    // Notes the earlier tests left unannounced stay out of this one (and are put back after).
+    const pending = await db.update(schema.jarNotes).set({ announcedAt: at("2026-11-20T00:00:00Z") }).where(isNull(schema.jarNotes.announcedAt)).returning({ id: schema.jarNotes.id });
+    // Thursday 14:00 in Singapore: a note waiting for Friday's morning, released early.
+    const afternoon = at("2026-11-26T06:00:00Z");
+    const early = await addJarNote(db, { text: "skipped the wait" }, { now: afternoon });
+    await editJarNote(db, early.id, { releaseNow: true }, { now: afternoon });
+    const told = await announceSkipped(db, { now: afternoon, send: fakeSend });
+    assert.equal(told.unread, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].message.title, "a new little note in your jar ♡");
+    assert.equal(sent[0].options.role, "kiriya");
+    // The morning job then finds nothing new: no second buzz for the same note.
+    assert.equal((await announceJar(db, { now: at("2026-11-27T02:00:30Z"), send: fakeSend })).announced, 0);
+    assert.equal(sent.length, 1);
+    // 23:30 in Singapore: released, but she hears about it in the morning instead.
+    const late = at("2026-11-27T15:30:00Z");
+    const night = await addJarNote(db, { text: "skipped at night" }, { now: late });
+    await editJarNote(db, night.id, { releaseNow: true }, { now: late });
+    const waits = await announceSkipped(db, { now: late, send: fakeSend });
+    assert.equal(waits.waits, "morning");
+    assert.equal(sent.length, 1, "nothing at night");
+    const [row] = await db.select().from(schema.jarNotes).where(eq(schema.jarNotes.id, night.id));
+    assert.equal(row.announcedAt, null, "left for the morning's announcement");
+    // Tidy up for the tests that follow.
+    await db.delete(schema.jarNotes).where(eq(schema.jarNotes.id, early.id));
+    await db.delete(schema.jarNotes).where(eq(schema.jarNotes.id, night.id));
+    for (const { id } of pending) await db.update(schema.jarNotes).set({ announcedAt: null }).where(eq(schema.jarNotes.id, id));
   });
 
   await test("The evening nudge comes once, only while new notes are still undrawn, inside her hours", async () => {

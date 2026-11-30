@@ -16,6 +16,10 @@ import WebKit
 /// - the iPhone keyboard's own stickers and Genmoji in the chat's field (iOS 18+): WebKit offers and
 ///   inserts them ("adaptive image glyphs") only when the web view allows it and the field is a
 ///   rich contenteditable (src/world/chat/RichField.jsx takes each one out as a picture).
+/// - only the app's own page may speak to the native side (2026-11-30, signed updates review): any
+///   frame can post to WebKit's message handlers, so an embedded page (the YouTube player's frame)
+///   could otherwise call the app's plugins. Capacitor's "bridge" handler is wrapped so messages
+///   from anything but the main frame are dropped; the swipe-back switch is main-frame only too.
 class MainViewController: CAPBridgeViewController {
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let configuration = super.webViewConfiguration(for: instanceConfiguration)
@@ -27,6 +31,11 @@ class MainViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        if let handler = (bridge as? CapacitorBridge)?.webViewDelegationHandler {
+            let controller = handler.contentController
+            controller.removeScriptMessageHandler(forName: MainFrameOnly.bridgeName)
+            controller.add(MainFrameOnly(handler), name: MainFrameOnly.bridgeName)
+        }
         bridge?.registerPluginInstance(KiriyaKeychainPlugin())
         bridge?.registerPluginInstance(KiriyaChatPlugin())
         webView?.allowsBackForwardNavigationGestures = true
@@ -52,8 +61,24 @@ private final class SwipeBackSwitch: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let enabled = message.body as? Bool else { return }
+        guard message.frameInfo.isMainFrame, let enabled = message.body as? Bool else { return }
         owner?.webView?.allowsBackForwardNavigationGestures = enabled
+    }
+}
+
+/// Capacitor's own "bridge" message handler, passed only what the app's main page sends. Holds
+/// Capacitor's handler weakly (the bridge owns it; WebKit keeps message handlers strongly).
+private final class MainFrameOnly: NSObject, WKScriptMessageHandler {
+    static let bridgeName = "bridge"
+    private weak var inner: WebViewDelegationHandler?
+
+    init(_ inner: WebViewDelegationHandler) {
+        self.inner = inner
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame else { return }
+        inner?.userContentController(userContentController, didReceive: message)
     }
 }
 

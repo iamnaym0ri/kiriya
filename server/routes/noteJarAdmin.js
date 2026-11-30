@@ -5,6 +5,7 @@ import {
   JAR_FEELINGS,
   JAR_NOTE_MAX,
   addJarNote,
+  announceSkipped,
   deleteJarNote,
   editJarNote,
   listJarNotes,
@@ -38,8 +39,13 @@ adminNoteJarRoutes.patch("/:id", async (c) => {
   const noteId = id.safeParse(c.req.param("id"));
   const parsed = editBody.safeParse(await c.req.json().catch(() => null));
   if (!noteId.success || !parsed.success) return c.json({ error: "bad_note", message: "That edit couldn’t be saved." }, 400);
-  const row = await editJarNote(await getDb(), noteId.data, parsed.data);
-  return row ? c.json({ id: row.id }) : c.json({ error: "not_found", message: "That note isn’t in the jar any more." }, 404);
+  const db = await getDb();
+  const row = await editJarNote(db, noteId.data, parsed.data);
+  if (!row) return c.json({ error: "not_found", message: "That note isn’t in the jar any more." }, 404);
+  // Skipping the wait tells her now (inside her notification hours; otherwise the morning does).
+  if (!parsed.data.releaseNow) return c.json({ id: row.id });
+  const told = await announceSkipped(db).catch((error) => ({ announced: 0, error: String(error?.message ?? error).slice(0, 200) }));
+  return c.json({ id: row.id, told });
 });
 
 adminNoteJarRoutes.delete("/:id", async (c) => {

@@ -242,6 +242,15 @@ export function LetterEditor({ open, letterId = null, onClose, onSaved, onDelete
 
 const JAR_STATUS = { waiting: "waiting for the morning", in_jar: "in her jar", read: "she pulled it" };
 
+/** What skipping the wait did: she was told now, or she'll hear in the morning (outside her hours). */
+function skippedNote(told) {
+  if (told.waits === "morning") return `it's in her jar now ♡ it's late for her, so she'll hear about it at ${told.startHour}:00.`;
+  if (told.error || told.push?.error) return "it's in her jar now ♡ the notification didn't go out; she'll still find it.";
+  if (told.push?.held) return "it's in her jar now ♡ (her notifications are held right now).";
+  if (told.unread) return "it's in her jar now, and she's been told ♡";
+  return "it's in her jar now ♡";
+}
+
 export function JarEditor({ open, onClose }) {
   const jar = useAdminJar(open);
   const { add, change, remove } = useJarEdit();
@@ -249,12 +258,14 @@ export function JarEditor({ open, onClose }) {
   const [feelings, setFeelings] = useState([]);
   const [editing, setEditing] = useState(null);
   const [added, setAdded] = useState(null);
+  const [skipped, setSkipped] = useState(null);
   useEffect(() => {
     if (!open) return;
     setText("");
     setFeelings([]);
     setEditing(null);
     setAdded(null);
+    setSkipped(null);
   }, [open]);
   const data = jar.data;
   const toggle = (list, key) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
@@ -294,6 +305,11 @@ export function JarEditor({ open, onClose }) {
       {added && (
         <p className="mail-sheet-note" role="status">
           in the jar ♡ it joins her jar {onItsWay(added.releaseAt)}.
+        </p>
+      )}
+      {skipped && (
+        <p className="mail-sheet-note" role="status">
+          {skippedNote(skipped)}
         </p>
       )}
       {data && (
@@ -339,7 +355,7 @@ export function JarEditor({ open, onClose }) {
               </p>
               <div className="mail-jar-note__actions">
                 {note.status === "waiting" && (
-                  <button type="button" className="mail-soft-button" disabled={change.isPending} onClick={() => change.mutate({ id: note.id, releaseNow: true })}>
+                  <button type="button" className="mail-soft-button" disabled={change.isPending} onClick={() => change.mutate({ id: note.id, releaseNow: true }, { onSuccess: (result) => setSkipped(result?.told ?? {}) })}>
                     skip the wait
                   </button>
                 )}

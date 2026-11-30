@@ -67,6 +67,12 @@ export function ChatIcon({ name, size = 22, stroke = 1.8 }) {
       </>
     ),
     expand: <path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5" />,
+    download: (
+      <>
+        <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" />
+        <path d="M5 19.5h14" />
+      </>
+    ),
     search: (
       <>
         <circle cx="11" cy="11" r="6.5" />

@@ -48,3 +48,25 @@ export async function forgetNativeKeys() {
   if (!nativeChatAvailable()) return;
   await plugin.clear().catch(() => {});
 }
+
+// ---------- saving a photo or video to the Photos app (app build 4 on) ----------
+
+/** Whether this app build has the Photos save (ios/App/App/KiriyaChatPlugin.swift saveToPhotos). */
+export function canSaveToPhotos() {
+  if (!nativeChatAvailable()) return false;
+  const header = globalThis.Capacitor?.PluginHeaders?.find?.((plugin) => plugin.name === "KiriyaChat");
+  return Boolean(header?.methods?.some?.((method) => method.name === "saveToPhotos"));
+}
+
+const toBase64 = (blob) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).slice(String(reader.result).indexOf(",") + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+/** Saves opened bytes into Photos. Rejects with `code: "denied"` when Photos access is off. */
+export async function nativeSaveToPhotos(blob, { type = "image", mime = blob.type } = {}) {
+  await plugin.saveToPhotos({ data: await toBase64(blob), type, mime });
+}

@@ -1,4 +1,5 @@
 import Capacitor
+import Photos
 import Security
 import UIKit
 
@@ -8,7 +9,9 @@ import UIKit
 /// - setIdentity / getIdentity: each person's private key, this device only and only for the app
 ///   itself, so a phone that opens with Face ID never needs the passphrase again;
 /// - setPrivacy: with the chat lock on, a soft cover hides the messages from the app switcher's
-///   snapshot, and notification previews stay "a new message ♡".
+///   snapshot, and notification previews stay "a new message ♡";
+/// - saveToPhotos: a photo or video from the chat (opened on the phone first, so it's the real
+///   picture, not the sealed bytes) saved into the Photos app, asking only to add (Josh, 2026-11-30).
 @objc(KiriyaChatPlugin)
 public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KiriyaChatPlugin"
@@ -20,6 +23,7 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getIdentity", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPrivacy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveToPhotos", returnType: CAPPluginReturnPromise),
     ]
 
     private let identityService = "love.kiriya.app.chat-identity"
@@ -108,6 +112,56 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         call.resolve(["publicKey": found["publicKey"] ?? "", "privateKey": found["privateKey"] ?? ""])
+    }
+
+    // MARK: saving a photo or video to the Photos app
+
+    /// { data: base64, type: "image" | "video", mime }. Asks for add-only access the first time;
+    /// rejects with code "denied" when it's off (the chat says where to turn it on).
+    @objc func saveToPhotos(_ call: CAPPluginCall) {
+        guard let encoded = call.getString("data"), let data = Data(base64Encoded: encoded), !data.isEmpty else {
+            call.reject("Nothing to save", "empty")
+            return
+        }
+        let isVideo = call.getString("type") == "video"
+        let mime = (call.getString("mime") ?? "").lowercased()
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                call.reject("Photos access is off", "denied")
+                return
+            }
+            var videoFile: URL?
+            if isVideo {
+                let ext = mime.contains("quicktime") ? "mov" : "mp4"
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("kiriya-\(UUID().uuidString).\(ext)")
+                do {
+                    try data.write(to: url)
+                } catch {
+                    call.reject("Couldn't save the video", "write")
+                    return
+                }
+                videoFile = url
+            }
+            // Photos takes JPEG, PNG, HEIC and GIF as they are; anything else (WebP) goes in as a JPEG.
+            let photo: Data? = isVideo ? nil
+                : ["image/jpeg", "image/jpg", "image/png", "image/heic", "image/heif", "image/gif"].contains(mime) ? data
+                : UIImage(data: data)?.jpegData(compressionQuality: 0.95)
+            if !isVideo && photo == nil {
+                call.reject("That picture couldn't be read", "decode")
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                let request = PHAssetCreationRequest.forAsset()
+                if let videoFile {
+                    request.addResource(with: .video, fileURL: videoFile, options: nil)
+                } else if let photo {
+                    request.addResource(with: .photo, data: photo, options: nil)
+                }
+            }) { saved, error in
+                if let videoFile { try? FileManager.default.removeItem(at: videoFile) }
+                saved ? call.resolve() : call.reject(error?.localizedDescription ?? "Couldn't save", "failed")
+            }
+        }
     }
 
     // MARK: the chat lock's privacy cover

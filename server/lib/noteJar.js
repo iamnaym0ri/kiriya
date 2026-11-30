@@ -426,6 +426,18 @@ export async function announceJar(db, { now = new Date(), send = sendToSubscribe
   return report;
 }
 
+/**
+ * "Skip the wait" (Josh, 2026-11-30: "she didn't get a notification, even after skipping the wait"):
+ * a note released early is announced at once, inside her notification hours, the same push the
+ * morning gives. Outside them it stays for the morning's announcement (the daily job claims it then).
+ */
+export async function announceSkipped(db, { now = new Date(), send = sendToSubscribers } = {}) {
+  const { startHour, endHour } = await notificationSettings(db);
+  const { hour } = zonedParts(now);
+  if (hour < startHour || hour >= endHour) return { announced: 0, unread: 0, waits: "morning", startHour };
+  return announceJar(db, { now, send });
+}
+
 // ---------- the gentle evening reminder (phase 4b) ----------
 // If the morning's new notes are still undrawn by the evening, one soft nudge, inside her
 // notification hours. QStash calls back; without it there's no reminder (Hobby crons run once a day).
