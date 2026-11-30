@@ -1953,12 +1953,13 @@
 .composer__field .composer__signal + .composer__input :is(.composer__rich, textarea, .composer__placeholder) {
   padding-left: 3px;
 }
-/* The field and its placeholder in one grid cell: a placeholder too long for a narrow phone wraps,
-   and the field grows to fit it (never cut off). */
+/* The field and its hint in one grid cell. The hint stays on one line: it shrinks to fit (Hint in
+   Composer.jsx), keeping the line's height so the field never changes size. */
 .composer__input {
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .composer__input > * {
   grid-area: 1 / 1;
@@ -1966,10 +1967,12 @@
 }
 .composer__placeholder {
   align-self: start;
+  overflow: hidden;
   padding: 11px 14px;
   color: color-mix(in srgb, var(--chat-field-ink) 42%, transparent);
-  font: 16px/1.3 var(--font-ui);
-  overflow-wrap: anywhere;
+  font: 16px/20.8px var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
   pointer-events: none;
   -webkit-user-select: none;
   user-select: none;
@@ -2820,33 +2823,6 @@ html.app-shell body[data-page="chat"] {
 .tray__option[data-option="spoiler"] svg {
   position: relative;
   top: 1px;
-}
-/* Beside "spoiler": just the photo, or the photo and its words. */
-.tray__scope {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--chat-accent) 13%, transparent);
-  animation: chat-pop 240ms var(--chat-spring) both;
-}
-.tray__scope button {
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--chat-bar-ink);
-  font: 650 12.5px/1 var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background 180ms,
-    color 180ms;
-}
-.tray__scope button[aria-checked="true"] {
-  background: var(--chat-accent);
-  color: var(--chat-accent-ink);
 }
 .tray .tray__item img {
   transition: filter 300ms var(--chat-ease);

@@ -6,7 +6,7 @@
 // keyboard: in the app the field is a plain-text contenteditable (RichField.jsx), so the keyboard
 // offers stickers and Genmoji; each one is lifted out of the words into the tray and goes as its own
 // sticker message. Pasted pictures join the tray too (a copied sticker as a sticker).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ALBUM_MAX, newClientId } from "../../lib/chat.js";
 import { sealFile } from "../../lib/chatCrypto.js";
 import { uploadFile } from "../../lib/uploads.js";
@@ -125,30 +125,19 @@ function OnceGlyph({ size = 15 }) {
 
 /**
  * Picked photos and videos, waiting above the field until they're sent, with two switches (Josh,
- * 2026-11-30): "spoiler" (blurred under dust until tapped) and "view once" (they can open it once,
- * then it's gone). With spoiler on, beside it: hide just the photo, or the photo and the words with
- * it (the same as the field's eye switch). The thumbnails show what's on: blurred, and a ① on each.
+ * 2026-11-30): "spoiler" (the photos blurred under dust until tapped) and "view once" (they can open
+ * it once, then it's gone), never both. The caption has its own switch: the field's eye. The
+ * thumbnails show what's on: blurred, and a ① on each.
  */
-function Tray({ attachments, onRemove, spoiler, words, once, onToggle, onWords }) {
-  const photos = attachments.filter((a) => a.type !== "sticker");
-  const noun = photos.length > 1 ? "album" : photos[0]?.type === "video" ? "video" : "photo";
+function Tray({ attachments, onRemove, spoiler, once, onToggle }) {
+  const photos = attachments.some((a) => a.type !== "sticker");
   return (
     <div className="tray-wrap">
-      {photos.length > 0 && (
+      {photos && (
         <div className="tray__options" role="group" aria-label="How they're sent">
           <button type="button" className="tray__option" data-option="spoiler" aria-pressed={spoiler} onClick={() => onToggle("spoiler")}>
             <EyeShut size={17} /> spoiler
           </button>
-          {spoiler && (
-            <span className="tray__scope" role="radiogroup" aria-label="What the spoiler hides">
-              <button type="button" role="radio" aria-checked={!words} onClick={() => onWords(false)}>
-                {noun}
-              </button>
-              <button type="button" role="radio" aria-checked={words} aria-label={`${noun} and words`} onClick={() => onWords(true)}>
-                + words
-              </button>
-            </span>
-          )}
           <button type="button" className="tray__option" data-option="once" aria-pressed={once} onClick={() => onToggle("once")}>
             <OnceGlyph /> view once
           </button>
@@ -175,6 +164,36 @@ function Tray({ attachments, onRemove, spoiler, words, once, onToggle, onWords }
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * The field's hint, always on one line (Josh, 2026-11-30: "no wrapping"): at the field's own size
+ * when it fits, smaller when it doesn't (down to 11 px), and only then cut short with "…".
+ */
+function Hint({ text }) {
+  const node = useRef(null);
+  useLayoutEffect(() => {
+    const hint = node.current;
+    if (!hint) return undefined;
+    const fit = () => {
+      hint.style.fontSize = "";
+      const style = getComputedStyle(hint);
+      const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const room = hint.clientWidth - pad;
+      const need = hint.scrollWidth - pad;
+      if (room > 0 && need > room) hint.style.fontSize = `${Math.max(11, Math.floor((parseFloat(style.fontSize) * room * 2) / need) / 2)}px`;
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const watch = new ResizeObserver(fit);
+    watch.observe(hint);
+    return () => watch.disconnect();
+  }, [text]);
+  return (
+    <span ref={node} className="composer__placeholder" aria-hidden="true">
+      {text}
+    </span>
   );
 }
 
@@ -534,7 +553,6 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
           attachments={attachments}
           onRemove={remove}
           spoiler={hidePhotos && photosReady}
-          words={hideWords}
           once={once && photosReady}
           // Spoiler or view once, never both (Josh, 2026-11-30): turning one on turns the other off.
           onToggle={(name) => {
@@ -546,10 +564,6 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
               setOnce(!once);
               if (!once) setHidePhotos(false);
             }
-          }}
-          onWords={(on) => {
-            haptic("light");
-            setHideWords(on);
           }}
         />
       )}
@@ -605,8 +619,7 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
                   <RedHeart size={21} className="composer__heart" />
                 </button>
               )}
-              {/* The field and its placeholder share one cell, so a long placeholder wraps and the field
-                  grows to fit it, instead of being cut off. */}
+              {/* The field and its hint share one cell (the hint shrinks to fit one line). */}
               <div className="composer__input" onClick={(event) => event.target === event.currentTarget && field.current?.focus()}>
               {rich ? (
                 <RichField
@@ -666,11 +679,7 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
                 }}
               />
               )}
-              {!text && (
-                <span className="composer__placeholder" aria-hidden="true">
-                  {placeholder}
-                </span>
-              )}
+              {!text && <Hint text={placeholder} />}
               </div>
             </div>
           </>
