@@ -88,7 +88,7 @@ function Signals({ onPick, onClose }) {
             className="signal-tile"
             data-signal={tap.key}
             data-fired={fired === tap.key || undefined}
-            style={{ "--i": i, "--sig": SIGNAL_LOOK[tap.key]?.color }}
+            style={{ "--i": i, "--sig": SIGNAL_LOOK[tap.key]?.color, ...(SIGNAL_LOOK[tap.key]?.color2 ? { "--sig-2": SIGNAL_LOOK[tap.key].color2 } : {}) }}
             aria-label={tap.label}
             onPointerDown={() => !fired && setHint(tap.label)}
             onPointerLeave={() => !fired && setHint("")}
@@ -130,7 +130,7 @@ function Tray({ attachments, onRemove }) {
   );
 }
 
-export default function Composer({ names, me, replyTo, editing, onCancelReply, onCancelEdit, onSend, onEdit, notifyTyping, preview, fieldRef }) {
+export default function Composer({ names, me, replyTo, editing, onCancelReply, onCancelEdit, onSend, onEdit, notifyTyping, preview, fieldRef, designs }) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState([]);
   const [panel, setPanel] = useState(null); // signals | gif
@@ -426,7 +426,11 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
               </>
             ) : (
               <>
-                replying to <strong>{replyName}</strong> <em>{snippetOf(replyTo)}</em>
+                replying to <strong>{replyName}</strong>{" "}
+                {/* The message being answered, in its sender's own bubble (theme/bubbles.css keys on this row). */}
+                <span className="msg msg--chip" data-design={replyTo.sender === me ? designs?.mine : designs?.theirs} data-mine={replyTo.sender === me || undefined} data-kind="text" data-first="" data-last="">
+                  <span className="bubble">{snippetOf(replyTo)}</span>
+                </span>
               </>
             )}
           </span>

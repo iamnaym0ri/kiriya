@@ -14,6 +14,7 @@
 //   its sender and kind as additional data and its clientId inside, checked when it's opened. Each
 //   photo, video or voice note gets its own random key; that key rides inside the message, sealed.
 // - Plaintexts are padded to 32-byte steps, so a ciphertext's length says little about the text.
+// - A signal sent in answer carries `re`, the key of the signal it answers, sealed like the rest.
 //
 // Formats (the Swift side, ios/App/KiriyaShared/KiriyaChatCrypto.swift, reads the same ones):
 //   sealed value   base64url( iv[12] ‖ ciphertext ‖ tag[16] )
@@ -295,12 +296,16 @@ async function openEntry(entry, { key, aad, clientId }) {
  * Seals a message about to be sent (or an edit, with the original's clientId and kind). `preview`
  * is the short line a notification shows ("good morning ♡", "📷 a photo: look!!").
  */
-export async function sealMessage({ key, keyId }, { clientId, sender, kind, body = "", media = null, preview = null, ...rest }) {
+export async function sealMessage({ key, keyId }, { clientId, sender, kind, body = "", media = null, preview = null, answers = null, ...rest }) {
   if (!clientId || !sender || !kind) throw new CryptoError("bad_message");
-  const sealedBody = await sealValue(key, { c: clientId, t: String(body ?? "") }, aadFor("message", sender, kind));
+  // A signal sent in answer to one of theirs says which, inside the seal (`re`: that signal's key),
+  // in the body and the notification preview alike, so only the phones know: the same one is sent
+  // back ("Kiriya kissed you back"), another responds ("Josh responded with a long hug").
+  const answer = kind === "tap" && typeof answers === "string" && /^[a-z]{2,16}$/.test(answers) ? { re: answers } : {};
+  const sealedBody = await sealValue(key, { c: clientId, t: String(body ?? ""), ...answer }, aadFor("message", sender, kind));
   const sealedMedia = await mapEntries(media, (entry, top) => sealEntry(entry, { key, aad: aadFor("media", sender, kind), clientId, kind, top }));
   const enc = { v: 1, k: keyId };
-  if (preview) enc.n = await sealValue(key, { c: clientId, t: String(preview).slice(0, 180) }, aadFor("notify", sender, kind));
+  if (preview) enc.n = await sealValue(key, { c: clientId, t: String(preview).slice(0, 180), ...answer }, aadFor("notify", sender, kind));
   return { ...rest, clientId, kind, body: sealedBody, media: sealedMedia, enc };
 }
 
@@ -315,7 +320,7 @@ export async function openMessage(keyFor, message) {
   const opened = await openValue(key, message.body, aadFor("message", sender, kind));
   if (message.clientId && opened.c !== message.clientId) throw new CryptoError("wrong_message");
   const media = await mapEntries(message.media, (entry) => openEntry(entry, { key, aad: aadFor("media", sender, kind), clientId: opened.c }));
-  return { body: typeof opened.t === "string" ? opened.t : "", media, clientId: opened.c };
+  return { body: typeof opened.t === "string" ? opened.t : "", media, clientId: opened.c, answers: typeof opened.re === "string" ? opened.re : null };
 }
 
 // ---------- reactions ----------

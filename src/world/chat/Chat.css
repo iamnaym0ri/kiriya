@@ -590,71 +590,81 @@
   animation: msg-flash 1.5s ease-out both;
 }
 
-/* ---------- the quote above a reply (Discord-like) ---------- */
-.quote {
-  position: relative;
-  display: flex;
+/* ---------- the message a reply answers (Josh, 2026-11-30, like Instagram) ----------
+   Its own row just above the reply (Message.jsx QuoteRow): "you replied to Kiriya", then a smaller,
+   softer copy of that message in its sender's own bubble design (the row carries the sender's
+   data-design and data-mine, so theme/bubbles.css dresses it like their messages), on the reply's
+   side. It slides with the reply when it's swiped, and a tap jumps to the original. */
+.chat .msg.msg--quote {
+  gap: 3px;
+}
+.chat .msg.msg--quote[data-side="mine"] {
+  align-items: flex-end;
+}
+.chat .msg.msg--quote[data-side="theirs"] {
+  align-items: flex-start;
+}
+/* the reply sits right under what it answers */
+.chat .msg.msg--quote + .msg[data-quoted] {
+  margin-top: 3px;
+}
+.quote__label {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-height: 30px;
-  margin: 0 0 2px;
-  padding: 2px 6px 4px 26px;
+  gap: 4px;
+  padding: 0 8px;
+  font: 600 11.5px/1.3 var(--font-ui);
+  color: var(--chat-meta);
+}
+.quote__swipe {
+  max-width: min(78%, var(--bubble-max));
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--chat-meta);
-  font: 12.5px/1.3 var(--font-ui);
-  text-align: left;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  opacity: 0.72;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.msg[data-mine] .quote {
-  padding: 2px 26px 4px 6px;
+.quote__swipe:active {
+  opacity: 0.55;
 }
-.quote__curve {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  bottom: -6px;
-  width: 12px;
-  border-left: 2px solid var(--chat-reply);
-  border-top: 2px solid var(--chat-reply);
-  border-top-left-radius: 9px;
-  opacity: 0.85;
-}
-.msg[data-mine] .quote__curve {
-  left: auto;
-  right: 10px;
-  border-left: 0;
-  border-right: 2px solid var(--chat-reply);
-  border-top-left-radius: 0;
-  border-top-right-radius: 9px;
-}
-.quote__who {
-  flex: none;
-  color: var(--chat-accent);
-  font-weight: 650;
+.chat .msg.msg--quote .bubble.quote__bubble {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 12px;
+  font-size: 13.5px;
+  line-height: 1.35;
 }
 .quote__text {
+  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
-.quote::after {
-  /* a comfortable tap area without making the line taller */
-  content: "";
-  position: absolute;
-  inset: -7px 0 -5px;
-}
-.quote[data-missing] {
+.chat .msg.msg--quote[data-missing] .bubble.quote__bubble {
+  border: 1px dashed var(--chat-line);
+  background: none;
+  box-shadow: none;
+  color: var(--chat-meta);
   font-style: italic;
+}
+.chat .msg.msg--quote[data-missing] .quote__swipe {
   cursor: default;
 }
 .quote__thumb {
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 34px;
+  height: 34px;
+  margin: -2px 0 -2px -6px;
+  border-radius: 8px;
   object-fit: cover;
 }
 
@@ -951,9 +961,84 @@
   font-size: 12px;
   color: var(--chat-meta);
 }
+/* A signal that came to you: "send one back ♡" (the same one) and "reply with…" (another, from the
+   row that opens under it). Josh, 2026-11-30. */
+.signal__answers {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+.signal__other {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px dashed color-mix(in srgb, var(--sig, var(--chat-accent)) 46%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sig, var(--chat-accent)) 7%, var(--chat-theirs));
+  color: color-mix(in srgb, var(--sig, var(--chat-accent)) 32%, var(--chat-theirs-ink));
+  font: 650 14px/1 var(--font-ui);
+  cursor: pointer;
+  transition: transform 160ms var(--chat-ease);
+}
+.signal__other:active {
+  transform: scale(0.97);
+}
+.signal__other[aria-expanded="true"] {
+  border-style: solid;
+}
+.signal__picker {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  padding-top: 2px;
+}
+.signal__pick {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--chat-theirs-ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  animation: chat-pop 300ms var(--chat-spring) both;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+.signal__pick-face {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--sig) 30%, var(--chat-theirs)), color-mix(in srgb, var(--sig) 12%, var(--chat-theirs)) 75%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sig) 42%, transparent);
+  font-size: 20px;
+  line-height: 1;
+  transition: transform 160ms var(--chat-ease);
+}
+.signal__pick[data-signal="thinking"] .signal__pick-face {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--sig) 28%, var(--chat-theirs)) 30%, color-mix(in srgb, var(--sig-2) 22%, var(--chat-theirs)));
+}
+.signal__pick:active .signal__pick-face {
+  transform: scale(0.9);
+}
+.signal__pick-word {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--sig) 50%, var(--chat-theirs-ink));
+}
 /* "send one back ♡" wears the signal's own colour, like its emoji tile (Josh: not the purple). */
 .signal__back {
-  grid-column: 1 / -1;
+  flex: 1;
+  min-width: 0;
   min-height: 44px;
   border: 1px solid color-mix(in srgb, var(--sig, var(--chat-accent)) 34%, transparent);
   border-radius: 999px;
@@ -966,6 +1051,21 @@
 }
 .signal__back:active {
   transform: scale(0.97);
+}
+/* "thinking of you": the one signal drawn as a subtle gradient, bright red into a hint of purple
+   (Josh, 2026-11-30); --sig-2 is set only on it (signals.jsx SIGNAL_LOOK color2). */
+.signal[data-signal="thinking"] {
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--sig) 16%, transparent), transparent 60%),
+    radial-gradient(110% 130% at 100% 100%, color-mix(in srgb, var(--sig-2) 13%, transparent), transparent 62%),
+    var(--chat-theirs);
+}
+.signal[data-signal="thinking"] .signal__emoji,
+.signal-tile[data-signal="thinking"] .signal-tile__face {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--sig) 28%, var(--chat-theirs)) 30%, color-mix(in srgb, var(--sig-2) 22%, var(--chat-theirs)));
+}
+.signal[data-signal="thinking"] .signal__back {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--sig) 26%, var(--chat-theirs)) 35%, color-mix(in srgb, var(--sig-2) 20%, var(--chat-theirs)));
 }
 
 /* ---------- "…is typing" ---------- */
@@ -1236,6 +1336,24 @@
 .composer__context em {
   font-style: normal;
   margin-left: 4px;
+}
+/* The message being answered, as a little bubble in its sender's design (Josh, 2026-11-30). */
+.chat .composer__context .msg.msg--chip {
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: 70%;
+  margin: 0 0 0 4px;
+  padding: 0;
+  translate: none;
+}
+.chat .composer__context .msg.msg--chip .bubble {
+  overflow: hidden;
+  max-width: 100%;
+  padding: 3px 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composer__context button {
   position: relative;

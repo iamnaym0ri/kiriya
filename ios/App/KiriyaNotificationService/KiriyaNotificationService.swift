@@ -46,8 +46,9 @@ final class NotificationService: UNNotificationServiceExtension {
         // used to (KiriyaChatCrypto.swift KiriyaSignals, from shared/taps.js). Signals always showed
         // their words, chat lock or not, and still do.
         if kind == "tap", let sealed = content.userInfo["sealed"] as? [String: Any],
-           let signal = KiriyaChatCrypto.signal(sealed), let sender = sealed["s"] as? String,
-           let words = KiriyaSignals.words(signal, sender: sender, from: content.title) {
+           let found = KiriyaChatCrypto.signal(sealed), let sender = sealed["s"] as? String,
+           let words = KiriyaSignals.words(found.key, sender: sender, from: content.title, answers: found.answers) {
+            let signal = found.key
             content.title = words.title
             content.body = words.body
             content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: KiriyaSignals.sound(signal)))

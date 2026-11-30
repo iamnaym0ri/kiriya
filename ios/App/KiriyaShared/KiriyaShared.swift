@@ -232,11 +232,13 @@ enum KiriyaAPI {
     /// POST /api/widget/tap. Once the chat is sealed end to end, the signal is sealed here, on the
     /// phone, so the server never learns which one it was: { body, enc, clientId } (round 3e,
     /// 2026-11-30, KiriyaChatCrypto.sealTap). Before that: { kind, clientId }.
-    static func sendTap(_ kind: String, clientId: String? = nil) async throws {
+    /// `answers`: the key of their signal this one answers ("Hug back 🫂" on a notification sends
+    /// "hug" answering "hug": "… hugged you back"; "Send one back ❤️" on a hug: "… responded with a heart").
+    static func sendTap(_ kind: String, clientId: String? = nil, answers: String? = nil) async throws {
         let id = clientId ?? Self.clientId("w", UUID().uuidString, kind)
         var body: [String: Any] = ["kind": kind, "clientId": id]
         if let sender = KiriyaGroup.defaults?.string(forKey: KiriyaGroup.role), ["kiriya", "admin"].contains(sender),
-           let sealed = KiriyaChatCrypto.sealTap(kind, clientId: id, sender: sender) {
+           let sealed = KiriyaChatCrypto.sealTap(kind, clientId: id, sender: sender, answers: answers) {
             body = ["body": sealed.body, "enc": sealed.enc, "clientId": id]
         }
         try await post("api/widget/tap", body)

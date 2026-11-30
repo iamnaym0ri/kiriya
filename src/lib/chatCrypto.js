@@ -60,8 +60,10 @@ export async function sealOutgoing(message) {
   const key = currentKey();
   if (state.status === "ready" && key?.key) return sealMessage(key, { ...message, sender: state.me, preview: previewLine(message) });
   if (state.status === "locked") throw locked();
-  // Before both of them have a key pair: plain, as before (sealed in place once they do).
-  return stripFileKeys(message);
+  // Before both of them have a key pair: plain, as before (sealed in place once they do). A signal
+  // only says what it answers once it can be sealed.
+  const { answers: _answers, ...plain } = message; // eslint-disable-line no-unused-vars
+  return stripFileKeys(plain);
 }
 
 function stripFileKeys(message) {
@@ -123,7 +125,7 @@ export async function openIncoming(message) {
   if (!hasChatKey(message.enc.k)) await ensureChatKeys();
   try {
     const opened = await openMessage(keyFor, message);
-    return { ...withoutEnc(message), body: opened.body, media: opened.media, replyTo, ...extra, sealed: true };
+    return { ...withoutEnc(message), body: opened.body, media: opened.media, replyTo, ...extra, ...(opened.answers ? { answers: opened.answers } : {}), sealed: true };
   } catch {
     return { ...withoutEnc(message), body: "", media: null, replyTo, ...extra, locked: true };
   }

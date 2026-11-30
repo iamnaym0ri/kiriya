@@ -482,6 +482,17 @@ try {
     const [kiss] = await db.select().from(schema.chatMessages).where(sqlEq(schema.chatMessages.clientId, clientId));
     assert.equal(kiss.kind, "tap");
     assert.equal((await herPhone.openIncoming({ ...kiss, createdAt: kiss.createdAt.toISOString() })).body, "kiss");
+    // Answering a signal ("Josh kissed you back", "Josh responded with a long hug"): which one it
+    // answers is inside the seal only, in the body and the preview.
+    const backOut = await joshPhone.sealOutgoing({ clientId: newId(), kind: "tap", body: "kiss", answers: "kiss" });
+    assert.equal("answers" in backOut, false, "nothing in the clear says it answers one");
+    const kissBack = await sendRaw(joshPhone.session.cookie, backOut);
+    const herKiss = await herPhone.openIncoming(kissBack);
+    assert.deepEqual([herKiss.body, herKiss.answers], ["kiss", "kiss"]);
+    assert.deepEqual(await core.openValue(chat, kissBack.enc.n, core.aadFor("notify", "admin", "tap")), { c: kissBack.clientId, t: "kiss", re: "kiss" }, "what the notification extension opens");
+    const hugForMiss = await sendRaw(joshPhone.session.cookie, await joshPhone.sealOutgoing({ clientId: newId(), kind: "tap", body: "hug", answers: "miss" }));
+    assert.deepEqual([(await herPhone.openIncoming(hugForMiss)).body, (await herPhone.openIncoming(hugForMiss)).answers], ["hug", "miss"]);
+    assert.equal((await herPhone.openIncoming(hug)).answers, undefined, "a first signal isn't marked");
     // Build 2's plain widget signals still go through for now (sealed in place by the history pass).
     assert.equal(serverKeys.PLAIN_SIGNALS_FOR_NOW, true);
     assert.equal((await request("widget/tap", { method: "POST", headers: { authorization: `Bearer ${widgetKey}` }, body: { kind: "water" } })).status, 200);

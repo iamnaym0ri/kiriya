@@ -48,6 +48,10 @@ everything. If both passphrases were ever lost, old messages couldn't be recover
 - signals ("thinking of you" taps) are sealed too since round 3e (2026-11-30, Josh: "every single one
   of its content"): `body` = sealed `{ c, t: <signal key> }`, `enc.n` = the same key sealed for the
   notification (AAD kind `tap`). The phones and the Swift code (`KiriyaChatCrypto.sealTap`) seal them.
+- a signal sent in answer to another carries `re`, the key of the signal it answers, inside the seal
+  (body and preview): the same one is "sent back" ("Kiriya kissed you back"), another "responds"
+  ("Josh responded with a long hug"); shared/taps.js holds the words for each, and the iPhone's
+  notification extension reads them from the app's latest copy (App Group "signalWords").
 - reactions are sealed since round 3e: `chat_reactions.emoji` holds `v1.<key id>.<sealed { c: the
   message's clientId, e: emoji }>`, AAD `kiriya.love/chat/v1|reaction|<role>|emoji`, so a reaction
   can't be moved to another message or passed off as the other person's.

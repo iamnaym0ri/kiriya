@@ -66,15 +66,15 @@ async function sealFiles(media, ctx) {
 }
 
 async function plainOf(message) {
-  if (!isSealedMessage(message)) return { body: message.body ?? "", media: message.media ?? null };
+  if (!isSealedMessage(message)) return { body: message.body ?? "", media: message.media ?? null, answers: null };
   const opened = await openMessage(keyFor, message);
-  return { body: opened.body, media: opened.media };
+  return { body: opened.body, media: opened.media, answers: opened.answers };
 }
 
 async function sealRow(row, ctx) {
   const plain = await plainOf(row);
   const media = await sealFiles(plain.media, ctx);
-  const sealed = await sealMessage(currentKey(), { clientId: row.clientId, sender: row.sender, kind: row.kind, body: plain.body, media });
+  const sealed = await sealMessage(currentKey(), { clientId: row.clientId, sender: row.sender, kind: row.kind, body: plain.body, media, answers: plain.answers });
   return { id: row.id, was: row.was, body: sealed.body, enc: sealed.enc, media: sealed.media };
 }
 
@@ -83,7 +83,7 @@ async function sealMemory(memory, ctx) {
   const clientId = snapshot.clientId ?? memory.sourceId;
   const plain = await plainOf({ ...snapshot, clientId });
   const media = await sealFiles(plain.media, ctx);
-  const sealed = await sealMessage(currentKey(), { clientId, sender: snapshot.sender, kind: snapshot.kind, body: plain.body, media });
+  const sealed = await sealMessage(currentKey(), { clientId, sender: snapshot.sender, kind: snapshot.kind, body: plain.body, media, answers: plain.answers });
   return { id: memory.id, was: memory.was, snapshot: { body: sealed.body, enc: sealed.enc, media: sealed.media, clientId } };
 }
 

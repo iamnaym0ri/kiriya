@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { TAPS, tapByKey, tapCategory, tapWords } from "../shared/taps.js";
+import { TAPS, answerMode, signalWordsTable, tapByKey, tapCategory, tapLine, tapWords } from "../shared/taps.js";
 import { SWIFT_FILE, currentSwiftTable, swiftTable } from "./signal-words-swift.mjs";
 
 const swift = await readFile(SWIFT_FILE, "utf8");
@@ -23,10 +23,15 @@ function swiftEntries() {
   }
   return entries;
 }
-const swiftWords = (entry, sender, from) => ({
-  title: (entry[`${sender}.push`] ?? entry.push ?? "").replaceAll("{from}", from),
-  body: `${entry.kaomoji ?? ""}  ${entry[`${sender}.note`] ?? entry.note ?? ""}`,
-});
+// KiriyaSignals.words, as written in Swift.
+const swiftWords = (entry, signal, sender, from, answers = null) => {
+  const back = answers === signal;
+  const responds = answers != null && !back;
+  return {
+    title: ((back ? entry["back.push"] : responds ? entry["respond.push"] : undefined) ?? entry[`${sender}.push`] ?? entry.push ?? "").replaceAll("{from}", from),
+    body: `${entry.kaomoji ?? ""}  ${(back ? entry["back.note"] : undefined) ?? entry[`${sender}.note`] ?? entry.note ?? ""}`,
+  };
+};
 const swiftCategory = (signal, sender) => (signal === "thinking" ? "TAP" : sender === "kiriya" && signal === "hug" ? `TAP_${signal.toUpperCase()}_FOR_JOSH` : `TAP_${signal.toUpperCase()}`);
 
 test("The iPhone's copy of the signal words is exactly shared/taps.js (run scripts/signal-words-swift.mjs --write after changing it)", async () => {
@@ -38,8 +43,12 @@ test("A sealed signal's notification reads exactly as the server used to word it
   const entries = swiftEntries();
   for (const tap of TAPS) {
     for (const [sender, from] of [["admin", "Josh"], ["kiriya", "Kiriya"]]) {
-      const server = tapWords(tapByKey[tap.key], sender, from);
-      assert.deepEqual(swiftWords(entries[tap.key], sender, from), { title: server.title, body: `${tap.kaomoji}  ${server.note}` }, `${tap.key} from ${sender}`);
+      // Fresh, sent back ("Kiriya kissed you back 😘") and responding ("Josh responded with a long hug 🫂").
+      for (const answers of [null, tap.key, tap.key === "miss" ? "hug" : "miss"]) {
+        const server = tapWords(tapByKey[tap.key], sender, from, { answers });
+        assert.deepEqual(swiftWords(entries[tap.key], tap.key, sender, from, answers), { title: server.title, body: `${tap.kaomoji}  ${server.note}` }, `${tap.key} from ${sender} answering ${answers}`);
+        if (answers) assert(server.title.includes(from), `${tap.key} answering names who sent it`);
+      }
       assert.equal(swiftCategory(tap.key, sender), tapCategory(tap.key, sender), `${tap.key} buttons from ${sender}`);
     }
   }
@@ -54,8 +63,32 @@ test("The extension gives a sealed signal back its words, sound, buttons and key
   for (const piece of ["KiriyaChatCrypto.signal(sealed)", "content.title = words.title", "content.body = words.body", "content.sound =", "content.categoryIdentifier = KiriyaSignals.category", 'info["tap"] = signal'])
     assert(service.includes(piece), piece);
   // Sealing on the phone: the same AAD and plaintext as src/lib/chatCrypto/core.js.
-  assert.match(swift, /static func sealTap\(_ signal: String, clientId: String, sender: String\)/);
+  assert.match(swift, /static func sealTap\(_ signal: String, clientId: String, sender: String, answers: String\? = nil\)/);
+  assert.match(swift, /if let answers \{ plain\["re"\] = answers \}/, "what it answers: re inside the seal");
+  assert.match(swift, /opened\["re"\] as\? String/);
+  assert.match(swift, /forKey: "signalWords"/, "reads the app's latest words");
   assert.match(swift, /aad\("message", sender: sender, kind: "tap"\)/);
   assert.match(swift, /aad\("notify", sender: sender, kind: "tap"\)/);
-  assert.match(await readFile(new URL("../ios/App/KiriyaShared/KiriyaShared.swift", import.meta.url), "utf8"), /KiriyaChatCrypto\.sealTap\(kind, clientId: id, sender: sender\)/);
+  assert.match(await readFile(new URL("../ios/App/KiriyaShared/KiriyaShared.swift", import.meta.url), "utf8"), /KiriyaChatCrypto\.sealTap\(kind, clientId: id, sender: sender, answers: answers\)/);
+});
+
+
+test("Each signal reads right on both phones: fresh, sent back, and answered with another", () => {
+  const her = { from: "Kiriya", to: "Josh" };
+  const him = { from: "Josh", to: "Kiriya" };
+  assert.equal(tapLine(tapByKey.thinking, { mine: false, ...him }), "Josh is thinking of you");
+  assert.equal(tapLine(tapByKey.thinking, { mine: true, ...him }), "You're thinking about Kiriya");
+  assert.equal(tapLine(tapByKey.kiss, { mine: true, ...him }), "You sent Kiriya a kiss");
+  assert.equal(tapLine(tapByKey.kiss, { mine: false, answers: "kiss", ...her }), "Kiriya kissed you back");
+  assert.equal(tapLine(tapByKey.kiss, { mine: false, answers: "thinking", ...him }), "Josh responded with a kiss");
+  assert.equal(tapLine(tapByKey.hug, { mine: false, answers: "miss", ...him }), "Josh responded with a long hug");
+  assert.equal(tapLine(tapByKey.hug, { mine: true, answers: "miss", ...him }), "You responded with a long hug");
+  assert.equal(tapWords(tapByKey.hug, "admin", "Josh", { answers: "miss" }).title, "Josh responded with a long hug 🫂");
+  assert.equal(tapWords(tapByKey.kiss, "kiriya", "Kiriya", { answers: "kiss" }).title, "Kiriya kissed you back 😘");
+  assert.equal(answerMode("hug", "nope"), null, "an unknown answer reads as a fresh one");
+  for (const tap of TAPS) {
+    assert(tap.line?.theirs && tap.line.mine && tap.back?.push && tap.back.note && tap.back.theirs && tap.back.mine && tap.respond?.with, `${tap.key} has all its words`);
+    assert.equal(signalWordsTable()[tap.key]["back.push"], tap.back.push);
+    assert.equal(signalWordsTable()[tap.key]["respond.push"], `{from} responded with ${tap.respond.with} ${tap.emoji}`);
+  }
 });

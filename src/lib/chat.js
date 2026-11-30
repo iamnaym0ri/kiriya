@@ -396,6 +396,8 @@ async function postMessage(message) {
     body: message.body ?? "",
     ...(message.media ? { media: cleanMedia(message.media) } : {}),
     replyTo: message.replyTo?.id ?? null,
+    // A signal answering another: which one, inside the seal (src/lib/chatCrypto/core.js), never in the clear.
+    ...(message.kind === "tap" && message.answers ? { answers: message.answers } : {}),
   });
   return openOne(await api("/me/chat/messages", { method: "POST", body }));
 }

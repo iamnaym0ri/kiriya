@@ -337,11 +337,21 @@ export async function saveWidgetKey(key, role = null) {
   await widgets.reloadAllTimelines().catch(() => {});
 }
 
+/**
+ * The signals' words where the notification extension reads them (App Group "signalWords"), so
+ * sealed signals are worded from this version's shared/taps.js, not only the build's own copy.
+ */
+async function saveSignalWords(widgets) {
+  const { signalWordsTable } = await import("../../shared/taps.js");
+  await widgets.setItem({ group: APP_GROUP, key: "signalWords", value: JSON.stringify(signalWordsTable()) }).catch(() => {});
+}
+
 /** A reinstall keeps the Face ID secret (Keychain) but loses the App Group: ask for a new key. */
 export async function ensureWidgetKey(role) {
   const id = enrolledDevice();
   if (!id || !has("WidgetBridgePlugin")) return;
   const { WidgetBridgePlugin: widgets } = await bridgeModule();
+  await saveSignalWords(widgets);
   const { results } = await widgets.getItem({ group: APP_GROUP, key: "widgetKey" }).catch(() => ({ results: null }));
   if (results) return;
   const { widgetKey } = await api(`/app/devices/${id}/widget-key`, { method: "POST", body: {} });

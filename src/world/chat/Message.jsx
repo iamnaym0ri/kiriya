@@ -4,7 +4,7 @@
 // springs back); double-tap it for a red heart, again to take it back (Josh, 2026-11-30, like
 // Instagram). Its time waits just off the right edge for when the chat is slid left (ChatPage.jsx).
 import { memo, useRef, useState } from "react";
-import { tapByKey, tapWords } from "../../../shared/taps.js";
+import { TAPS, answerMode, tapByKey, tapLine, tapWords } from "../../../shared/taps.js";
 import { haptic } from "../../lib/native.js";
 import { mediaItems } from "../../lib/chat.js";
 import { Album, GifMedia, QuoteThumb, StickerMedia } from "./media.jsx";
@@ -69,45 +69,114 @@ export function snippetOf(message) {
   }
 }
 
-/** The quote above a reply: who, a few words, and a thumbnail; tap it to jump to the original. */
-function Quote({ quote, me, names, onJump }) {
+/**
+ * The message a reply answers, just above it (Josh, 2026-11-30, like Instagram): "you replied to
+ * Kiriya", then a smaller, softer copy of that message in its own sender's bubble design. It is a
+ * row of its own (a sibling of the reply's row, not inside it), so the design rules keyed on each
+ * row (theme/bubbles.css) give it its sender's look and never the reply's. Tap it to jump there.
+ */
+function QuoteRow({ quote, message, me, names, design, mine, arrive, onJump, swipeRef }) {
   const missing = quote.kind === "deleted";
-  const who = quote.sender === me ? "you" : (names[quote.sender] ?? "");
+  const quoteMine = quote.sender === me;
+  const who = (role) => (role === me ? "you" : (names[role] ?? ""));
+  const label =
+    quote.sender === message.sender ? `${who(message.sender)} replied to ${message.sender === me ? "yourself" : "an earlier message"}` : `${who(message.sender)} replied to ${who(quote.sender)}`;
   return (
-    <button type="button" className="quote" data-missing={missing || undefined} disabled={missing} onClick={(event) => (event.stopPropagation(), onJump(quote.id))}>
-      <span className="quote__curve" aria-hidden="true" />
-      {missing ? (
-        <span className="quote__text">original message was deleted</span>
-      ) : (
-        <>
-          <strong className="quote__who">{who}</strong>
-          <span className="quote__text">{snippetOf(quote)}</span>
+    <div
+      className="msg msg--quote"
+      data-design={missing ? undefined : design}
+      data-mine={quoteMine || undefined}
+      data-side={mine ? "mine" : "theirs"}
+      data-kind="text"
+      data-first=""
+      data-last=""
+      data-arrive={arrive || undefined}
+      data-missing={missing || undefined}
+    >
+      <span className="quote__label">
+        <ChatIcon name="reply" size={12} /> {label}
+      </span>
+      <button ref={swipeRef} type="button" className="msg__swipe quote__swipe" disabled={missing} onClick={(event) => (event.stopPropagation(), onJump(quote.id))}>
+        <span className="bubble quote__bubble">
           <QuoteThumb media={quote.media} kind={quote.kind} />
-        </>
-      )}
-    </button>
+          <span className="quote__text">{missing ? "original message was deleted" : snippetOf(quote)}</span>
+        </span>
+      </button>
+    </div>
   );
 }
 
-/** A quick signal ("thinking of you", a hug…): a little moment in the middle of the chat. */
-function Signal({ message, mine, names, onTapBack, preview }) {
+/**
+ * A quick signal ("thinking of you", a hug…): a little moment in the middle of the chat. Its line
+ * says who and how (shared/taps.js tapLine): "Josh is thinking of you" on her phone, "You're
+ * thinking about Kiriya" on his; sent back, "Kiriya kissed you back"; answered with another,
+ * "Josh responded with a long hug". One that came to you offers "send one back ♡" and "reply
+ * with…", which opens the other six to answer with (Josh, 2026-11-30).
+ */
+function Signal({ message, mine, names, onTapBack, onCloseRespond, preview, responding }) {
+  const [picking, setPicking] = useState(false);
   const tap = tapByKey[message.body];
   if (!tap) return null;
+  const answers = message.answers ?? null;
+  const look = SIGNAL_LOOK[tap.key];
+  const to = names[message.sender === "admin" ? "kiriya" : "admin"];
+  const open = (picking || responding) && !mine && !preview;
+  const close = () => {
+    setPicking(false);
+    onCloseRespond?.();
+  };
   return (
-    <div className="signal" data-signal={tap.key} style={{ "--sig": SIGNAL_LOOK[tap.key]?.color }}>
+    <div className="signal" data-signal={tap.key} data-answer={answerMode(tap.key, answers) || undefined} style={{ "--sig": look?.color, ...(look?.color2 ? { "--sig-2": look.color2 } : {}) }}>
       <span className="signal__emoji" aria-hidden="true">
         <SignalGlyph tap={tap} size={26} />
       </span>
       <span className="signal__words">
-        <strong>{mine ? `you sent ${tap.label}` : `${names[message.sender]} sent ${tap.label}`}</strong>
+        <strong>{tapLine(tap, { mine, answers, from: names[message.sender], to })}</strong>
         <small>
-          {tapWords(tap, message.sender).note} · {time(message.createdAt)}
+          {tapWords(tap, message.sender, "", { answers }).note} · {time(message.createdAt)}
         </small>
       </span>
       {!mine && !preview && (
-        <button type="button" className="signal__back" onClick={(event) => (event.stopPropagation(), onTapBack(tap.key))}>
-          send one back ♡
-        </button>
+        <div className="signal__answers">
+          <button type="button" className="signal__back" onClick={(event) => (event.stopPropagation(), onTapBack(tap.key, tap.key))}>
+            send one back ♡
+          </button>
+          <button
+            type="button"
+            className="signal__other"
+            aria-expanded={open}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (open) close();
+              else setPicking(true);
+            }}
+          >
+            reply with…
+          </button>
+        </div>
+      )}
+      {open && (
+        <div className="signal__picker" role="group" aria-label="Reply with another signal">
+          {TAPS.filter((other) => other.key !== tap.key).map((other, i) => (
+            <button
+              key={other.key}
+              type="button"
+              className="signal__pick"
+              data-signal={other.key}
+              style={{ "--i": i, "--sig": SIGNAL_LOOK[other.key]?.color, ...(SIGNAL_LOOK[other.key]?.color2 ? { "--sig-2": SIGNAL_LOOK[other.key].color2 } : {}) }}
+              onClick={(event) => {
+                event.stopPropagation();
+                close();
+                onTapBack(other.key, tap.key);
+              }}
+            >
+              <span className="signal__pick-face" aria-hidden="true">
+                <SignalGlyph tap={other} size={20} />
+              </span>
+              <span className="signal__pick-word">{SIGNAL_LOOK[other.key]?.word ?? other.label}</span>
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -199,12 +268,14 @@ function SentAt({ message }) {
 
 /**
  * One message. `actions` is one stable object: { hold(message, element), reply(message),
- * jump(id), open(slides, index), heart(message), tapBack(key), retry(message), discard(message) }.
+ * jump(id), open(slides, index), heart(message), tapBack(key, answers), closeRespond(), retry(message),
+ * discard(message) }.
  */
-export const Message = memo(function Message({ message, me, names, first, last, showStatus, readByThem, arrive, flash, leaving, preview, canRetry, actions, design }) {
+export const Message = memo(function Message({ message, me, names, first, last, showStatus, readByThem, arrive, flash, leaving, preview, canRetry, actions, design, quoteDesign, responding }) {
   const mine = message.sender === me;
   const row = useRef(null);
   const swipe = useRef(null);
+  const quoteSwipe = useRef(null);
   const gesture = useRef(null);
   const swallowClick = useRef(false);
   const lastTap = useRef(null);
@@ -237,8 +308,11 @@ export const Message = memo(function Message({ message, me, names, first, last, 
     const node = swipe.current;
     if (row.current) delete row.current.dataset.pressed;
     if (!node || g?.mode !== "swipe") return;
-    node.style.transition = "";
-    node.style.transform = "";
+    for (const part of [node, quoteSwipe.current]) {
+      if (!part) continue;
+      part.style.transition = "";
+      part.style.transform = "";
+    }
     row.current?.removeAttribute("data-swiping");
     row.current?.removeAttribute("data-armed");
     if (reply) actions.reply(message);
@@ -287,9 +361,11 @@ export const Message = memo(function Message({ message, me, names, first, last, 
       if (g.mode !== "swipe") return;
       const pull = Math.max(0, dx);
       const offset = SWIPE_MAX * (1 - Math.exp(-pull / SWIPE_MAX));
-      if (swipe.current) {
-        swipe.current.style.transition = "none";
-        swipe.current.style.transform = `translate3d(${offset}px, 0, 0)`;
+      // The quoted message above moves with the reply.
+      for (const part of [swipe.current, quoteSwipe.current]) {
+        if (!part) continue;
+        part.style.transition = "none";
+        part.style.transform = `translate3d(${offset}px, 0, 0)`;
       }
       const armed = pull >= SWIPE_REPLY;
       if (armed !== g.armed) {
@@ -353,7 +429,7 @@ export const Message = memo(function Message({ message, me, names, first, last, 
     return (
       <div ref={row} className="msg msg--signal" data-kind="tap" data-mine={mine || undefined} data-arrive={arrive || undefined} data-flash={flash || undefined} data-leaving={leaving || undefined} data-id={message.id} {...handlers}>
         <div ref={swipe} className="msg__swipe">
-          <Signal message={message} mine={mine} names={names} onTapBack={actions.tapBack} preview={preview} />
+          <Signal message={message} mine={mine} names={names} onTapBack={actions.tapBack} onCloseRespond={actions.closeRespond} preview={preview} responding={responding} />
         </div>
         <span className="msg__reply-hint" aria-hidden="true">
           <ChatIcon name="reply" size={18} />
@@ -363,10 +439,14 @@ export const Message = memo(function Message({ message, me, names, first, last, 
     );
 
   const reactions = Object.values(message.reactions ?? {});
+  const quoted = message.replyTo && !message.locked ? message.replyTo : null;
   return (
+    <>
+    {quoted && <QuoteRow quote={quoted} message={message} me={me} names={names} design={quoteDesign} mine={mine} arrive={arrive} onJump={actions.jump} swipeRef={quoteSwipe} />}
     <div
       ref={row}
       className="msg"
+      data-quoted={quoted ? "" : undefined}
       data-kind={message.kind}
       data-design={design}
       data-mine={mine || undefined}
@@ -382,7 +462,6 @@ export const Message = memo(function Message({ message, me, names, first, last, 
       {...handlers}
     >
       <div ref={swipe} className="msg__swipe">
-        {message.replyTo && !message.locked && <Quote quote={message.replyTo} me={me} names={names} onJump={actions.jump} />}
         <Content message={message} onOpenMedia={actions.open} />
         {reactions.length > 0 && (
           <div className="msg__reactions" aria-label={`reactions: ${reactions.join(" ")}`}>
@@ -405,5 +484,6 @@ export const Message = memo(function Message({ message, me, names, first, last, 
       <SentAt message={message} />
       {mine && (showStatus || message.failed || message.pending) && <Status message={message} readByThem={readByThem} actions={actions} canRetry={canRetry} />}
     </div>
+    </>
   );
 });

@@ -5,7 +5,7 @@
 // ones around it close the gap.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { MessageScroller, useMessageScroller } from "@shadcn/react/message-scroller";
 import {
@@ -72,7 +72,7 @@ function glide(root, before, { skip } = {}) {
   });
 }
 
-function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder, loadingOlder, onOlder, actions, preview, flashId, viewport, jumpRef }) {
+function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder, loadingOlder, onOlder, actions, preview, flashId, respondId, viewport, jumpRef }) {
   const { scrollToMessage, scrollToEnd } = useMessageScroller();
   jumpRef.current = scrollToMessage;
   const content = useRef(null);
@@ -287,6 +287,8 @@ function Thread({ list, me, names, reads, typing, typingStyle, designs, hasOlder
                   canRetry={message.failed ? canRetry(message) : false}
                   actions={actions}
                   design={message.sender === me ? designs.mine : designs.theirs}
+                  quoteDesign={message.replyTo?.sender ? (message.replyTo.sender === me ? designs.mine : designs.theirs) : undefined}
+                  responding={respondId === message.id}
                 />
               </MessageScroller.Item>
             );
@@ -391,6 +393,18 @@ export default function ChatPage() {
   const [designOpen, setDesignOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [flashId, setFlashId] = useState(null);
+  // "Reply with…" on a signal's notification opens the chat with that signal's choices open
+  // (?respond=<id>), whether the chat was already open or not.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [respondId, setRespondId] = useState(null);
+  const respondShown = useRef(false);
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("respond");
+    if (!id) return;
+    respondShown.current = false;
+    setRespondId(id);
+  }, [location.search]);
   const list = useMemo(() => flatten(messages.data), [messages.data]);
   const shell = useRef(null);
   const viewport = useRef(null);
@@ -479,6 +493,16 @@ export default function ChatPage() {
   );
 
   // One stable set of actions for every message (so a message re-renders only when it changes).
+  // Opened from a signal's notification ("Reply with…"): bring that signal into view once it's loaded.
+  useEffect(() => {
+    if (!respondId || respondShown.current || !list.some((m) => m.id === respondId)) return;
+    respondShown.current = true;
+    requestAnimationFrame(() => jumpRef.current?.(respondId, { align: "center", behavior: "auto" }));
+    // Tidy the address (through the router, so a second "Reply with…" is still noticed).
+    const params = new URLSearchParams(location.search);
+    params.delete("respond");
+    navigate({ pathname: location.pathname, search: params.size ? `?${params}` : "", hash: location.hash }, { replace: true });
+  }, [respondId, list]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef({});
   latest.current = { list, me, send, preview, messages, react };
   const actions = useMemo(
@@ -522,11 +546,16 @@ export default function ChatPage() {
         if (on) haptic("light");
         latest.current.react.mutate({ id: message.id, emoji: on ? HEART : null, me: mine });
       },
-      tapBack: (key) => {
+      // Answering a signal: "send one back ♡" sends the same one ("Josh hugged you back"); "reply
+      // with…" another ("Josh responded with a long hug"). `answers` is the key of theirs.
+      tapBack: (key, answers = key) => {
         haptic("success");
-        latest.current.send.mutate({ clientId: newClientId(), kind: "tap", body: key });
+        setRespondId(null);
+        latest.current.send.mutate({ clientId: newClientId(), kind: "tap", body: key, answers });
       },
-      retry: (message) => latest.current.send.mutate({ clientId: message.clientId, kind: message.kind, body: message.body, media: message.media, replyTo: message.replyTo }),
+      closeRespond: () => setRespondId(null),
+      retry: (message) =>
+        latest.current.send.mutate({ clientId: message.clientId, kind: message.kind, body: message.body, media: message.media, replyTo: message.replyTo, ...(message.answers ? { answers: message.answers } : {}) }),
       discard: (message) => discard(message),
     }),
     [discard, say],
@@ -566,6 +595,7 @@ export default function ChatPage() {
           actions={actions}
           preview={preview}
           flashId={flashId}
+          respondId={respondId}
           viewport={viewport}
           jumpRef={jumpRef}
         />
@@ -579,6 +609,7 @@ export default function ChatPage() {
         replyTo={replyTo}
         editing={editing}
         onCancelReply={() => setReplyTo(null)}
+        designs={room.designs}
         onCancelEdit={() => setEditing(null)}
         onSend={doSend}
         onEdit={(message, body) => {
