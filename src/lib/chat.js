@@ -198,7 +198,10 @@ const gone = (m) => ({ ...m, kind: "deleted", body: "", media: null, enc: null, 
 
 /**
  * Keeps an open chat live: Ably events when the server has a key, otherwise a poll every few
- * seconds while the page is visible. Also carries typing and "here now".
+ * seconds while the page is visible. Also carries typing and "here now". Whenever the live
+ * connection isn't up (still connecting, dropped, refused), the poll runs too, so a new message
+ * never waits for the chat to be reopened (Josh, 2026-11-30: "I have to leave chat and re open just
+ * to see it"; Ably had been refusing the old `ably` package, error 40168).
  */
 export function useChatLive({ live, me, enabled = true }) {
   const queryClient = useQueryClient();
@@ -209,13 +212,14 @@ export function useChatLive({ live, me, enabled = true }) {
   const lastTypingSent = useRef(0);
   const typingOn = useRef(false);
 
-  const catchUp = useCallback(async () => {
+  const catchUp = useCallback(async ({ full = !live } = {}) => {
     const data = queryClient.getQueryData(chatKey);
     if (!data) return;
     const newest = newestServerAt(data);
     // Live (Ably) events carry reactions and reads, so only what's new, edited or deleted since the
-    // newest message needs fetching. Without Ably, re-read the latest page, which has it all.
-    const query = live && newest ? `?after=${encodeURIComponent(newest)}` : "";
+    // newest message needs fetching. Without Ably (or while it's down), re-read the latest page,
+    // which has it all.
+    const query = !full && newest ? `?after=${encodeURIComponent(newest)}` : "";
     const page = await api(`/me/chat/messages${query}`).then(openPage).catch(() => null);
     if (!page) return;
     mergeMessages(queryClient, page.messages, { reads: page.reads, unread: page.unread });
@@ -233,13 +237,22 @@ export function useChatLive({ live, me, enabled = true }) {
     let closed = false;
     let client = null;
     let poll = null;
+    const startPoll = () => {
+      if (!poll && !closed) poll = setInterval(() => document.visibilityState === "visible" && catchUp({ full: true }), POLL_MS);
+    };
+    const stopPoll = () => {
+      clearInterval(poll);
+      poll = null;
+    };
     const onVisible = () => document.visibilityState === "visible" && catchUp();
     document.addEventListener("visibilitychange", onVisible);
     if (live) {
-      import("ably")
-        .then((Ably) => {
+      // Until the live connection is up, and whenever it drops, the poll keeps the chat moving.
+      startPoll();
+      import("@ably/pubsub-device")
+        .then(({ createClient }) => {
           if (closed) return;
-          client = new Ably.Realtime({
+          client = createClient({
             authCallback: (_params, done) => api("/me/chat/realtime").then((token) => done(null, token), (error) => done(error?.message ?? "auth", null)),
             echoMessages: false,
           });
@@ -270,16 +283,20 @@ export function useChatLive({ live, me, enabled = true }) {
           const refreshPresence = () => ch.presence.get().then((members) => setOnline(members.some((m) => m.clientId !== me))).catch(() => {});
           ch.presence.subscribe(refreshPresence).catch(() => {});
           ch.presence.enter().then(refreshPresence).catch(() => {});
-          // After a dropped connection, fetch whatever arrived meanwhile.
-          client.connection.on("connected", () => catchUp());
+          // Connected: the poll stops and whatever arrived meanwhile is fetched. Dropped: it resumes.
+          client.connection.on("connected", () => {
+            stopPoll();
+            catchUp();
+          });
+          client.connection.on(["disconnected", "suspended", "failed"], startPoll);
         })
         .catch(() => {});
     } else {
-      poll = setInterval(() => document.visibilityState === "visible" && catchUp(), POLL_MS);
+      startPoll();
     }
     return () => {
       closed = true;
-      clearInterval(poll);
+      stopPoll();
       clearTimeout(typingTimer.current);
       document.removeEventListener("visibilitychange", onVisible);
       channel.current = null;
