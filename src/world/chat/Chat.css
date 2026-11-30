@@ -1460,7 +1460,11 @@
   content: attr(data-placeholder);
   position: absolute;
   left: 14px;
+  right: 10px;
   top: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: color-mix(in srgb, var(--chat-field-ink) 42%, transparent);
   pointer-events: none;
 }
@@ -1473,6 +1477,8 @@
 }
 .composer__field textarea::placeholder {
   color: color-mix(in srgb, var(--chat-field-ink) 42%, transparent);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .composer__send {
   position: relative;

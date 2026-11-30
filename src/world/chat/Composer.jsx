@@ -21,7 +21,7 @@ import GifPicker from "./GifPicker.jsx";
 import { RichField, looksLikeSticker, setText as setFieldText, stickerPng } from "./RichField.jsx";
 import { ChatIcon } from "./parts.jsx";
 import { RedHeart, SIGNAL_LOOK, SignalGlyph } from "./signals.jsx";
-import { EyeOff } from "./spoiler.jsx";
+import { EyeShut } from "./spoiler.jsx";
 
 const MAX_VOICE_SECONDS = 120;
 const CAPTION_MAX = 500;
@@ -137,7 +137,7 @@ function Tray({ attachments, onRemove, spoiler, words, once, onToggle, onWords }
       {photos.length > 0 && (
         <div className="tray__options" role="group" aria-label="How they're sent">
           <button type="button" className="tray__option" data-option="spoiler" aria-pressed={spoiler} onClick={() => onToggle("spoiler")}>
-            <EyeOff size={15} /> spoiler
+            <EyeShut size={17} /> spoiler
           </button>
           {spoiler && (
             <span className="tray__scope" role="radiogroup" aria-label="What the spoiler hides">
@@ -458,7 +458,7 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
   const canSend = hasText || ready || Boolean(editing);
   const keepFocus = (event) => event.preventDefault();
   const replyName = replyTo ? (replyTo.sender === me ? "your message" : names?.[other]) : "";
-  const placeholder = editing?.kind === "image" ? "add a caption" : hideWords && !editing ? (photosReady ? "a hidden caption…" : "write a spoiler…") : photosReady ? "add a caption…" : "talk to me baby";
+  const placeholder = editing?.kind === "image" ? "add a caption" : hideWords && !editing ? (photosReady ? "hidden caption…" : "a spoiler…") : photosReady ? "add a caption…" : "talk to me baby";
 
   return (
     <div

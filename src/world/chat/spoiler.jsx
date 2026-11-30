@@ -148,12 +148,11 @@ export function SpoilerWords({ spoiler, children }) {
   );
 }
 
-/** An eye with a line through it: hidden. */
-export function EyeOff({ size = 15 }) {
+/** A shut eye with lashes (the composer's switch when it's on): hidden. Centred for small sizes. */
+export function EyeShut({ size = 15 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M10.6 5.6A9.6 9.6 0 0 1 12 5.5c5.4 0 9 6.5 9 6.5a17 17 0 0 1-2.6 3.4M6.7 6.9C4.3 8.4 3 12 3 12s3.6 6.5 9 6.5a8.6 8.6 0 0 0 4.4-1.2" />
-      <path d="M9.9 10a3 3 0 0 0 4.1 4.1M3.5 3.5l17 17" />
+    <svg width={size} height={size} viewBox="0 2 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3.2 10.2C5.4 13.4 8.5 15.2 12 15.2s6.6-1.8 8.8-5M5.9 13.4l-2 2.3M9.6 15l-.8 2.9M14.4 15l.8 2.9M18.1 13.4l2 2.3" />
     </svg>
   );
 }
@@ -162,7 +161,7 @@ export function EyeOff({ size = 15 }) {
 export function SpoilerPill({ shown }) {
   return (
     <span className="spoiler-pill" data-shown={shown || undefined} aria-hidden="true">
-      <EyeOff size={14} /> spoiler
+      <EyeShut size={16} /> spoiler
     </span>
   );
 }
