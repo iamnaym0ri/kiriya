@@ -181,7 +181,7 @@ export async function refusePlain(db, { kind, enc }) {
 // A reaction: one emoji as typed (before the chat is sealed), or sealed on the phone,
 // "v1.<key id>.<sealed { c, e }>" (src/lib/chatCrypto/core.js sealReaction).
 export const SEALED_REACTION = /^v1\.[A-Za-z0-9_-]{1,24}\.[A-Za-z0-9_-]{38,400}$/;
-export const reactionValue = z.union([z.string().regex(SEALED_REACTION), z.string().min(1).max(16).refine((value) => !value.startsWith("v1."))]);
+export const reactionValue = z.union([z.string().regex(SEALED_REACTION), z.string().min(1).max(32).refine((value) => !value.startsWith("v1."))]);
 export const isSealedReaction = (value) => typeof value === "string" && SEALED_REACTION.test(value);
 
 /** A plain reaction once the chat is sealed: refused, like a plain message (but see PLAIN_SIGNALS_FOR_NOW). */

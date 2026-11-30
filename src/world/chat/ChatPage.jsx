@@ -40,6 +40,8 @@ import { ChatIcon } from "./parts.jsx";
 import { TypingIndicator } from "./theme/Typing.jsx";
 import { dayKey, dayLabel } from "./when.js";
 import { savePhotos } from "./savePhotos.js";
+import { firstEmoji, quickReactions } from "./reactions.js";
+import { canPickEmoji, nativePickEmoji } from "../../lib/chatCrypto/native.js";
 import "./Chat.css";
 
 const GROUP_GAP_MS = 5 * 60 * 1000;
@@ -561,6 +563,38 @@ export default function ChatPage() {
     [discard, say],
   );
 
+  /**
+   * "+" in the hold menu: Apple's own emoji keyboard, for reacting with any emoji. App build 6 opens
+   * it straight away (KiriyaChatPlugin pickEmoji); elsewhere the hold menu's hidden field takes the
+   * keyboard (focused in the same tap, as iOS requires) and its emoji key is one tap away.
+   */
+  const pickEmoji = (field) => {
+    if (canPickEmoji()) return nativePickEmoji();
+    return new Promise((resolve) => {
+      if (!field) return resolve(null);
+      let done = false;
+      const finish = (emoji) => {
+        if (done) return;
+        done = true;
+        field.removeEventListener("input", onInput);
+        field.removeEventListener("blur", onBlur);
+        field.value = "";
+        field.blur();
+        resolve(emoji);
+      };
+      const onInput = () => {
+        const emoji = firstEmoji(field.value);
+        if (emoji) finish(emoji);
+        else field.value = "";
+      };
+      const onBlur = () => setTimeout(() => finish(null), 150);
+      field.addEventListener("input", onInput);
+      field.addEventListener("blur", onBlur);
+      field.value = "";
+      field.focus({ preventScroll: true });
+    });
+  };
+
   if (messages.isPending) return <PageLoader />;
   if (messages.isError)
     return (
@@ -632,6 +666,8 @@ export default function ChatPage() {
           held={held}
           me={me}
           preview={preview}
+          reactions={quickReactions(list, me, held.message.reactions?.[me])}
+          onPickEmoji={pickEmoji}
           onClose={() => setHeld(null)}
           onReact={(emoji) => {
             haptic("light");

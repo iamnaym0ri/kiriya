@@ -2114,15 +2114,35 @@
 .hold[data-side="end"] .hold__menu {
   right: max(10px, calc(100% - var(--hold-left) - var(--hold-width)));
 }
+.hold__more {
+  color: var(--chat-menu-ink, var(--chat-ink));
+}
+.hold__reactions .hold__more {
+  background: color-mix(in srgb, var(--chat-menu-ink, var(--chat-ink)) 8%, transparent);
+}
+/* The field Apple's emoji keyboard types into: there to be focused, never seen. 16px so iOS doesn't zoom. */
+.hold__emoji-field {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  pointer-events: none;
+}
+/* seven reactions and "+" fit a 375-point phone */
 .hold__reactions button {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  font-size: 24px;
+  font-size: 23px;
   line-height: 1;
   cursor: pointer;
   transition: transform 160ms var(--chat-spring);

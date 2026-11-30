@@ -13,6 +13,8 @@ import { RedHeart, SIGNAL_LOOK, SignalGlyph } from "./signals.jsx";
 import { timeOf } from "./when.js";
 
 const HOLD_MS = 420;
+// iOS starts its back gesture this close to the left edge; a swipe that begins here is left to it.
+const EDGE_PX = 28;
 const SWIPE_MAX = 96;
 const SWIPE_REPLY = 58;
 const time = timeOf;
@@ -376,7 +378,8 @@ export const Message = memo(function Message({ message, me, names, first, last, 
   const [burst, setBurst] = useState(0);
   const burstTimer = useRef(0);
   const interactive = !message.pending && !message.failed && !leaving;
-  const heartable = interactive && !preview && Boolean(message.id) && !message.locked && message.kind !== "deleted" && message.kind !== "tap";
+  // Only the other person's messages take a heart (Josh, 2026-11-30: "it should only be opposite").
+  const heartable = interactive && !preview && !mine && Boolean(message.id) && !message.locked && message.kind !== "deleted" && message.kind !== "tap";
   const quotedKey = message.replyTo && !message.locked ? `${message.replyTo.id}:${message.replyTo.kind}` : "";
 
   // How far up the quote's middle is from this row's top, for the curved line (layout only, so a
@@ -436,7 +439,8 @@ export const Message = memo(function Message({ message, me, names, first, last, 
       swallowClick.current = false;
       if (!interactive || (event.pointerType === "mouse" && event.button !== 0)) return;
       if (event.target.closest("button, a, video[controls], .tile__expand")) return;
-      const g = { id: event.pointerId, x0: event.clientX, y0: event.clientY, mode: null, armed: false };
+      // A swipe from the screen's left edge is iOS going back a page: never a reply (Josh, 2026-11-30).
+      const g = { id: event.pointerId, x0: event.clientX, y0: event.clientY, mode: null, armed: false, edge: event.pointerType !== "mouse" && event.clientX <= EDGE_PX };
       g.timer = setTimeout(() => {
         if (gesture.current !== g || g.mode) return;
         g.mode = "held";
@@ -457,7 +461,7 @@ export const Message = memo(function Message({ message, me, names, first, last, 
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         clearTimeout(g.timer);
         if (row.current) delete row.current.dataset.pressed;
-        if (!preview && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (!preview && !g.edge && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           g.mode = "swipe";
           row.current?.setAttribute("data-swiping", "");
           try {

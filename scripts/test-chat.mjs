@@ -132,11 +132,14 @@ try {
     });
     await json(await request(`me/chat/messages/${photo.id}/reaction`, { method: "PUT", cookie: josh, body: { emoji: "♥" } }));
     await json(await request(`me/chat/messages/${photo.id}/reaction`, { method: "PUT", cookie: josh, body: { emoji: "😭" } }));
-    await json(await request(`me/chat/messages/${photo.id}/reaction`, { method: "PUT", cookie: her, body: { emoji: "✨" } }));
+    // Only the other person reacts (2026-11-30): her own photo is hers to send, not to react to.
+    await json(await request(`me/chat/messages/${photo.id}/reaction`, { method: "PUT", cookie: her, body: { emoji: "✨" } }), 400);
+    await json(await request(`me/chat/messages/${reply.id}/reaction`, { method: "PUT", cookie: her, body: { emoji: "✨" } }));
     const page = await json(await request("me/chat/messages", { cookie: her }));
-    assert.deepEqual(page.messages.find((m) => m.id === photo.id).reactions, { admin: "😭", kiriya: "✨" });
+    assert.deepEqual(page.messages.find((m) => m.id === photo.id).reactions, { admin: "😭" });
+    assert.deepEqual(page.messages.find((m) => m.id === reply.id).reactions, { kiriya: "✨" });
     await json(await request(`me/chat/messages/${photo.id}/reaction`, { method: "PUT", cookie: josh, body: { emoji: null } }));
-    assert.deepEqual((await json(await request("me/chat/messages", { cookie: her }))).messages.find((m) => m.id === photo.id).reactions, { kiriya: "✨" });
+    assert.deepEqual((await json(await request("me/chat/messages", { cookie: her }))).messages.find((m) => m.id === photo.id).reactions, {});
   });
 
   await test("Read markers drive \"seen\" and the unread count; sending counts as reading", async () => {

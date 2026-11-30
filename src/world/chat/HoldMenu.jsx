@@ -6,13 +6,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChatIcon } from "./parts.jsx";
 import { canSave, saveLabel } from "./savePhotos.js";
 
-const QUICK_REACTIONS = ["♥", "😭", "😂", "🥺", "✨", "😍", "👍"];
+// The quick reactions come from the chat (reactions.js: 💔 😭 🤭 🥺 ✨ 😍 💀, learning her favourites),
+// then "+" for any emoji from Apple's emoji keyboard (ChatPage pickEmoji).
 const time = (iso) =>
   new Date(iso).toLocaleString("en-SG", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Singapore" }).toLowerCase();
 
-export function HoldMenu({ held, me, preview, onClose, onReact, onReply, onEdit, onCopy, onSavePhotos, onSave, onDelete }) {
+export function HoldMenu({ held, me, preview, reactions = [], onPickEmoji, onClose, onReact, onReply, onEdit, onCopy, onSavePhotos, onSave, onDelete }) {
   const { message, element } = held;
   const mine = message.sender === me;
+  // Reactions are for the other person's messages only (Josh, 2026-11-30).
+  const canReact = !preview && !mine && message.kind !== "deleted" && !message.pending;
+  const emojiField = useRef(null);
   const editable = mine && !preview && (message.kind === "text" || message.kind === "image") && !message.locked;
   const copyable = message.kind === "text" && !message.locked && Boolean(message.body);
   const [confirming, setConfirming] = useState(false);
@@ -85,13 +89,27 @@ export function HoldMenu({ held, me, preview, onClose, onReact, onReply, onEdit,
             : { visibility: "hidden" }
         }
       >
-        {!preview && (
+        {canReact && (
           <div ref={above} className="hold__reactions" role="group" aria-label="React" onClick={(event) => event.stopPropagation()}>
-            {QUICK_REACTIONS.map((emoji) => (
+            {reactions.map((emoji) => (
               <button key={emoji} type="button" aria-pressed={current === emoji} onClick={() => close(() => onReact(current === emoji ? null : emoji))}>
                 {emoji}
               </button>
             ))}
+            <button
+              type="button"
+              className="hold__more"
+              aria-label="React with another emoji"
+              onClick={() =>
+                onPickEmoji?.(emojiField.current).then((emoji) => {
+                  if (emoji) close(() => onReact(emoji));
+                })
+              }
+            >
+              <ChatIcon name="plus" size={20} />
+            </button>
+            {/* Where Apple's emoji keyboard types on the website and older app builds (ChatPage pickEmoji). */}
+            <input ref={emojiField} className="hold__emoji-field" type="text" aria-hidden="true" tabIndex={-1} autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done" />
           </div>
         )}
         <div ref={lifted} className="hold__message msg" data-clipped={place?.clipped || undefined} aria-hidden="true" />

@@ -70,3 +70,18 @@ const toBase64 = (blob) =>
 export async function nativeSaveToPhotos(blob, { type = "image", mime = blob.type } = {}) {
   await plugin.saveToPhotos({ data: await toBase64(blob), type, mime });
 }
+
+// ---------- Apple's emoji keyboard, for reacting with any emoji (app build 6 on) ----------
+
+/** Whether this app build can open the emoji keyboard straight away (KiriyaChatPlugin pickEmoji). */
+export function canPickEmoji() {
+  if (!nativeChatAvailable()) return false;
+  const header = globalThis.Capacitor?.PluginHeaders?.find?.((plugin) => plugin.name === "KiriyaChat");
+  return Boolean(header?.methods?.some?.((method) => method.name === "pickEmoji"));
+}
+
+/** Opens the emoji keyboard and resolves to the emoji picked, or null if it was put away. */
+export async function nativePickEmoji() {
+  const { emoji } = await plugin.pickEmoji().catch(() => ({}));
+  return typeof emoji === "string" && emoji ? emoji : null;
+}

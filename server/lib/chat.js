@@ -420,8 +420,10 @@ async function forgetFiles(urls) {
 
 export async function react(db, role, messageId, emoji) {
   if (emoji && !reactionValue.safeParse(emoji).success) throw Object.assign(new Error("That reaction didn’t stick."), { status: 400 });
-  const [message] = await db.select({ id: schema.chatMessages.id }).from(schema.chatMessages).where(eq(schema.chatMessages.id, messageId));
+  const [message] = await db.select({ id: schema.chatMessages.id, sender: schema.chatMessages.sender }).from(schema.chatMessages).where(eq(schema.chatMessages.id, messageId));
   if (!message) return null;
+  // Only the other person reacts to a message (Josh, 2026-11-30); taking an old one away still works.
+  if (emoji && message.sender === role) throw Object.assign(new Error("Reactions are for each other's messages ♡"), { status: 400 });
   // Sealed on the phone once the chat is (src/lib/chatCrypto/core.js sealReaction): opaque here.
   await refusePlainReaction(db, emoji);
   if (!emoji) await db.delete(schema.chatReactions).where(and(eq(schema.chatReactions.messageId, messageId), eq(schema.chatReactions.role, role)));

@@ -345,7 +345,8 @@ export async function openReaction(keyFor, value, { clientId, role }) {
   try {
     const opened = await openValue(key, match[2], aadFor("reaction", role, "emoji"));
     if (clientId && opened.c !== clientId) return null;
-    return typeof opened.e === "string" && opened.e ? opened.e.slice(0, 16) : null;
+    // Room for the longest emoji (a couple or a family, joined with ZWJ).
+    return typeof opened.e === "string" && opened.e ? opened.e.slice(0, 32) : null;
   } catch {
     return null;
   }

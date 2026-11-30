@@ -11,7 +11,9 @@ import UIKit
 /// - setPrivacy: with the chat lock on, a soft cover hides the messages from the app switcher's
 ///   snapshot, and notification previews stay "a new message ♡";
 /// - saveToPhotos: a photo or video from the chat (opened on the phone first, so it's the real
-///   picture, not the sealed bytes) saved into the Photos app, asking only to add (Josh, 2026-11-30).
+///   picture, not the sealed bytes) saved into the Photos app, asking only to add (Josh, 2026-11-30);
+/// - pickEmoji: Apple's own emoji keyboard, straight away, for reacting with any emoji: the first
+///   emoji tapped comes back, or nothing if the keyboard is put away (Josh, 2026-11-30).
 @objc(KiriyaChatPlugin)
 public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KiriyaChatPlugin"
@@ -24,6 +26,7 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setPrivacy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveToPhotos", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickEmoji", returnType: CAPPluginReturnPromise),
     ]
 
     private let identityService = "love.kiriya.app.chat-identity"
@@ -164,6 +167,50 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // MARK: Apple's emoji keyboard, for a reaction
+
+    private var emojiField: KiriyaEmojiField?
+    private var emojiCall: CAPPluginCall?
+
+    @objc func pickEmoji(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.finishEmoji(nil)
+            guard let host = self.bridge?.viewController?.view else {
+                call.resolve([:])
+                return
+            }
+            let field = KiriyaEmojiField(frame: CGRect(x: -40, y: -40, width: 1, height: 1))
+            // Letters typed instead are cleared; the keyboard stays until an emoji or it's put away.
+            field.onChange = { [weak self, weak field] text in
+                if Self.emoji(in: text) != nil { self?.finishEmoji(text) } else { field?.text = "" }
+            }
+            field.onEnd = { [weak self] in self?.finishEmoji(nil) }
+            host.addSubview(field)
+            self.emojiField = field
+            self.emojiCall = call
+            if !field.becomeFirstResponder() { self.finishEmoji(nil) }
+        }
+    }
+
+    /// Hands back the first emoji typed (a whole one: skin tones, families, flags), and puts the keyboard away.
+    private func finishEmoji(_ text: String?) {
+        guard let call = emojiCall else { return }
+        emojiCall = nil
+        let field = emojiField
+        emojiField = nil
+        field?.onChange = nil
+        field?.onEnd = nil
+        field?.resignFirstResponder()
+        field?.removeFromSuperview()
+        call.resolve(text.flatMap { Self.emoji(in: $0) }.map { ["emoji": $0] } ?? [:])
+    }
+
+    private static func emoji(in text: String) -> String? {
+        text.first(where: { character in
+            character.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }
+        }).map { String($0) }
+    }
+
     // MARK: the chat lock's privacy cover
 
     @objc func setPrivacy(_ call: CAPPluginCall) {
@@ -207,5 +254,39 @@ public class KiriyaChatPlugin: CAPPlugin, CAPBridgedPlugin {
     private func removeCover() {
         cover?.removeFromSuperview()
         cover = nil
+    }
+}
+
+/// A field no one sees that opens on the emoji keyboard (its input mode is the system's "emoji" one,
+/// when she has it among her keyboards; otherwise her usual keyboard, with its emoji key).
+final class KiriyaEmojiField: UITextField, UITextFieldDelegate {
+    var onChange: ((String) -> Void)?
+    var onEnd: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+        autocorrectionType = .no
+        spellCheckingType = .no
+        alpha = 0.01
+        addTarget(self, action: #selector(changed), for: .editingChanged)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var textInputContextIdentifier: String? { "love.kiriya.app.reaction-emoji" }
+
+    override var textInputMode: UITextInputMode? {
+        UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } ?? super.textInputMode
+    }
+
+    @objc private func changed() {
+        if let text, !text.isEmpty { onChange?(text) }
+    }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        onEnd?()
     }
 }
