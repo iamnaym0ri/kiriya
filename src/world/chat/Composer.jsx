@@ -205,7 +205,8 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
   const [hint, setHint] = useState("");
   const [recording, setRecording] = useState(null); // { recorder, started, stream }
   // Spoilers (Josh, 2026-11-30): the tray's switch hides the photos; the eye hides the words (a text,
-  // or a caption). View once is the tray's other switch. All three are off again after each send.
+  // or a caption). View once is the tray's other switch (never with spoiler). All three are off
+  // again after each send.
   const [hidePhotos, setHidePhotos] = useState(false);
   const [hideWords, setHideWords] = useState(false);
   const [once, setOnce] = useState(false);
@@ -389,7 +390,7 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
         body: caption,
         attachments: photos,
         replyTo: next(),
-        ...(hidePhotos ? { spoiler: true } : {}),
+        ...(hidePhotos && !asOnce ? { spoiler: true } : {}),
         ...(hideWords && caption ? { spoilerCaption: true } : {}),
         ...(asOnce ? { once: true } : {}),
       });
@@ -535,10 +536,16 @@ export default function Composer({ names, me, replyTo, editing, onCancelReply, o
           spoiler={hidePhotos && photosReady}
           words={hideWords}
           once={once && photosReady}
+          // Spoiler or view once, never both (Josh, 2026-11-30): turning one on turns the other off.
           onToggle={(name) => {
             haptic("light");
-            if (name === "spoiler") setHidePhotos((on) => !on);
-            else setOnce((on) => !on);
+            if (name === "spoiler") {
+              setHidePhotos(!hidePhotos);
+              if (!hidePhotos) setOnce(false);
+            } else {
+              setOnce(!once);
+              if (!once) setHidePhotos(false);
+            }
           }}
           onWords={(on) => {
             haptic("light");

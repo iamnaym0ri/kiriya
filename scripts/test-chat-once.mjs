@@ -95,6 +95,10 @@ test("A spoiler photo hides just the photo; its words only with spoilerCaption (
   assert.equal(summary.last.spoilerCaption, true);
   const reply = await send(her, { kind: "text", body: "!!", replyTo: wordsOnly.id });
   assert.equal(reply.replyTo.spoilerCaption, true);
+  // Never a spoiler and a view-once at once: it goes as just view once.
+  const onceOnly = await send(josh, { kind: "image", media: photoMedia(10), once: true, spoiler: true });
+  assert.equal(onceOnly.once, true);
+  assert.equal(onceOnly.spoiler, undefined);
 });
 
 test("Notifications, quotes and previews never give a spoiler or a view-once away", async () => {

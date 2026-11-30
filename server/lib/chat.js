@@ -340,7 +340,8 @@ export async function sendMessage(db, role, input, { after = (task) => task(), n
       media: data.media ?? null,
       enc: data.enc ?? null,
       replyTo: data.replyTo ?? null,
-      spoiler: Boolean(data.spoiler),
+      // A view-once is never also a spoiler (Josh, 2026-11-30); one sent that way is just view once.
+      spoiler: Boolean(data.spoiler) && !data.once,
       spoilerCaption: Boolean(data.spoilerCaption),
       once: Boolean(data.once),
       createdAt: now,

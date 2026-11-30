@@ -2703,6 +2703,12 @@ html.app-shell body[data-page="chat"] {
     opacity 260ms ease,
     transform 360ms var(--chat-spring);
 }
+/* The shut eye sits on the middle of the word's lowercase letters (measured: the box's middle is
+   2 px higher), not on the middle of its box. */
+.spoiler-pill svg {
+  position: relative;
+  top: 2px;
+}
 .spoiler-pill[data-shown] {
   opacity: 0;
   transform: translate(-50%, -50%) scale(0.8);
@@ -2793,6 +2799,10 @@ html.app-shell body[data-page="chat"] {
 }
 .tray__option:active {
   transform: scale(0.93);
+}
+.tray__option[data-option="spoiler"] svg {
+  position: relative;
+  top: 1px;
 }
 /* Beside "spoiler": just the photo, or the photo and its words. */
 .tray__scope {
