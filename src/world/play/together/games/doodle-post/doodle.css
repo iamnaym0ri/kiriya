@@ -499,7 +499,7 @@
 }
 .doodle__gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 120px));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 108px));
   justify-content: center;
   gap: 10px;
   width: min(100%, 400px);
