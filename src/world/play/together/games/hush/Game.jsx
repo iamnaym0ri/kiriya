@@ -5,7 +5,7 @@ import { Mark as Avatar } from "../../DuoStage.jsx";
 import { useDuoSignal } from "../../useDuo.js";
 import Soft from "../_live/Heart.jsx";
 import Waiting from "../_live/Waiting.jsx";
-import { reducedMotion, useQuickPoll, useTimedMove } from "../_live/live.js";
+import { reducedMotion, useQuickPoll, useReached, useToLocal } from "../_live/live.js";
 import "./hush.css";
 
 // hush (docs/refactor/TOGETHER.md): live, together, without a word. Before each level you both press
@@ -22,7 +22,8 @@ const FINAL_MS = 2100;
 
 export default function Game({ duo }) {
   const { view, me, them, names, here } = duo;
-  const move = useTimedMove(duo);
+  const move = duo.move;
+  const toLocal = useToLocal(duo);
   const themName = names[them] ?? "them";
   // Without the live connection, look more often while you're both at the table.
   useQuickPoll(duo, duo.active && here, 800);
@@ -35,8 +36,15 @@ export default function Game({ duo }) {
   const finals = useRef(0);
   const push = useCallback((item) => {
     if (item.final) finals.current += 1;
-    setMoments((now) => [...now, item]);
+    setMoments((now) => {
+      // The end of the game goes straight on (nothing older in front of it); a card landing (a miss,
+      // a level cleared) ends a "shh" that's still showing.
+      if (item.final) return [...now.filter((m) => m.final), item];
+      if (item.kind !== "shh") return [...now.filter((m) => m.kind !== "shh"), item];
+      return [...now, item];
+    });
   }, []);
+  const dropShh = useCallback(() => setMoments((now) => (now.some((m) => m.kind === "shh") ? now.filter((m) => m.kind !== "shh") : now)), []);
   useEffect(() => {
     if (!moment) return undefined;
     const timer = setTimeout(
@@ -68,6 +76,7 @@ export default function Game({ duo }) {
       return;
     }
     if (fresh && (last.type === "play" || last.type === "miss")) {
+      dropShh();
       if (last.by !== me) haptic("light");
       const who = last.by === me ? "you" : themName;
       setSaid(
@@ -78,7 +87,9 @@ export default function Game({ duo }) {
       const final = duo.done;
       // (Both at the very end, a heart lost on level 8's last card: share the time the frame waits.)
       if (last.type === "miss") {
-        push({ kind: "miss", ms: final ? (last.cleared ? 1200 : FINAL_MS) : MISS_MS, final, key: `m${view.event}`, card: last.card, by: last.by, lower: last.lower, holder: last.by === me ? them : me, hearts: final ? 0 : view.hearts });
+        // Shown for the breath the server set (both phones unlock together), not from when this one heard.
+        const breath = view.lockUntil ? toLocal(view.lockUntil) - Date.now() : MISS_MS;
+        push({ kind: "miss", ms: final ? (last.cleared ? 1200 : FINAL_MS) : Math.max(900, Math.min(MISS_MS, breath)), final, key: `m${view.event}`, card: last.card, by: last.by, lower: last.lower, holder: last.by === me ? them : me, hearts: final ? 0 : view.hearts });
         haptic("medium");
       }
       if (last.cleared) push({ kind: "clear", ms: final ? (last.type === "miss" ? 1100 : FINAL_MS) : CLEAR_MS, final, key: `c${view.event}`, level: last.cleared, bonus: last.bonus, pile: last.pile ?? view.pile ?? [] });
@@ -121,7 +132,9 @@ export default function Game({ duo }) {
   const mine = (view.mine ?? []).filter((card) => card !== pending);
   const pausedForThem = !here && duo.active;
   const quiet = moment && moment.kind !== "shh" ? true : false;
-  const canPlay = duo.active && view.phase === "play" && mine.length > 0 && pending == null && !pausedForThem && !quiet;
+  // The breath after a card too early ends at the server's stamp, the same moment on both phones.
+  const breathed = useReached(view.lockUntil ? toLocal(view.lockUntil) : null);
+  const canPlay = duo.active && view.phase === "play" && mine.length > 0 && pending == null && !pausedForThem && !quiet && breathed;
   const play = async () => {
     if (!canPlay) return;
     const card = mine[0];
@@ -178,7 +191,7 @@ export default function Game({ duo }) {
           ) : (
             <Pile pile={pileTop} me={me} missed={view.missed} />
           )}
-          {moment?.kind === "shh" && <ShhMoment />}
+          {moment?.kind === "shh" && view.phase === "play" && <ShhMoment />}
         </div>
       </div>
       <MyHand
@@ -364,7 +377,7 @@ function HoldReady({ duo, themName, onReady, theirHold, paused }) {
       <p className="hush-ready__title">level {view.level}</p>
       <p className="hush-ready__sub">
         {cards} card{cards === 1 ? "" : "s"} each
-        {view.level === 1 ? " · no talking" : ""}
+        {view.level === 1 ? " · the lower it is, the sooner it goes ♡" : ""}
       </p>
       <button
         type="button"
@@ -393,7 +406,7 @@ function HoldReady({ duo, themName, onReady, theirHold, paused }) {
           <circle className="hush-stone__track" cx="60" cy="60" r="47" />
           <circle className="hush-stone__mine" data-on={done || undefined} cx="60" cy="60" r="47" pathLength="100" />
         </svg>
-        <span className="hush-stone__face">{done ? "ready ♡" : holding ? "hold…" : "hold"}</span>
+        <span className="hush-stone__face">{done ? <Soft>ready ♡</Soft> : holding ? "hold…" : "hold"}</span>
       </button>
       <p className="hush-ready__line" aria-live="polite">
         {line}
@@ -415,7 +428,7 @@ function MissMoment({ moment, me }) {
     <div className="hush-moment hush-moment--miss" role="status" aria-live="assertive">
       <div className="hush-moment__cards" data-from={moment.holder === me ? "me" : "them"}>
         {lower.map((card, i) => (
-          <NumberCard key={card} value={card} owner={moment.holder} size="pile" className="hush-moment__card" style={{ "--i": i }} />
+          <NumberCard key={card} value={card} owner={moment.holder} size={lower.length > 2 ? "hand" : "pile"} className="hush-moment__card" style={{ "--i": i }} />
         ))}
       </div>
       <p className="hush-moment__words">{words}</p>

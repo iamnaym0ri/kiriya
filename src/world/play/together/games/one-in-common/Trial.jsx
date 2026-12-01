@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { TRIAL_CARDS } from "../../../../../../shared/duo/one-in-common.js";
 import { haptic } from "../../../../../lib/native.js";
 import Waiting from "../_live/Waiting.jsx";
-import { toLocal, useMoment, useReached, useTimedMove } from "../_live/live.js";
+import { useMoment, useReached, useToLocal } from "../_live/live.js";
 import { Clock, Countdown } from "./Bits.jsx";
 import Card from "./Card.jsx";
 import Results from "./Results.jsx";
@@ -15,8 +15,9 @@ import Results from "./Results.jsx";
 const secs = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 
 export default function Trial({ duo }) {
-  const { view, me, them, names, here, showError } = duo;
-  const move = useTimedMove(duo);
+  const { view, me, them, names, here, showError, serverNow } = duo;
+  const move = duo.move;
+  const toLocal = useToLocal(duo);
   const themName = names[them] ?? "them";
   const run = view.me;
   const started = run.startsAt != null;
@@ -88,7 +89,9 @@ export default function Trial({ duo }) {
     const mine = run.run[current.step];
     const middle = run.run[current.step + 1];
     const right = mine.symbols.includes(symbol) && middle.symbols.includes(symbol);
-    queue.current.push({ n: nextN.current, step: current.step, symbol });
+    // When it was, on this phone, by the server's clock (the server keeps it within its own measure).
+    const at = Math.max(0, Math.round((serverNow?.() ?? Date.now()) - run.startsAt));
+    queue.current.push({ n: nextN.current, step: current.step, symbol, at });
     nextN.current += 1;
     if (right) {
       const step = current.step + 1;

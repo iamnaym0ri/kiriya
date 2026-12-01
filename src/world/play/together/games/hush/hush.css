@@ -320,18 +320,22 @@
   outline-offset: 2px;
 }
 .hush-card--rest {
-  /* Spread out when there's room, tuck in for big hands (8 cards still fit at 375 pt). */
-  margin-left: clamp(-30px, calc((92cqw - 76px) / (var(--n) - 1) - 62px), 6px);
+  /* Spread out when there's room, tuck in for big hands (8 cards still fit at 375 pt). The card
+     right after the raised one keeps a little gap, so its number never hides under it. */
+  margin-left: clamp(-36px, calc((92cqw - 146px) / (var(--n) - 2) - 62px), 6px);
   transform: rotate(calc(var(--i) * 2.2deg)) translateY(calc(var(--i) * 1.5px));
   transform-origin: 50% 120%;
   filter: saturate(0.85);
   animation: hush-deal 420ms cubic-bezier(0.25, 0.9, 0.3, 1.1) backwards;
   animation-delay: calc(var(--i) * 60ms);
 }
+.hush-play + .hush-card--rest {
+  margin-left: 4px;
+}
 .hush-card--rest .hush-card__value {
   justify-self: start;
-  margin-left: 8px;
-  font-size: 27px;
+  margin-left: 5px;
+  font-size: clamp(22px, 7cqw, 27px);
 }
 .hush-card--rest .hush-card__corner {
   display: none;
@@ -489,8 +493,7 @@
   inset: 4px 12px;
   z-index: 4;
   border-radius: 26px;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  pointer-events: none; /* never in the way of a press */
 }
 .hush-moment__words {
   margin: 0;
@@ -512,7 +515,10 @@
 }
 .hush-moment__cards {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
+  max-width: 92cqw;
 }
 .hush-moment__card {
   animation: hush-rise-me 800ms cubic-bezier(0.2, 0.9, 0.3, 1.05) backwards;
@@ -551,7 +557,7 @@
   animation: hush-pop 700ms cubic-bezier(0.3, 1.6, 0.5, 1) 400ms backwards;
 }
 .hush-moment--shh {
-  background: rgb(250 246 255 / 0.97);
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.7), transparent);
   animation: hush-shh 1500ms ease forwards;
 }
 .hush-moment__shh {
@@ -686,7 +692,7 @@
     height: 74px;
   }
   .hush-card--rest {
-    margin-left: clamp(-26px, calc((92cqw - 64px) / (var(--n) - 1) - 52px), 6px);
+    margin-left: clamp(-30px, calc((92cqw - 120px) / (var(--n) - 2) - 52px), 6px);
   }
   .hush-card--rest .hush-card__value {
     font-size: 23px;

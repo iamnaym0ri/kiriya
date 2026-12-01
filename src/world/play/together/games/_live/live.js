@@ -1,53 +1,55 @@
 // Shared bits for the live games (one in common, hush; docs/refactor/TOGETHER.md). The server is the
 // clock and the referee; these help the screen follow it:
-// - the server's clock: every move this phone makes returns `updatedAt` (the server's "now" for that
-//   move), which with the round trip gives an estimate of how far this phone's clock is off. Only a
-//   clear difference is used; phones and the server normally agree to well under the round trip.
-// - quick refreshes while a live moment is on and there's no live connection (local dev, Ably down).
+// - server time on this phone's clock, from the frame's `duo.serverNow()` (learned from every answer);
+// - quicker "anything new?" checks during live moments when there's no live connection, through the
+//   frame's cheap one-at-a-time `duo.pulse()` (never a full refetch, never stacking up);
 // - "at this moment" timers that re-render the screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-let best = null; // { offset, rtt }: local − server, from the quickest round trip seen
-
-/** Notes one round trip: sent at `t0`, answered at `t1` (local), the server's time `serverIso`. */
-export function noteServerTime(t0, t1, serverIso) {
-  const server = Date.parse(serverIso ?? "");
-  if (!Number.isFinite(server) || t1 < t0) return;
-  const rtt = t1 - t0;
-  const offset = (t0 + t1) / 2 - server;
-  if (!best || rtt <= best.rtt || Date.now() - best.at > 120_000) best = { offset, rtt, at: Date.now() };
-}
-
-/** How far this phone's clock is ahead of the server's (ms), when that's clearly more than noise. */
-export function clockOffset() {
-  if (!best) return 0;
-  return Math.abs(best.offset) > best.rtt / 2 + 40 ? Math.round(best.offset) : 0;
-}
 /** A server timestamp (ms) on this phone's clock. */
-export const toLocal = (serverMs) => (serverMs == null ? null : serverMs + clockOffset());
+export function useToLocal(duo) {
+  const { serverNow } = duo;
+  return useCallback((serverMs) => (serverMs == null ? null : serverMs - ((serverNow?.() ?? Date.now()) - Date.now())), [serverNow]);
+}
 
-/** `duo.move` that also learns the server's clock from the answer. */
-export function useTimedMove(duo) {
+/** While `active` and there's no live connection, ask "anything new?" every `ms` (the frame does every 2.5 s). */
+export function useQuickPoll(duo, active, ms = 700) {
+  const { pulse, live } = duo;
+  useEffect(() => {
+    if (!active || live || !pulse) return undefined;
+    const timer = setInterval(pulse, ms);
+    return () => clearInterval(timer);
+  }, [active, live, pulse, ms]);
+}
+
+/**
+ * Moves one after another: while one is on its way, the next waits (the latest one), so a tap made
+ * while a slow one is still travelling isn't dropped. Resolves with the answer, or null.
+ */
+export function useMoveQueue(duo) {
   const { move } = duo;
-  return useCallback(
+  const busy = useRef(false);
+  const waiting = useRef(null);
+  const send = useCallback(
     async (value, options) => {
-      const t0 = Date.now();
-      const next = await move(value, options);
-      if (next?.updatedAt) noteServerTime(t0, Date.now(), next.updatedAt);
-      return next;
+      if (busy.current) {
+        // Only the latest waits; an earlier waiting one is answered "not sent".
+        waiting.current?.resolve(null);
+        return new Promise((resolve) => (waiting.current = { value, options, resolve }));
+      }
+      busy.current = true;
+      try {
+        return await move(value, options);
+      } finally {
+        busy.current = false;
+        const next = waiting.current;
+        waiting.current = null;
+        if (next) send(next.value, next.options).then(next.resolve);
+      }
     },
     [move],
   );
-}
-
-/** While `active` and there's no live connection, refresh the match every `ms` (the hook polls 2.5 s). */
-export function useQuickPoll(duo, active, ms = 700) {
-  const { retry, live } = duo;
-  useEffect(() => {
-    if (!active || live) return undefined;
-    const timer = setInterval(() => document.visibilityState === "visible" && retry(), ms);
-    return () => clearInterval(timer);
-  }, [active, live, retry, ms]);
+  return send;
 }
 
 /** True once the local time reaches `at` (ms); re-renders at that moment. */
