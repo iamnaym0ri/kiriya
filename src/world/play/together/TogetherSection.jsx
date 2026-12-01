@@ -1,4 +1,4 @@
-import { Mark } from "./DuoStage.jsx";
+import { Mark, cardSays } from "./DuoStage.jsx";
 import { DUO_GAMES, KINDS } from "./registry.js";
 import { useDuoSummary } from "./useDuo.js";
 import "./together.css";
@@ -79,7 +79,7 @@ function chipFor(game, entry, { me, them, themName }) {
   const stats = entry.stats;
   if (!stats?.played) return null;
   // A game may say it its own way ("3 monsters ♡").
-  const own = game.chip?.(stats);
+  const own = cardSays(game.chip, stats);
   if (own) return { tone: "score", text: own, label: own };
   if (game.kind === "versus") {
     return {

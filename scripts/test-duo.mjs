@@ -229,6 +229,19 @@ test("A quick rematch still tells the one whose move it is", async () => {
   }
 });
 
+test("Start, cancel, start again: one ping, not one per start", async () => {
+  const live = (await look(her)).match;
+  if (live?.status === "active") await request(`me/duo/matches/${live.id}/end`, { method: "POST", cookie: her, body: {} });
+  const sent = [];
+  const send = async (_db, message, options) => sent.push({ ...message, to: options.role });
+  const at = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2030-02-01T09:00:00Z") + seconds * 1000) });
+  for (let i = 0; i < 3; i += 1) {
+    const started = await duo.startDuo(db, "admin", GAME, {}, at(i * 40));
+    await duo.endDuo(db, "admin", started.match.id, at(i * 40 + 20));
+  }
+  assert.ok(sent.filter((m) => m.to === "kiriya").length <= 1, JSON.stringify(sent.map((m) => m.title)));
+});
+
 test("A game that stores an odd score can't break the scores", async () => {
   const { schema } = await import("../server/db/schema.js").then((m) => ({ schema: m }));
   await db.insert(schema.duoMatches).values({ game: GAME, status: "done", startedBy: "kiriya", first: "kiriya", state: {}, result: { winner: "kiriya", score: "lots", won: "yes" }, finishedAt: new Date() });
