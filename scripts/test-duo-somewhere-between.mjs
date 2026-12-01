@@ -136,7 +136,8 @@ test("six rounds, taking turns, to the shared score; won at 12 or more", () => {
     assert.equal(giver, round % 2 === 0 ? "admin" : "kiriya", "givers alternate");
     state = play(state, giver, { type: "clue", text: `clue ${round + 1}` }).state;
     const line = rules.notify({ state, by: giver, to: "x", names, what: "move" });
-    assert.match(line.title, /a clue from/);
+    // fresh("admin") was started by Josh, so his opening clue carries the invite.
+    assert.match(line.title, round === 0 ? /Josh wants to play somewhere between/ : /a clue from/);
     assert.match(line.body, new RegExp(`clue ${round + 1}`));
     const target = state.secret.target;
     // Bullseye, near, outer, miss, bullseye, near: 4 + 3 + 2 + 0 + 4 + 3.
@@ -146,6 +147,7 @@ test("six rounds, taking turns, to the shared score; won at 12 or more", () => {
     const out = play(state, giver === "admin" ? "kiriya" : "admin", { type: "guess", value: guess + 0.4 });
     state = out.state;
     done = out.done ?? null;
+    if (!done) assert.equal(rules.notify({ state, by: state.giver, to: "x", names, what: "move" }), null, "a guess is quiet: the guesser writes the next clue");
     assert.equal(state.history.at(-1).guess, guess, "the dial is rounded");
     if (round < ROUNDS - 1) assert.equal(done, null);
   }
@@ -158,6 +160,24 @@ test("six rounds, taking turns, to the shared score; won at 12 or more", () => {
   assert.match(rules.notify({ state, by: "kiriya", to: "admin", names, what: "done", done: { won: false, score: 9 } }).body, /9 of 24 together/);
   assert.deepEqual(rules.end(state), { score: 16, of: 24 });
   assert.ok(IN_SYNC === 12);
+});
+
+test("notifications: the opening move carries the invite; card changes are quiet after that", () => {
+  const names = { kiriya: "Kiriya", admin: "Josh" };
+  const say = (state, by, what = "move") => rules.notify({ state, by, to: by === "kiriya" ? "admin" : "kiriya", names, what });
+  // Kiriya starts and gives first: her first move (a new card) is the invite.
+  let state = rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(4), now: 0, options: {} });
+  state = play(state, "kiriya", { type: "swap" }).state;
+  assert.deepEqual(say(state, "kiriya"), { title: "Kiriya wants to play somewhere between ♡", body: "Kiriya is thinking of a clue for you…" });
+  state = play(state, "kiriya", { type: "card", left: "tea", right: "coffee" }).state;
+  assert.equal(say(state, "kiriya"), null);
+  state = play(state, "kiriya", { type: "clue", text: "matcha latte" }).state;
+  assert.deepEqual(say(state, "kiriya"), { title: "a clue from Kiriya ♡", body: "“matcha latte” · tea ↔ coffee" });
+  // Josh starts but Kiriya gives first: the invite went at the start, saying she's first.
+  const his = rules.setup({ first: "kiriya", starter: "admin", rng: seeded(4), now: 0, options: {} });
+  assert.match(say(his, "admin", "start").body, /you give the first clue/);
+  const clued = play(his, "kiriya", { type: "clue", text: "boba" }).state;
+  assert.match(say(clued, "kiriya").title, /a clue from Kiriya/);
 });
 
 for (const name of ["DATABASE_URL", "kData_DATABASE_URL", "BLOB_READ_WRITE_TOKEN", "QSTASH_TOKEN", "VAPID_PUBLIC_KEY", "VITE_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CRON_SECRET", "OPENAI_API_KEY", "APNS_KEY", "ABLY_API_KEY", "GIPHY_API_KEY"])
@@ -243,5 +263,5 @@ test("through the API: six rounds, the target kept from the guesser on the wire,
   const target = (await look("kiriya")).match.view.target;
   match = await move("admin", (await look("admin")).match, { type: "guess", value: target > 50 ? target - 8 : target + 8 });
   const ended = await request(`me/duo/matches/${match.id}/end`, { method: "POST", cookie: cookies.admin, body: {} }).then((r) => json(r));
-  assert.deepEqual([ended.result.ended, ended.result.won, ended.result.score], ["stopped", false, 3]);
+  assert.deepEqual([ended.result.ended, ended.result.won, ended.result.score], ["stopped", null, 3]);
 });

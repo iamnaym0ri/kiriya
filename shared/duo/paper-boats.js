@@ -149,7 +149,7 @@ export default {
           phase: both ? "shoot" : "place",
           turn: both ? state.first : null,
           private: { ...state.private, [role]: { boats: tidy(move.boats) } },
-          last: { by: role, ready: true },
+          last: { by: role, what: "ready" },
         },
       };
     }
@@ -168,7 +168,7 @@ export default {
       const shots = { ...state.shots, [role]: [...state.shots[role], shot] };
       const sunk = sank ? { ...state.sunk, [target]: [...state.sunk[target], { i, ...boats[i], len: state.fleet[i] }] } : state.sunk;
       const won = sunk[target].length === state.fleet.length;
-      const next = { ...state, shots, sunk, turn: won ? null : target, last: { by: role, at, hit: shot.hit, sunk: sank ? i : null, n: shots[role].length } };
+      const next = { ...state, shots, sunk, turn: won ? null : target, last: { by: role, what: "shoot", at, hit: shot.hit, sunk: sank ? i : null, n: shots[role].length } };
       return won ? { state: next, done: { winner: role, shots: shots[role].length } } : { state: next };
     }
     illegal("that move isn’t part of paper boats");
@@ -180,13 +180,18 @@ export default {
     return { ...rest, mine: fleets?.[role] ?? null, ...(done ? { fleets } : {}) };
   },
 
+  /** The words on the other phone's notification; null when this move needn't buzz them. */
   notify({ state, by, to, names, what }) {
     const who = names?.[by] ?? "they";
     if (what === "start") return { title: `${who} wants to play paper boats ♡`, body: "fold your boats and set them on the pond" };
-    const last = state.last;
     if (what === "done") return { title: "paper boats", body: `${who} found your last boat ♡ rematch?` };
-    if (last?.ready) return { title: "paper boats ♡", body: `${who}’s boats are on the water. you throw first ♡` };
-    if (!last || last.by !== by) return undefined;
+    const last = state.last;
+    if (!last || last.by !== by) return null;
+    if (last.what === "ready") {
+      // Still folding theirs: a gentle "your turn to fold". Both ready: only the first thrower hears.
+      if (state.phase === "place") return { title: "paper boats ♡", body: `${who}’s boats are on the water ♡ fold yours?` };
+      return state.first === to ? { title: "paper boats ♡", body: `${who}’s boats are on the water. you throw first ♡` } : null;
+    }
     if (last.sunk != null) return { title: "paper boats ♡", body: `${who} sank one of your boats! your turn ♡` };
     if (last.hit) return { title: "paper boats ♡", body: `${who} hit your boat! your turn ♡` };
     return { title: "paper boats ♡", body: `${who}’s pebble went splash. your turn ♡` };

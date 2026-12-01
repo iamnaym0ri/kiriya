@@ -77,6 +77,8 @@ export default {
     chain: [],
     picked: { kiriya: false, admin: false },
     revealAt: null,
+    // The newest move ({ by, what: "pick" | "unpick" | "reveal" }), so a notification knows what happened.
+    last: null,
     private: { kiriya: { word: null }, admin: { word: null } },
   }),
 
@@ -91,7 +93,7 @@ export default {
     if (type === "unpick") {
       // Taking your word back (a typo, a better idea) is fine until theirs is in too.
       if (!state.picked[role]) illegal("you haven’t picked yet ♡");
-      return { state: { ...state, picked: { ...state.picked, [role]: false }, private: { ...state.private, [role]: { word: null } } } };
+      return { state: { ...state, picked: { ...state.picked, [role]: false }, private: { ...state.private, [role]: { word: null } }, last: { by: role, what: "unpick" } } };
     }
     if (state.picked[role]) illegal("your word is in ♡");
     const word = tidyWord(move.word);
@@ -99,13 +101,13 @@ export default {
     if (problem) illegal(problem);
     const theirs = state.private[other(role)].word;
     if (!state.picked[other(role)]) {
-      return { state: { ...state, picked: { ...state.picked, [role]: true }, private: { ...state.private, [role]: { word } } } };
+      return { state: { ...state, picked: { ...state.picked, [role]: true }, private: { ...state.private, [role]: { word } }, last: { by: role, what: "pick" } } };
     }
     const pair = { [role]: word, [other(role)]: theirs };
     const match = sameWord(pair.kiriya, pair.admin);
     const shown = { kiriya: pair.kiriya, admin: pair.admin, match };
     const chain = [...state.chain, shown];
-    const base = { ...state, chain, revealAt: now + REVEAL_MS, private: { kiriya: { word: null }, admin: { word: null } } };
+    const base = { ...state, chain, revealAt: now + REVEAL_MS, last: { by: role, what: "reveal" }, private: { kiriya: { word: null }, admin: { word: null } } };
     if (match) return { state: { ...base, picked: { kiriya: true, admin: true } }, done: { won: true, score: state.round, word: pair.kiriya } };
     if (state.round >= state.max) return { state: { ...base, picked: { kiriya: true, admin: true } }, done: { won: false, score: state.round } };
     return { state: { ...base, round: state.round + 1, picked: { kiriya: false, admin: false } } };
@@ -117,10 +119,19 @@ export default {
     return { ...rest, mine: words?.[role] ?? null };
   },
 
+  /**
+   * The words on the other phone's notification; null when this move needn't buzz them. The second
+   * word of a round always goes ("see what you both said"); a first word goes from round two on
+   * (round one's invite already asked for one); taking a word back is quiet.
+   */
   notify({ state, by, names, what, done }) {
     const who = names?.[by] ?? "they";
     if (what === "start") return { title: `${who} wants to play meet in the middle ♡`, body: "type any word, then find your way to each other" };
     if (what === "done") return { title: "meet in the middle", body: done?.won ? `you both said the same word! ♡ round ${done.score}` : "ten rounds of almost ♡ try again together?" };
-    return { title: "meet in the middle ♡", body: `${who} picked a word too. see what you both said ♡ (round ${state.chain.length})` };
+    const last = state.last;
+    if (!last || last.by !== by) return null;
+    if (last.what === "reveal") return { title: "meet in the middle ♡", body: `${who} picked a word too. see what you both said ♡` };
+    if (last.what === "pick" && state.round > 1) return { title: "meet in the middle ♡", body: `${who} picked a word ♡ what’s yours? (round ${state.round})` };
+    return null;
   },
 };

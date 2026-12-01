@@ -217,7 +217,7 @@ export default {
   kind: "fun",
   title: "somewhere between",
 
-  setup({ first, rng }) {
+  setup({ first, starter, rng }) {
     // Enough cards for six rounds and every change; none repeats within a match.
     const deck = shuffled(
       PAIRS.map((_, i) => i),
@@ -229,6 +229,10 @@ export default {
       rounds: ROUNDS,
       round: 0,
       first,
+      starter: starter ?? first,
+      // Moves so far, and the newest one ({ by, what }), so a notification knows what happened.
+      moves: 0,
+      last: null,
       giver: first,
       phase: "clue",
       card: { left, right },
@@ -266,7 +270,7 @@ export default {
         if (plain(left) === plain(right)) illegal("make the two ends different ♡");
         card = { left, right, own: role };
       }
-      return { state: { ...state, card, changes: state.changes + 1, secret: { target: randomTarget(rng), deck } } };
+      return { state: { ...state, card, changes: state.changes + 1, moves: state.moves + 1, last: { by: role, what: type }, secret: { target: randomTarget(rng), deck } } };
     }
 
     if (type === "clue") {
@@ -276,7 +280,7 @@ export default {
       if (!clue) illegal("write a little clue ♡");
       if (length(clue) > CLUE_MAX) illegal(`keep it under ${CLUE_MAX} letters ♡`);
       if (/^[\d\s.,%/+-]+$/.test(clue)) illegal("words, not numbers ♡");
-      return { state: { ...state, clue, phase: "guess", clueAt: now } };
+      return { state: { ...state, clue, phase: "guess", clueAt: now, moves: state.moves + 1, last: { by: role, what: "clue" } } };
     }
 
     if (type === "guess") {
@@ -291,13 +295,14 @@ export default {
       const history = [...state.history, entry];
       const score = state.score + points;
       const round = state.round + 1;
+      const counted = { moves: state.moves + 1, last: { by: role, what: "guess" } };
       if (round >= state.rounds) {
-        const finished = { ...state, history, score, round, phase: "done", clue: null, secret: { target: null, deck: [] } };
+        const finished = { ...state, ...counted, history, score, round, phase: "done", clue: null, secret: { target: null, deck: [] } };
         return { state: finished, done: { won: score >= IN_SYNC, score, of: MAX_POINTS } };
       }
       const { card, deck } = nextCard(state, rng);
       return {
-        state: { ...state, history, score, round, giver: other(state.giver), phase: "clue", card, changes: 0, clue: null, clueAt: null, secret: { target: randomTarget(rng), deck } },
+        state: { ...state, ...counted, history, score, round, giver: other(state.giver), phase: "clue", card, changes: 0, clue: null, clueAt: null, secret: { target: randomTarget(rng), deck } },
       };
     }
     illegal("that move isn’t part of somewhere between");
@@ -312,11 +317,22 @@ export default {
 
   end: (state) => ({ score: state.score, of: MAX_POINTS }),
 
+  /**
+   * The words on the other phone's notification; null when this move needn't buzz them. A clue
+   * always goes (it's their turn). A new card, or a guess (the guesser writes the next clue at
+   * once), stays quiet, except as the opening move, which carries the invite.
+   */
   notify({ state, by, to, names, what, done }) {
     const who = names?.[by] ?? "they";
-    if (what === "start") return { title: `${who} wants to play somewhere between ♡`, body: state.giver === to ? "you give the first clue ♡" : `${who} is thinking of a clue…` };
+    const invite = `${who} wants to play somewhere between ♡`;
+    if (what === "start") return { title: invite, body: state.giver === to ? "you give the first clue ♡" : `${who} is thinking of a clue…` };
     if (what === "done") return { title: "somewhere between", body: done?.won ? `${done.score} of ${MAX_POINTS} together, so in sync ♡` : `${done?.score ?? 0} of ${MAX_POINTS} together ♡ again?` };
-    if (state.phase === "guess" && state.giver === by) return { title: `a clue from ${who} ♡`, body: `“${state.clue}” · ${state.card.left} ↔ ${state.card.right}` };
-    return undefined;
+    const last = state.last;
+    if (!last || last.by !== by) return null;
+    const opening = state.moves === 1 && by === state.starter;
+    const card = `${state.card.left} ↔ ${state.card.right}`;
+    if (last.what === "clue") return opening ? { title: invite, body: `a clue for you: “${state.clue}” · ${card}` } : { title: `a clue from ${who} ♡`, body: `“${state.clue}” · ${card}` };
+    if (opening) return { title: invite, body: `${who} is thinking of a clue for you…` };
+    return null;
   },
 };

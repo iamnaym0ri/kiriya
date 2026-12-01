@@ -65,6 +65,22 @@ test("round one: both pick secretly; the round shows when the second word is in"
   assert.match(rules.notify({ state, by: "admin", to: "kiriya", names: { admin: "Josh" }, what: "move" }).body, /Josh picked a word too/);
 });
 
+test("notifications: the second word of a round always; a first word from round two; a take-back never", () => {
+  const names = { kiriya: "Kiriya", admin: "Josh" };
+  const say = (state, by) => rules.notify({ state, by, to: by === "kiriya" ? "admin" : "kiriya", names, what: "move" });
+  let state = fresh();
+  assert.match(rules.notify({ state, by: "kiriya", to: "admin", names, what: "start" }).title, /Kiriya wants to play meet in the middle/);
+  state = pick(state, "kiriya", "moon").state;
+  assert.equal(say(state, "kiriya"), null, "round one's invite already asked for a word");
+  state = pick(state, "admin", "cheese").state;
+  assert.match(say(state, "admin").body, /Josh picked a word too. see what you both said/);
+  state = pick(state, "admin", "crater").state;
+  assert.match(say(state, "admin").body, /Josh picked a word ♡ what’s yours\? \(round 2\)/);
+  state = play(state, "admin", { type: "unpick", round: 2 }).state;
+  assert.equal(say(state, "admin"), null);
+  assert.equal(say(state, "kiriya"), null, "never speaks for someone else's move");
+});
+
 test("every refusal, and taking a word back before theirs is in", () => {
   let state = pick(pick(fresh(), "kiriya", "pancakes").state, "admin", "ocean").state;
   refused(() => play(state, "kiriya", { type: "pick", round: 1, word: "waffle" }), /already showed/, 409);
@@ -207,6 +223,7 @@ test("through the API: words at the same moment, hidden until both are in, the b
   await send("admin", { type: "pick", round: 1, word: "x-ray" });
   await send("kiriya", { type: "pick", round: 1, word: "yo-yo" });
   const ended = await request(`me/duo/matches/${match.id}/end`, { method: "POST", cookie: cookies.kiriya, body: {} }).then((r) => json(r));
-  assert.equal(ended.result.won, false);
+  assert.equal(ended.result.ended, "stopped");
+  assert.equal(ended.result.won, null);
   assert.equal((await look("admin")).stats.best, 2);
 });
