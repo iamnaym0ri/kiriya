@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import PageLoader from "../../../shared/PageLoader.jsx";
 import GameSheet from "../games/GameSheet.jsx";
 import { useDuo } from "./useDuo.js";
@@ -56,10 +56,17 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
       </div>
     );
   else if (!duo.match) body = <Lobby duo={duo} card={card} />;
+  else if (duo.preview)
+    body = (
+      <div className="duo-lobby">
+        <p className="duo-lobby__how">just peeking ♡ her board stays hers while you look from her side.</p>
+      </div>
+    );
   else
     body = (
       <Suspense fallback={<PageLoader />}>
-        <Game duo={duo} card={card} />
+        {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
+        <Game key={duo.match.id} duo={duo} card={card} />
       </Suspense>
     );
   return (
@@ -89,7 +96,7 @@ function Players({ duo, card }) {
     </div>
   );
   return (
-    <div className="duo-players" aria-label={playersLabel(duo, team)}>
+    <div className="duo-players" role="group" aria-label={playersLabel(duo, team)}>
       {seat(me)}
       <div className="duo-players__middle" aria-hidden="true">
         {team ? (
@@ -106,9 +113,13 @@ function Players({ duo, card }) {
   );
 }
 
-function playersLabel({ me, them, names, stats, here }, team) {
-  const score = team ? (stats?.best != null ? `best together ${stats.best}` : "") : `you ${stats?.[me] ?? 0}, ${names[them]} ${stats?.[them] ?? 0}`;
-  return `${score}${here ? `. ${names[them]} is here now` : ""}`;
+function playersLabel({ me, them, names, stats, here, match, myTurn, theirTurn }, team) {
+  const parts = [];
+  if (team) parts.push(stats?.best != null ? `you and ${names[them]}, best together ${stats.best}` : `you and ${names[them]}, a team`);
+  else parts.push(`score: you ${stats?.[me] ?? 0}, ${names[them]} ${stats?.[them] ?? 0}`);
+  if (match?.status === "active") parts.push(myTurn ? "your turn" : theirTurn ? `${names[them]}’s turn` : "");
+  if (here) parts.push(`${names[them]} is here now`);
+  return parts.filter(Boolean).join(". ");
 }
 
 /** Before the first match: what it is, how to play, any options, and the start button. */
@@ -165,12 +176,28 @@ function Lobby({ duo, card }) {
 /** The bottom strip: whose turn, a nudge, the result and "again". */
 function Strip({ duo, card }) {
   const { match, names, them, me } = duo;
+  // "nudged ♡" turns back into "nudge ♡" once ten minutes have passed, even if nothing else changes.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!match?.nudgedAt) return undefined;
+    const left = Date.parse(match.nudgedAt) + NUDGE_AGAIN_MS - Date.now();
+    if (left <= 0) return undefined;
+    const timer = setTimeout(() => setTick((n) => n + 1), left + 50);
+    return () => clearTimeout(timer);
+  }, [match?.nudgedAt]);
   const themName = names[them] ?? "them";
   const custom = card.status?.(duo);
   if (duo.error) {
     return (
       <div className="duo-strip" data-tone="error" role="alert">
         <span>{duo.error}</span>
+      </div>
+    );
+  }
+  if (duo.preview) {
+    return (
+      <div className="duo-strip" data-tone="them" role="status">
+        <span className="duo-strip__line">just peeking ♡</span>
       </div>
     );
   }
@@ -225,16 +252,27 @@ function resultLine({ result, me, them, names }, card) {
 /** The ⋯ menu: how to play, and ending the game early. */
 function Menu({ duo, card, onClose }) {
   const [confirming, setConfirming] = useState(false);
+  const panel = useRef(null);
+  useEffect(() => {
+    const opener = document.activeElement;
+    panel.current?.focus({ preventScroll: true });
+    return () => opener?.focus?.({ preventScroll: true });
+  }, []);
   const themName = duo.names[duo.them] ?? "them";
   const endLabel = card.kind === "versus" ? `give up (${themName} wins)` : "end this round";
   useEffect(() => {
-    const onKey = (event) => event.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Escape closes the menu only, not the game behind it (GameSheet listens on the document too).
+    const onKey = (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return (
     <div className="duo-menu" role="dialog" aria-modal="true" aria-label="game menu" onClick={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="duo-menu__panel">
+      <div className="duo-menu__panel" ref={panel} tabIndex={-1}>
         <h3>{card.title}</h3>
         {card.how?.length > 0 && (
           <ul className="duo-lobby__how">

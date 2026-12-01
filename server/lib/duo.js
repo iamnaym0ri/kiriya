@@ -1,11 +1,11 @@
 // Play together (Josh, 2026-11-30; docs/refactor/TOGETHER.md): two-player games for Kiriya and
 // Josh, the server as referee. Each game's rules live in shared/duo/<game>.js and decide what a move
 // does; this file keeps the matches (one live match per game), turns moves made against an old board
-// away, tells the other phone something changed (Ably, channel DUO_CHANNEL), and sends a "your turn"
-// notification when the other one isn't looking at that game right now. Scores and streaks are
-// worked out from the finished matches each time, so they can't drift.
+// away, tells the other phone something changed (Ably, channel DUO_CHANNEL), and sends "your turn"
+// notifications. Scores and streaks are worked out from the finished matches each time, so they
+// can't drift.
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { schema } from "../db/client.js";
 import { DUO_RULES, duoRules } from "../../shared/duo/index.js";
 import { DuoMoveError, ROLES, other, plainView } from "../../shared/duo/kit.js";
@@ -15,19 +15,27 @@ import { DUO_CHANNEL, ablyConfigured, publish } from "./realtime.js";
 
 /** A heartbeat this recent means they have that game open right now. */
 export const HERE_MS = 30_000;
-/** At most one "your turn" notification per person per match in this long (quick live games). */
+/**
+ * Two "your turn" notifications about one match, to someone who hasn't moved in between, at least
+ * this far apart (quick live games). Moving clears it: the next one always goes.
+ */
 export const NOTIFY_GAP_MS = 90_000;
+/** "Wants to play" for the same game at most this often (start, give up, start again…). */
+export const INVITE_GAP_MS = 10 * 60_000;
 /** A nudge ("I'm waiting for you ♡") at most this often. */
 export const NUDGE_GAP_MS = 10 * 60_000;
+/** The largest move a game may send (a drawing's strokes are the big ones). */
+export const MOVE_MAX_BYTES = 64 * 1024;
 const HERE_KEY = { kiriya: "duo:here:kiriya", admin: "duo:here:admin" };
 const LAST_DONE_SHOWN_MS = 7 * 24 * 3600_000;
 
 const fail = (message, status = 400, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 function mustRules(game) {
   const rules = duoRules(game);
-  if (!rules) throw fail("That game isn’t here.", 404);
+  if (!rules) throw fail("that game isn’t here ♡", 404);
   return rules;
 }
+const notAbandoned = or(isNull(schema.duoMatches.result), sql`coalesce(${schema.duoMatches.result}->>'ended', '') <> 'abandoned'`);
 
 /** The engine's dice: [0, 1) from the system's secure random source. */
 export const secureRng = () => randomInt(0, 2 ** 47) / 2 ** 47;
@@ -40,20 +48,25 @@ export function turnColumn(value) {
 }
 export const waitingOn = (turn) => (turn === "both" ? [...ROLES] : ROLES.includes(turn) ? [turn] : []);
 
-function shape(row, role, rules) {
+/**
+ * A match as one person sees it. While Josh previews her side ("see it as kiriya"), a live match's
+ * board isn't shown at all: her view would carry her secrets (her ships, her clue's target).
+ */
+function shape(row, role, rules, { preview = false } = {}) {
   if (!row) return null;
   const done = row.status !== "active";
-  const view = (rules.view ?? plainView)(row.state, role, { done });
+  const hidden = preview && !done;
   return {
     id: row.id,
     game: row.game,
     status: row.status,
     version: row.version,
     turn: row.turn,
-    yourTurn: waitingOn(row.turn).includes(role),
+    yourTurn: !hidden && waitingOn(row.turn).includes(role),
     startedBy: row.startedBy,
     first: row.first,
-    view,
+    view: hidden ? null : (rules.view ?? plainView)(row.state, role, { done }),
+    preview: hidden || undefined,
     result: row.result ?? null,
     nudgedAt: row.nudgedAt?.toISOString?.() ?? null,
     createdAt: row.createdAt?.toISOString?.() ?? row.createdAt,
@@ -125,6 +138,7 @@ export function tally(results, kind, { lowBest = false } = {}) {
       }
     } else {
       if (result.won) stats.won += 1;
+      // A round stopped early (won: null) neither adds to the streak nor breaks it.
       stats.streak = result.won ? stats.streak + 1 : result.won === false ? 0 : stats.streak;
     }
   }
@@ -132,30 +146,43 @@ export function tally(results, kind, { lowBest = false } = {}) {
 }
 
 async function statsFor(db, games) {
+  // Only the few result fields the tally reads (a game's `done` may carry much more).
   const rows = await db
-    .select({ game: schema.duoMatches.game, result: schema.duoMatches.result })
+    .select({
+      game: schema.duoMatches.game,
+      winner: sql`${schema.duoMatches.result}->>'winner'`,
+      won: sql`${schema.duoMatches.result}->'won'`,
+      score: sql`${schema.duoMatches.result}->'score'`,
+      ended: sql`${schema.duoMatches.result}->>'ended'`,
+    })
     .from(schema.duoMatches)
     .where(and(inArray(schema.duoMatches.game, games), eq(schema.duoMatches.status, "done")))
     .orderBy(asc(schema.duoMatches.finishedAt));
   const by = Object.fromEntries(games.map((game) => [game, []]));
-  for (const row of rows) by[row.game]?.push(row.result);
+  const json = (value) => (typeof value === "string" ? JSON.parse(value) : value);
+  for (const row of rows) {
+    const won = json(row.won);
+    const score = json(row.score);
+    by[row.game]?.push({ winner: row.winner ?? null, won: typeof won === "boolean" ? won : null, score: typeof score === "number" ? score : null, ended: row.ended ?? null });
+  }
   return Object.fromEntries(games.map((game) => [game, tally(by[game], DUO_RULES[game]?.kind, { lowBest: DUO_RULES[game]?.best === "low" })]));
 }
 
 // ---------- reading ----------
 
 /** The play-together section: every game's live match (if any), scores, and where the other one is. */
-export async function duoSummary(db, role, { now = new Date() } = {}) {
+export async function duoSummary(db, role, { now = new Date(), preview = false } = {}) {
   const ids = Object.keys(DUO_RULES).filter((id) => !DUO_RULES[id].stub);
-  const live = await db.select().from(schema.duoMatches).where(eq(schema.duoMatches.status, "active"));
+  const m = schema.duoMatches;
+  const live = await db.select({ id: m.id, game: m.game, version: m.version, turn: m.turn, startedBy: m.startedBy, updatedAt: m.updatedAt }).from(m).where(eq(m.status, "active"));
   const stats = await statsFor(db, ids);
   const games = Object.fromEntries(
     ids.map((id) => {
-      const row = live.find((m) => m.game === id);
+      const row = live.find((match) => match.game === id);
       return [
         id,
         {
-          live: row ? { id: row.id, version: row.version, turn: row.turn, yourTurn: waitingOn(row.turn).includes(role), startedBy: row.startedBy, updatedAt: row.updatedAt.toISOString() } : null,
+          live: row ? { id: row.id, version: row.version, turn: row.turn, yourTurn: !preview && waitingOn(row.turn).includes(role), startedBy: row.startedBy, updatedAt: row.updatedAt.toISOString() } : null,
           stats: stats[id],
         },
       ];
@@ -165,19 +192,20 @@ export async function duoSummary(db, role, { now = new Date() } = {}) {
 }
 
 /** One game: its live match (or the last one, for a week, so the result and "again?" stay), scores and presence. */
-export async function duoGame(db, role, game, { now = new Date() } = {}) {
+export async function duoGame(db, role, game, { now = new Date(), preview = false } = {}) {
   const rules = mustRules(game);
-  const [live] = await db.select().from(schema.duoMatches).where(and(eq(schema.duoMatches.game, game), eq(schema.duoMatches.status, "active")));
+  const m = schema.duoMatches;
+  const [live] = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "active")));
   let row = live ?? null;
   if (!row) {
-    const [last] = await db.select().from(schema.duoMatches).where(and(eq(schema.duoMatches.game, game), eq(schema.duoMatches.status, "done"))).orderBy(desc(schema.duoMatches.finishedAt)).limit(1);
-    if (last && now - last.finishedAt < LAST_DONE_SHOWN_MS && last.result?.ended !== "abandoned") row = last;
+    const [last] = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "done"), notAbandoned)).orderBy(desc(m.finishedAt)).limit(1);
+    if (last && now - last.finishedAt < LAST_DONE_SHOWN_MS) row = last;
   }
   return {
     game,
     kind: rules.kind,
     me: role,
-    match: shape(row, role, rules),
+    match: shape(row, role, rules, { preview }),
     stats: (await statsFor(db, [game]))[game],
     them: theirPresence(await readHere(db), role, game, now.getTime()),
     names: await names(db),
@@ -188,8 +216,9 @@ export async function duoGame(db, role, game, { now = new Date() } = {}) {
 /** The last finished matches of a game (newest first), each as this person sees it at the end. */
 export async function duoHistory(db, role, game, { limit = 20 } = {}) {
   const rules = mustRules(game);
-  const rows = await db.select().from(schema.duoMatches).where(and(eq(schema.duoMatches.game, game), eq(schema.duoMatches.status, "done"))).orderBy(desc(schema.duoMatches.finishedAt)).limit(Math.min(50, limit));
-  return rows.filter((row) => row.result?.ended !== "abandoned").map((row) => shape(row, role, rules));
+  const m = schema.duoMatches;
+  const rows = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "done"), notAbandoned)).orderBy(desc(m.finishedAt)).limit(Math.min(50, limit));
+  return rows.map((row) => shape(row, role, rules));
 }
 
 // ---------- notifications ----------
@@ -199,17 +228,19 @@ function link(game, id) {
 }
 
 /**
- * Tells `to` about a match, unless they're looking at that game right now, or (for ordinary turns)
- * they heard about it moments ago. `force` skips the gap (a finished game, a nudge).
+ * Tells `to` about a match. Notifications don't depend on whether they're looking at the game: the
+ * app shows nothing while it's open anyway (ios KiriyaNotifications willPresent), and a heartbeat
+ * can't tell a locked phone from an open one. `gap` (ms, keyed by `slot`) keeps quick live play from
+ * buzzing over and over; a move by `to` clears their slot, so a real "your turn" always goes.
  */
-async function tell(db, { to, row, title, body, force = false, send, after, now }) {
-  const here = await readHere(db);
-  if (hereIn(here[to], row.game, now.getTime())) return false;
-  const last = Date.parse(row.notified?.[to] ?? 0);
-  if (!force && now - last < NOTIFY_GAP_MS) return false;
-  const notified = { ...(row.notified ?? {}), [to]: now.toISOString() };
-  await db.update(schema.duoMatches).set({ notified }).where(eq(schema.duoMatches.id, row.id));
-  await after(() => send(db, { title, body, navigate: link(row.game, row.id), kind: "duo", threadId: `duo-${row.game}` }, { role: to, ttlSeconds: 24 * 3600 }).catch(() => null));
+async function tell(db, { to, row, title, body, slot = to, gap = NOTIFY_GAP_MS, send, now }) {
+  const last = Date.parse(row.notified?.[slot] ?? 0);
+  if (gap && now - last < gap) return false;
+  await db
+    .update(schema.duoMatches)
+    .set({ notified: sql`${schema.duoMatches.notified} || ${JSON.stringify({ [slot]: now.toISOString() })}::jsonb` })
+    .where(eq(schema.duoMatches.id, row.id));
+  await send(db, { title, body, navigate: link(row.game, row.id), kind: "duo", threadId: `duo-${row.game}` }, { role: to, ttlSeconds: 24 * 3600 }).catch(() => null);
   return true;
 }
 
@@ -226,13 +257,19 @@ function endingLine(result, to, byName, toName) {
 
 // ---------- changing ----------
 
-/** Starts a new match of `game` (or answers with the live one, if there is one). */
+/**
+ * Starts a new match of `game` (or answers with the live one, if there is one). The other one hears
+ * "wants to play" now, unless the starter moves first: then the invite rides on that first move
+ * ("…wants to play · your move"), so one notification arrives instead of two.
+ */
 export async function startDuo(db, role, game, input = {}, { now = new Date(), rng = secureRng, send = sendToSubscribers, after = (task) => task() } = {}) {
   const rules = mustRules(game);
-  const [live] = await db.select({ id: schema.duoMatches.id }).from(schema.duoMatches).where(and(eq(schema.duoMatches.game, game), eq(schema.duoMatches.status, "active")));
+  const m = schema.duoMatches;
+  const [live] = await db.select({ id: m.id }).from(m).where(and(eq(m.game, game), eq(m.status, "active")));
   if (live) return { ...(await duoGame(db, role, game, { now })), existing: true };
-  const [previous] = await db.select({ first: schema.duoMatches.first }).from(schema.duoMatches).where(eq(schema.duoMatches.game, game)).orderBy(desc(schema.duoMatches.createdAt)).limit(1);
   // Turns alternate: whoever didn't go first last time goes first now (the starter, the first time).
+  // A match given up before anyone moved doesn't count.
+  const [previous] = await db.select({ first: m.first }).from(m).where(and(eq(m.game, game), notAbandoned)).orderBy(desc(m.createdAt)).limit(1);
   const first = previous ? other(previous.first) : role;
   let state;
   try {
@@ -242,30 +279,28 @@ export async function startDuo(db, role, game, input = {}, { now = new Date(), r
     throw error;
   }
   const turn = turnColumn(rules.turn(state));
-  const [row] = await db
-    .insert(schema.duoMatches)
-    .values({ game, status: "active", startedBy: role, first, state, turn, version: 0, createdAt: now, updatedAt: now })
-    .onConflictDoNothing()
-    .returning();
+  const [row] = await db.insert(m).values({ game, status: "active", startedBy: role, first, state, turn, version: 0, createdAt: now, updatedAt: now }).onConflictDoNothing().returning();
   // The other phone started one in the same moment: theirs it is.
   if (!row) return { ...(await duoGame(db, role, game, { now })), existing: true };
-  await publish("duo", { game, id: row.id, version: row.version, turn: row.turn, status: row.status, by: role, what: "start" }, DUO_CHANNEL);
-  const who = await names(db);
   const to = other(role);
-  const yourMove = waitingOn(turn).includes(to);
-  const custom = rules.notify?.({ state, by: role, to, names: who, what: "start" });
-  if (custom !== null) {
+  const waiting = waitingOn(turn);
+  await after(async () => {
+    await publish("duo", { game, id: row.id, version: row.version, turn: row.turn, status: row.status, by: role, what: "start" }, DUO_CHANNEL);
+    if (waiting.length === 1 && waiting[0] === role) return; // told with the first move
+    const who = await names(db);
+    const custom = rules.notify?.({ state, by: role, to, names: who, what: "start" });
+    if (custom === null) return;
     await tell(db, {
       to,
       row,
+      slot: `${to}:invite`,
+      gap: INVITE_GAP_MS,
       title: custom?.title ?? `${who[role]} wants to play ${rules.title} ♡`,
-      body: custom?.body ?? (yourMove ? "your move, come play" : `${who[role]} goes first, come watch`),
-      force: true,
+      body: custom?.body ?? (waiting.includes(to) && waiting.length === 1 ? "your move, come play" : "come play ♡"),
       send,
-      after,
       now,
     });
-  }
+  });
   return duoGame(db, role, game, { now });
 }
 
@@ -274,15 +309,16 @@ export async function startDuo(db, role, game, input = {}, { now = new Date(), r
  * since, the move is turned away (409) with the latest board, so nothing is ever overwritten.
  */
 export async function moveDuo(db, role, id, input = {}, { now = new Date(), rng = secureRng, send = sendToSubscribers, after = (task) => task() } = {}) {
-  let [row] = await db.select().from(schema.duoMatches).where(eq(schema.duoMatches.id, id));
-  if (!row) throw fail("That game isn’t here any more.", 404);
+  const m = schema.duoMatches;
+  let [row] = await db.select().from(m).where(eq(m.id, id));
+  if (!row) throw fail("that game isn’t here any more ♡", 404);
   const rules = mustRules(row.game);
   const latest = async () => (await duoGame(db, role, row.game, { now })).match;
   // Games whose two players act on their own corners at the same time (`concurrent: true`, e.g.
   // each playing their own round) take a move against any board; the rules check it still fits.
   for (let attempt = 0; ; attempt += 1) {
-    if (row.status !== "active") throw fail("That game has finished ♡", 409, { match: await latest() });
-    if (input?.version !== row.version && !rules.concurrent) throw fail("The board changed, have a look ♡", 409, { match: await latest() });
+    if (row.status !== "active") throw fail("that game has finished ♡", 409, { match: await latest() });
+    if (input?.version !== row.version && !rules.concurrent) throw fail("the board changed, have a look ♡", 409, { match: await latest() });
     let outcome;
     try {
       outcome = rules.move(row.state, { role, move: input?.move ?? null, rng, now: now.getTime() });
@@ -295,27 +331,37 @@ export async function moveDuo(db, role, id, input = {}, { now = new Date(), rng 
     const turn = done ? null : turnColumn(rules.turn(state));
     const result = done ? { ...done, coop: rules.kind !== "versus" } : null;
     const [saved] = await db
-      .update(schema.duoMatches)
-      .set({ state, turn, version: row.version + 1, updatedAt: now, ...(done ? { status: "done", result, finishedAt: now } : {}) })
-      .where(and(eq(schema.duoMatches.id, id), eq(schema.duoMatches.version, row.version), eq(schema.duoMatches.status, "active")))
+      .update(m)
+      // Their move clears their notification slot: the next "your turn" to them always goes.
+      .set({ state, turn, version: row.version + 1, updatedAt: now, notified: sql`${m.notified} - ${role}`, ...(done ? { status: "done", result, finishedAt: now } : {}) })
+      .where(and(eq(m.id, id), eq(m.version, row.version), eq(m.status, "active")))
       .returning();
     if (!saved) {
-      if (!rules.concurrent || attempt >= 4) throw fail("The board changed, have a look ♡", 409, { match: await latest() });
-      [row] = await db.select().from(schema.duoMatches).where(eq(schema.duoMatches.id, id));
+      if (!rules.concurrent || attempt >= 4) throw fail("the board changed, have a look ♡", 409, { match: await latest() });
+      [row] = await db.select().from(m).where(eq(m.id, id));
       continue;
     }
-    await publish("duo", { game: row.game, id, version: saved.version, turn: saved.turn, status: saved.status, by: role, what: done ? "done" : "move" }, DUO_CHANNEL);
-
-    const to = other(role);
-    const who = await names(db);
-    const custom = rules.notify?.({ state, by: role, to, names: who, what: done ? "done" : "move", done: result });
-    if (custom !== null) {
+    const previous = row;
+    await after(async () => {
+      await publish("duo", { game: previous.game, id, version: saved.version, turn: saved.turn, status: saved.status, by: role, what: done ? "done" : "move" }, DUO_CHANNEL);
+      const to = other(role);
+      const who = await names(db);
+      const custom = rules.notify?.({ state, by: role, to, names: who, what: done ? "done" : "move", done: result });
+      if (custom === null) return;
       if (done) {
-        await tell(db, { to, row: saved, title: custom?.title ?? rules.title, body: custom?.body ?? endingLine(result, to, who[role], who[to]), force: true, send, after, now });
-      } else if (waitingOn(turn).includes(to) && !waitingOn(row.turn).includes(to)) {
-        await tell(db, { to, row: saved, title: custom?.title ?? `${rules.title} ♡`, body: custom?.body ?? `${who[role]} played, your turn`, send, after, now });
+        await tell(db, { to, row: saved, gap: 0, title: custom?.title ?? rules.title, body: custom?.body ?? endingLine(result, to, who[role], who[to]), send, now });
+        return;
       }
-    }
+      const theirTurnNow = waitingOn(turn).includes(to) && !waitingOn(previous.turn).includes(to);
+      // The starter's first move carries the invite (startDuo held it back).
+      const opening = previous.version === 0 && role === previous.startedBy && previous.turn === role;
+      if (opening) {
+        await tell(db, { to, row: saved, slot: `${to}:invite`, gap: INVITE_GAP_MS, title: custom?.title ?? `${who[role]} wants to play ${rules.title} ♡`, body: custom?.body ?? `${who[role]} went first, your move`, send, now });
+      } else if (custom || theirTurnNow) {
+        // A game's own words (e.g. "she played her round") go out even when the turn didn't change hands.
+        await tell(db, { to, row: saved, title: custom?.title ?? `${rules.title} ♡`, body: custom?.body ?? `${who[role]} played, your turn`, send, now });
+      }
+    });
     return shape(saved, role, rules);
   }
 }
@@ -326,42 +372,55 @@ export async function moveDuo(db, role, id, input = {}, { now = new Date(), rng 
  * moved in disappears without counting.
  */
 export async function endDuo(db, role, id, { now = new Date(), send = sendToSubscribers, after = (task) => task() } = {}) {
-  const [row] = await db.select().from(schema.duoMatches).where(eq(schema.duoMatches.id, id));
-  if (!row) throw fail("That game isn’t here any more.", 404);
-  const rules = mustRules(row.game);
-  if (row.status !== "active") return shape(row, role, rules);
-  const untouched = row.version === 0;
-  const scored = rules.end?.(row.state, { role }) ?? {};
-  const result = untouched
-    ? { winner: null, ended: "abandoned", coop: rules.kind !== "versus" }
-    : rules.kind === "versus"
-      ? { winner: other(role), ended: "resigned", coop: false, ...scored }
-      : { winner: null, ended: "stopped", coop: true, won: false, ...scored };
-  const [saved] = await db
-    .update(schema.duoMatches)
-    .set({ status: "done", turn: null, result, finishedAt: now, updatedAt: now, version: row.version + 1 })
-    .where(and(eq(schema.duoMatches.id, id), eq(schema.duoMatches.status, "active")))
-    .returning();
-  if (!saved) return (await duoGame(db, role, row.game, { now })).match;
-  await publish("duo", { game: row.game, id, version: saved.version, turn: null, status: "done", by: role, what: "end" }, DUO_CHANNEL);
-  if (!untouched) {
-    const who = await names(db);
-    const to = other(role);
-    await tell(db, { to, row: saved, title: rules.title, body: endingLine(result, to, who[role], who[to]), force: true, send, after, now });
+  const m = schema.duoMatches;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const [row] = await db.select().from(m).where(eq(m.id, id));
+    if (!row) throw fail("that game isn’t here any more ♡", 404);
+    const rules = mustRules(row.game);
+    if (row.status !== "active") return shape(row, role, rules);
+    const untouched = row.version === 0;
+    const scored = rules.end?.(row.state, { role }) ?? {};
+    const result = untouched
+      ? { winner: null, ended: "abandoned", coop: rules.kind !== "versus" }
+      : rules.kind === "versus"
+        ? { winner: other(role), ended: "resigned", coop: false, ...scored }
+        : { winner: null, ended: "stopped", coop: true, won: null, ...scored };
+    const [saved] = await db
+      .update(m)
+      .set({ status: "done", turn: null, result, finishedAt: now, updatedAt: now, version: row.version + 1 })
+      .where(and(eq(m.id, id), eq(m.status, "active"), eq(m.version, row.version)))
+      .returning();
+    // A move landed in between: look again, with the board as it is now.
+    if (!saved) continue;
+    await after(async () => {
+      await publish("duo", { game: row.game, id, version: saved.version, turn: null, status: "done", by: role, what: "end" }, DUO_CHANNEL);
+      if (untouched) return;
+      const who = await names(db);
+      const to = other(role);
+      await tell(db, { to, row: saved, gap: 0, title: rules.title, body: endingLine(result, to, who[role], who[to]), send, now });
+    });
+    return shape(saved, role, rules);
   }
-  return shape(saved, role, rules);
+  throw fail("the board changed, have a look ♡", 409);
 }
 
 /** "I'm waiting for you ♡": a gentle push to the one whose move it is, at most every ten minutes. */
 export async function nudgeDuo(db, role, id, { now = new Date(), send = sendToSubscribers, after = (task) => task() } = {}) {
-  const [row] = await db.select().from(schema.duoMatches).where(eq(schema.duoMatches.id, id));
-  if (!row || row.status !== "active") throw fail("That game has finished ♡", 409);
+  const m = schema.duoMatches;
+  const [row] = await db.select().from(m).where(eq(m.id, id));
+  if (!row || row.status !== "active") throw fail("that game has finished ♡", 409);
   const rules = mustRules(row.game);
   const to = other(role);
-  if (!waitingOn(row.turn).includes(to)) throw fail("It’s your move ♡", 409);
-  if (row.nudgedAt && now - row.nudgedAt < NUDGE_GAP_MS) throw fail("You nudged a moment ago ♡", 429);
+  if (!waitingOn(row.turn).includes(to)) throw fail("it’s your move ♡", 409);
+  if (row.nudgedAt && now - row.nudgedAt < NUDGE_GAP_MS) throw fail("you nudged a moment ago ♡", 429);
+  const [saved] = await db
+    .update(m)
+    .set({ nudgedAt: now })
+    .where(and(eq(m.id, id), or(isNull(m.nudgedAt), sql`${m.nudgedAt} < ${new Date(now - NUDGE_GAP_MS)}`)))
+    .returning();
+  if (!saved) throw fail("you nudged a moment ago ♡", 429);
   const who = await names(db);
-  const [saved] = await db.update(schema.duoMatches).set({ nudgedAt: now }).where(eq(schema.duoMatches.id, id)).returning();
-  const sent = await tell(db, { to, row: saved, title: `${who[role]} is waiting for you ♡`, body: `your move in ${rules.title}`, force: true, send, after, now });
-  return { nudged: true, sent, nudgedAt: now.toISOString() };
+  await after(() => tell(db, { to, row: saved, gap: 0, title: `${who[role]} is waiting for you ♡`, body: `your move in ${rules.title}`, send, now }));
+  return { nudged: true, nudgedAt: now.toISOString() };
 }
+
