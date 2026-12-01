@@ -12,6 +12,11 @@ import "./between.css";
 // swings in and the points pop. Six rounds, one shared score. While you're both here, the clue-giver
 // watches the guesser's needle wander (a live signal; the game never needs it).
 
+/**
+ * Buttons beside a text field don't take the focus when pressed: the field keeps it until the move
+ * is in, so the frame's strip (hidden while typing) doesn't pop back and shift the button mid-tap.
+ */
+const keepFocus = (event) => event.preventDefault();
 const PALETTES = [
   ["#bfe0ff", "#ffc6d9"],
   ["#c6efd9", "#ddcffb"],
@@ -121,10 +126,10 @@ function ClueWriter({ duo, view, own, setOwn }) {
           <input className="sb-field" value={own.right} maxLength={SIDE_MAX} onChange={(e) => setOwn({ ...own, right: e.target.value })} placeholder="the other" aria-label="the other end" autoCapitalize="none" autoComplete="off" enterKeyHint="done" />
         </div>
         <div className="sb-own__row">
-          <button type="button" className="duo-button duo-button--soft sb-small" onClick={() => setOwn(null)}>
+          <button type="button" className="duo-button duo-button--soft sb-small" onMouseDown={keepFocus} onClick={() => setOwn(null)}>
             cancel
           </button>
-          <button type="submit" className="duo-button sb-small" disabled={duo.pending}>
+          <button type="submit" className="duo-button sb-small" onMouseDown={keepFocus} disabled={duo.pending}>
             use our card ♡
           </button>
         </div>
@@ -145,7 +150,7 @@ function ClueWriter({ duo, view, own, setOwn }) {
           autoComplete="off"
           enterKeyHint="send"
         />
-        <button type="submit" className="duo-button sb-send" disabled={!text.trim() || duo.pending}>
+        <button type="submit" className="duo-button sb-send" onMouseDown={keepFocus} disabled={!text.trim() || duo.pending}>
           send ♡
         </button>
       </form>

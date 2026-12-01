@@ -12,6 +12,11 @@ import "./middle.css";
 // both sides, and the chain grows down the screen as a little path that narrows toward the middle.
 // When you meet, the word blooms. While you're both here: "josh is typing…" (a live signal).
 
+/**
+ * Buttons beside a text field don't take the focus when pressed: the field keeps it until the move
+ * is in, so the frame's strip (hidden while typing) doesn't pop back and shift the button mid-tap.
+ */
+const keepFocus = (event) => event.preventDefault();
 const LINES = ["ooh, closer ♡", "hmm, interesting…", "getting warmer ♡", "so close!", "almost there ✨", "ooh, nearly ♡", "you two ♡", "warmer… warmer…", "one more ♡"];
 const COUNT_MS = 700;
 /** Names as written (Kiriya, Josh). */
@@ -280,7 +285,7 @@ export default function Game({ duo }) {
             spellCheck
             enterKeyHint="send"
           />
-          <button type="submit" className="duo-button mim-send" disabled={!text.trim() || duo.pending}>
+          <button type="submit" className="duo-button mim-send" onMouseDown={keepFocus} disabled={!text.trim() || duo.pending}>
             lock in ♡
           </button>
         </div>
