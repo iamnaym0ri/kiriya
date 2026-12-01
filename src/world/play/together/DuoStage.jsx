@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageLoader from "../../../shared/PageLoader.jsx";
 import { haptic } from "../../../lib/native.js";
 import GameSheet from "../games/GameSheet.jsx";
@@ -86,10 +86,12 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
     );
   else
     body = (
-      <Suspense fallback={<PageLoader />}>
-        {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
-        <Game key={duo.match.id} duo={room} card={card} />
-      </Suspense>
+      <GameGuard key={duo.match.id} game={card.id}>
+        <Suspense fallback={<PageLoader />}>
+          {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
+          <Game duo={room} card={card} />
+        </Suspense>
+      </GameGuard>
     );
   const playing = Boolean(duo.match) && !duo.preview && !duo.loading && !duo.failed;
   return (
@@ -113,6 +115,40 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
   );
+}
+
+/**
+ * A game that breaks (a bad saved draft, an unexpected board) only breaks its own board, never the
+ * whole app: a gentle note and "try again", which remounts it.
+ */
+class GameGuard extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { broken: false };
+  }
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+  componentDidCatch(error) {
+    console.error(`duo game ${this.props.game} broke:`, error);
+    // Whatever the game kept on this phone for itself may be what broke it.
+    try {
+      for (const key of Object.keys(localStorage)) if (key.startsWith(`kiriya-duo-draft:`) || key.startsWith(`kiriya-duo:${this.props.game}:`)) localStorage.removeItem(key);
+    } catch {
+      // Storage unavailable.
+    }
+  }
+  render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <div className="duo-lobby">
+        <p className="duo-lobby__note">something went wobbly on this board ♡</p>
+        <button type="button" className="duo-button" onClick={() => this.setState({ broken: false })}>
+          try again
+        </button>
+      </div>
+    );
+  }
 }
 
 /**

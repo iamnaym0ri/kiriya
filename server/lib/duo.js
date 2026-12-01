@@ -296,11 +296,13 @@ export async function startDuo(db, role, game, input = {}, { now = new Date(), r
   if (live) return { ...(await duoGame(db, role, game, { now })), existing: true };
   // Turns alternate: whoever didn't go first last time goes first now (the starter, the first time).
   // A match given up before anyone moved doesn't count.
-  const [previous] = await db.select({ first: m.first }).from(m).where(and(eq(m.game, game), notAbandoned)).orderBy(desc(m.createdAt)).limit(1);
+  const [previous] = await db.select({ first: m.first, state: m.state, result: m.result, status: m.status }).from(m).where(and(eq(m.game, game), notAbandoned)).orderBy(desc(m.createdAt)).limit(1);
   const first = previous ? other(previous.first) : role;
   let state;
   try {
-    state = rules.setup({ first, starter: role, rng, now: now.getTime(), options: input?.options ?? {} });
+    // `previous` (the last finished match's state and result) lets a game carry something over,
+    // e.g. who drew last, so the next run starts with the other one. Server side only.
+    state = rules.setup({ first, starter: role, rng, now: now.getTime(), options: input?.options ?? {}, previous: previous && previous.status === "done" ? { first: previous.first, state: previous.state, result: previous.result } : null });
   } catch (error) {
     if (error instanceof DuoMoveError) throw fail(error.message, error.status ?? 400);
     throw error;
