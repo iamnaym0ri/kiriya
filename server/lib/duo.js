@@ -344,7 +344,8 @@ export async function endDuo(db, role, id, { now = new Date(), send = sendToSubs
     .returning();
   if (!saved) return (await duoGame(db, role, row.game, { now })).match;
   await publish("duo", { game: row.game, id, version: saved.version, turn: null, status: "done", by: role, what: "end" }, DUO_CHANNEL);
-  if (!untouched) {
+  // (A match the rules call abandoned, e.g. nobody really played yet, ends without a notification.)
+  if (!untouched && result.ended !== "abandoned") {
     const who = await names(db);
     const to = other(role);
     await tell(db, { to, row: saved, title: rules.title, body: endingLine(result, to, who[role], who[to]), force: true, send, after, now });
