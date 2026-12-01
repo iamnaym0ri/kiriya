@@ -10,6 +10,8 @@ export default {
   order: 70,
   title: "meet in the middle",
   Icon,
+  // Prompt + chain + your word: about as tall as the other boards, so it ends where theirs do.
+  maxHeight: "calc(56vw + 330px)",
   blurb: "find the same word together ♡",
   how: ["you both type any word in secret, then both show", "now each types a word between those two: show again, and again", "say the same word to win. fewer steps is better"],
   /** The headline once it's over: steps, not points. */

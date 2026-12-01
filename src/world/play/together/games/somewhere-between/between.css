@@ -107,7 +107,7 @@
 }
 .sb-progress__round i {
   font-style: normal;
-  opacity: 0.6;
+  color: var(--theme-muted, #7a6583);
 }
 .sb-progress__score {
   color: var(--theme-muted, #7a6583);
