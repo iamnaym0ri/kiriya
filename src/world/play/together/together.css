@@ -379,9 +379,8 @@
   display: block;
   margin-bottom: 2px;
   color: var(--theme-muted, #7a6583);
-  font: 600 11px/1.2 var(--font-ui);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font: 600 12px/1.2 var(--font-ui);
+  letter-spacing: 0.02em;
 }
 .duo-headline__face {
   font: 500 0.62em/1 var(--font-ui);
