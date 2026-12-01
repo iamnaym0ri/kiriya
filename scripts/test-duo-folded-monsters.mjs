@@ -1,0 +1,305 @@
+// folded monsters (docs/refactor/TOGETHER.md): the rules (every move, every refusal, nobody seeing a
+// part before the unfold except the strip past the fold, names shown together), the fold cutting
+// (clipBand, joinMarks in shared/duo/drawing.js), a whole monster, and one through the real API.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { randomBytes } from "node:crypto";
+import rules, { LIMITS, NAME_MAX, PANEL, PARTS, STRIP, cleanName } from "../shared/duo/folded-monsters.js";
+import { DuoMoveError } from "../shared/duo/kit.js";
+import { ERASER, clipBand, decodeStroke, encodeStroke, joinMarks } from "../shared/duo/drawing.js";
+
+const refuses = (fn, pattern) =>
+  assert.throws(fn, (error) => {
+    assert.ok(error instanceof DuoMoveError, `expected a refusal, got ${error}`);
+    if (pattern) assert.match(error.message, pattern);
+    return true;
+  });
+const play = (state, role, move) => rules.move(state, { role, move, rng: Math.random, now: Date.now() });
+const view = (state, role, done = false) => rules.view(state, role, { done });
+const stroke = (points, ink = 0, size = 0) => encodeStroke({ ink, size, gapMs: 200, points: points.map(([x, y], i) => [x, y, i * 20]) });
+
+/** A head: two eyes high up (secret), and a neck that runs down past the fold to the bottom edge. */
+const EYES = [stroke([[300, 200], [320, 210], [340, 200]], 0, 1), stroke([[600, 200], [620, 210], [640, 200]], 1, 1)];
+const NECK = [stroke([[400, 500], [400, 640], [410, 700], [420, PANEL]], 3), stroke([[600, 500], [600, 650], [590, PANEL + 20]], 3)];
+const head = () => [...EYES, ...NECK];
+const body = () => [stroke([[420, 0], [380, 300], [400, 600], [430, PANEL]], 2), stroke([[590, 0], [640, 300], [600, 700], [560, PANEL]], 2), stroke([[500, 300], [500, 300]], 4, 1)];
+const legs = () => [stroke([[430, 0], [420, 400], [380, 700]], 5), stroke([[560, 0], [580, 400], [620, 700]], 5)];
+
+/** Every point of every strip sits inside the strip, and nothing of a part's secret top shows. */
+function assertFolded(state) {
+  for (const role of ["kiriya", "admin"]) {
+    const seen = view(state, role);
+    assert.equal(seen.parts, null, `${role} can't see any part before the unfold`);
+    assert.equal(seen.names, null);
+    assert.equal(seen.secret, undefined);
+    const text = JSON.stringify(seen);
+    for (const part of state.secret.parts) for (const secret of part) assert.ok(!text.includes(JSON.stringify(secret)), `${role}'s view carries a whole stroke`);
+    for (const strip of seen.strips) for (const piece of strip) for (const [x, y] of decodeStroke(piece).points) assert.ok(y >= 0 && y <= STRIP && Number.isInteger(x), `a strip point at y ${y}`);
+  }
+}
+
+// ---------- the fold ----------
+
+test("The strip past the fold: lines cut exactly at the fold, nothing from above it", () => {
+  const top = PANEL - STRIP;
+  const band = clipBand(head(), top, PANEL);
+  assert.equal(band.length, 2, "the eyes are above the fold; only the neck's two lines show");
+  const left = decodeStroke(band[0]).points.map(([x, y]) => [x, y]);
+  // The first segment (400,500)→(400,640) crosses the fold at y = 660? No: 640 < 660, so the line
+  // enters the strip on the next segment (400,640)→(410,700), at x = 400 + 10 * (20 / 60) ≈ 403.
+  assert.deepEqual(left[0], [403, 0]);
+  assert.deepEqual(left.at(-1), [420, STRIP]);
+  const right = decodeStroke(band[1]).points.map(([x, y]) => [x, y]);
+  assert.equal(right[0][1], 0);
+  assert.equal(right.at(-1)[1], STRIP, "a line running off the bottom is cut at the edge");
+  for (const piece of band) for (const [, , t] of decodeStroke(piece).points) assert.equal(t, 0, "no timing survives the fold");
+  // A dot in the strip stays a dot; a dot above it is gone; a line along the fold stays.
+  assert.equal(clipBand([stroke([[200, 700]])], top, PANEL).length, 1);
+  assert.equal(clipBand([stroke([[200, 100]])], top, PANEL).length, 0);
+  assert.equal(clipBand([stroke([[100, top], [900, top]])], top, PANEL).length, 1);
+  // In, out and back in again: two pieces.
+  const wiggle = clipBand([stroke([[100, 700], [200, 400], [300, 700]])], top, PANEL);
+  assert.equal(wiggle.length, 2);
+  // The eraser comes along (it rubs out in the strip too).
+  assert.equal(decodeStroke(clipBand([encodeStroke({ ink: ERASER, size: 1, points: [[100, 700, 0], [200, 720, 10]] })], top, PANEL)[0]).eraser, true);
+});
+
+test("Join marks: where ink reaches the fold, merged when close, in the ink's colour", () => {
+  const band = clipBand(head(), PANEL - STRIP, PANEL);
+  const marks = joinMarks(band, STRIP);
+  assert.equal(marks.length, 2);
+  assert.ok(marks[0].x >= 410 && marks[0].x <= 425);
+  assert.equal(marks[0].ink, 3);
+  assert.ok(marks[1].x > 560);
+  assert.deepEqual(joinMarks(clipBand([stroke([[100, 700], [300, 720]])], PANEL - STRIP, PANEL), STRIP), [], "lines that stop short of the edge get no mark");
+  assert.equal(joinMarks([stroke([[100, 90], [130, 90]]), stroke([[140, 88], [150, 90]])], STRIP).length, 1, "touches close together are one mark");
+});
+
+test("Names are tidied and kept short", () => {
+  assert.equal(cleanName("  sir   wobbles \n"), "sir wobbles");
+  assert.equal(cleanName("x".repeat(40)).length, NAME_MAX);
+  assert.equal([...cleanName("🐙".repeat(30))].length, NAME_MAX, "emoji count as one");
+  assert.equal(cleanName(42), "");
+  assert.equal(cleanName("\u0000\u0007"), "");
+});
+
+// ---------- the rules ----------
+
+test("Setup: the starter draws the head and the legs, the partner the body", () => {
+  const state = rules.setup({ first: "admin", starter: "kiriya" });
+  assert.deepEqual(state.order, ["admin", "kiriya", "admin"]);
+  assert.equal(rules.turn(state), "admin");
+  assertFolded(state);
+});
+
+test("Drawing a part: only whose turn it is, only that part, only a real drawing", () => {
+  let state = rules.setup({ first: "kiriya" });
+  refuses(() => play(state, "admin", { type: "draw", part: 0, strokes: head() }), /drawing the head/);
+  refuses(() => play(state, "kiriya", { type: "draw", part: 1, strokes: head() }), /already drawn/);
+  refuses(() => play(state, "kiriya", { type: "draw", strokes: head() }), /already drawn/);
+  refuses(() => play(state, "kiriya", { type: "draw", part: 0, strokes: [] }), /draw something first/);
+  refuses(() => play(state, "kiriya", { type: "draw", part: 0, strokes: [[0, 0, 10, PANEL + 200]] }), /didn’t come through/, "off the bottom of a part");
+  refuses(() => play(state, "kiriya", { type: "draw", part: 0, strokes: Array.from({ length: LIMITS.strokes + 1 }, () => [0, 0, 5, 5]) }), /too big to post ♡/);
+  refuses(() => play(state, "kiriya", { type: "draw", part: 0, strokes: [stroke(Array.from({ length: LIMITS.points + 1 }, (_, i) => [i % 1000, (i * 7) % PANEL]))] }), /too big to post ♡/);
+  refuses(() => play(state, "kiriya", { type: "name", name: "bob" }), /finish the monster first/);
+  refuses(() => play(state, "kiriya", { type: "scribble" }), /isn’t a folded monsters move/);
+  refuses(() => play(state, "kiriya", undefined), /isn’t a folded monsters move/);
+  const outcome = play(state, "kiriya", { type: "draw", part: 0, strokes: head() });
+  assert.equal(outcome.done, undefined);
+  state = outcome.state;
+  assert.equal(state.part, 1);
+  assert.equal(rules.turn(state), "admin");
+  assert.equal(state.strips.length, 1);
+  assertFolded(state);
+  // The same head sent twice (a double tap, a slow network) is turned away, not drawn twice.
+  refuses(() => play(state, "kiriya", { type: "draw", part: 0, strokes: head() }), /already drawn/);
+  refuses(() => play(state, "kiriya", { type: "draw", part: 1, strokes: body() }), /drawing the body/);
+});
+
+test("A whole monster: folded until the legs, then both name it; names show together", () => {
+  let state = rules.setup({ first: "admin" });
+  state = play(state, "admin", { type: "draw", part: 0, strokes: head() }).state;
+  assertFolded(state);
+  state = play(state, "kiriya", { type: "draw", part: 1, strokes: body() }).state;
+  assertFolded(state);
+  assert.equal(rules.turn(state), "admin");
+  assert.equal(state.strips.length, 2);
+  const { state: drawn, done } = play(state, "admin", { type: "draw", part: 2, strokes: legs() });
+  assert.equal(done, undefined, "not done until it's named");
+  state = drawn;
+  assert.equal(state.phase, "name");
+  assert.deepEqual(state.strips, [], "no strips needed once it unfolds");
+  assert.deepEqual(rules.turn(state).sort(), ["admin", "kiriya"]);
+  // Unfolded for both now.
+  for (const role of ["kiriya", "admin"]) assert.deepEqual(view(state, role).parts, [head(), body(), legs()]);
+  refuses(() => play(state, "admin", { type: "draw", part: 3, strokes: legs() }), /give it a name/);
+  refuses(() => play(state, "kiriya", { type: "name", name: "   " }), /give it a name/);
+  refuses(() => play(state, "kiriya", { type: "name" }), /give it a name/);
+  state = play(state, "kiriya", { type: "name", name: "  lady   noodle  " }).state;
+  assert.deepEqual(rules.turn(state), ["admin"]);
+  assert.equal(view(state, "kiriya").myName, "lady noodle");
+  assert.equal(view(state, "admin").myName, null);
+  assert.ok(!JSON.stringify(view(state, "admin")).includes("noodle"), "her name stays hidden until his is in");
+  assert.deepEqual(view(state, "admin").named, { kiriya: true, admin: false });
+  // She can change hers before he names it.
+  state = play(state, "kiriya", { type: "name", name: "lady mochi" }).state;
+  assert.equal(view(state, "kiriya").myName, "lady mochi");
+  const finished = play(state, "admin", { type: "name", name: "sir wobbles the third of his name" });
+  assert.deepEqual(finished.done, { won: true, names: { kiriya: "lady mochi", admin: "sir wobbles the third of" } }, "cut at 24 characters, tidy at the end");
+  assert.equal(rules.turn(finished.state), null);
+  const end = view(finished.state, "kiriya", true);
+  assert.deepEqual(end.names, finished.done.names);
+  assert.equal(end.parts.length, PARTS.length);
+});
+
+test("Ending early: a finished creature still counts (with any names); an unfinished one doesn't", () => {
+  let state = rules.setup({ first: "kiriya" });
+  assert.deepEqual(rules.end(state, { role: "kiriya" }), { won: false });
+  state = play(state, "kiriya", { type: "draw", part: 0, strokes: head() }).state;
+  state = play(state, "admin", { type: "draw", part: 1, strokes: body() }).state;
+  state = play(state, "kiriya", { type: "draw", part: 2, strokes: legs() }).state;
+  state = play(state, "admin", { type: "name", name: "blob" }).state;
+  assert.deepEqual(rules.end(state, { role: "kiriya" }), { won: true, names: { kiriya: null, admin: "blob" } });
+});
+
+test("Notifications: whose part, the finished monster, the name — never a part's drawing", () => {
+  const names = { kiriya: "Kiriya", admin: "Josh" };
+  let state = rules.setup({ first: "kiriya" });
+  assert.match(rules.notify({ state, by: "kiriya", to: "admin", names, what: "start" }).body, /Kiriya is drawing a head/);
+  assert.match(rules.notify({ state, by: "admin", to: "kiriya", names, what: "start" }).body, /you draw the head first/);
+  state = play(state, "kiriya", { type: "draw", part: 0, strokes: head() }).state;
+  assert.deepEqual(rules.notify({ state, by: "kiriya", to: "admin", names, what: "move" }), { title: "Kiriya folded the paper ✂", body: "your turn: draw the body, join the lines at the fold ♡" });
+  state = play(state, "admin", { type: "draw", part: 1, strokes: body() }).state;
+  state = play(state, "kiriya", { type: "draw", part: 2, strokes: legs() }).state;
+  assert.equal(rules.notify({ state, by: "kiriya", to: "admin", names, what: "move" }).title, "your monster is finished ✨");
+  state = play(state, "kiriya", { type: "name", name: "puff" }).state;
+  const { state: over, done } = play(state, "admin", { type: "name", name: "gloop" });
+  assert.match(rules.notify({ state: over, by: "admin", to: "kiriya", names, what: "done", done }).body, /Josh calls it “gloop”/);
+});
+
+test("The biggest allowed monster stays under the state's size", () => {
+  // As much ink as a part may hold: strokes added until the next would be too much.
+  const big = [];
+  for (let i = 0; ; i += 1) {
+    const next = stroke(
+      Array.from({ length: 16 }, (_, j) => [(i * 37 + j * 23) % 1000, (i * 11 + j * 41) % PANEL]),
+      i % 6,
+    );
+    if (JSON.stringify([...big, next]).length > LIMITS.chars) break;
+    big.push(next);
+  }
+  assert.ok(JSON.stringify(big).length > LIMITS.chars - 200);
+  // And the worst case for the strips: every line of a full part inside the strip.
+  const low = [];
+  for (let i = 0; ; i += 1) {
+    const next = stroke(Array.from({ length: 16 }, (_, j) => [(i * 37 + j * 23) % 1000, PANEL - STRIP + ((i * 11 + j * 41) % STRIP)]), i % 6);
+    if (JSON.stringify([...low, next]).length > LIMITS.chars) break;
+    low.push(next);
+  }
+  for (const part of [big, low]) {
+    let state = rules.setup({ first: "kiriya" });
+    state = play(state, "kiriya", { type: "draw", part: 0, strokes: part }).state;
+    state = play(state, "admin", { type: "draw", part: 1, strokes: part }).state;
+    const drawing = JSON.stringify(state).length;
+    assert.ok(drawing < 100_000, `two parts and their strips: ${drawing} characters`);
+    state = play(state, "kiriya", { type: "draw", part: 2, strokes: part }).state;
+    const size = JSON.stringify(state).length;
+    assert.ok(size < 100_000, `unfolded: ${size} characters`);
+  }
+});
+
+// ---------- through the API ----------
+
+test("Through the API: a monster drawn, folded, named at the same moment, and in the book", async () => {
+  const api = await openApi();
+  const GAME = "folded-monsters";
+  let match = (await api.json(await api.request(`me/duo/games/${GAME}/start`, { method: "POST", cookie: api.him, body: {} }), 201)).match;
+  assert.deepEqual(match.view.order, ["admin", "kiriya", "admin"]);
+  const move = (cookie, m, status = 200) => api.request(`me/duo/matches/${match.id}/move`, { method: "POST", cookie, body: { version: match.version, move: m } }).then((r) => api.json(r, status));
+  const early = await move(api.her, { type: "draw", part: 0, strokes: head() }, 400);
+  assert.match(early.message, /drawing the head/);
+  match = await move(api.him, { type: "draw", part: 0, strokes: head() });
+  // Hers: only the strip, through the real route too.
+  const hers = (await api.json(await api.request(`me/duo/games/${GAME}`, { cookie: api.her }))).match;
+  assert.equal(hers.view.parts, null);
+  assert.equal(hers.yourTurn, true);
+  assert.ok(!JSON.stringify(hers).includes(JSON.stringify(EYES[0])));
+  match = hers;
+  match = await move(api.her, { type: "draw", part: 1, strokes: body() });
+  // A stale double-send of the body is refused (the paper has moved on), not drawn twice.
+  const again = await move(api.her, { type: "draw", part: 1, strokes: body() }, 400);
+  assert.match(again.message, /already drawn/);
+  match = await move(api.him, { type: "draw", part: 2, strokes: legs() });
+  assert.equal(match.status, "active");
+  assert.equal(match.turn, "both");
+  assert.equal(match.view.parts.length, 3);
+  // Both name it in the same instant: one finished match, both names kept.
+  const [a, b] = await Promise.all([move(api.her, { type: "name", name: "lady mochi" }), move(api.him, { type: "name", name: "sir wobbles" })]);
+  assert.ok(a.status === "done" || b.status === "done");
+  const final = (await api.json(await api.request(`me/duo/games/${GAME}`, { cookie: api.her }))).match;
+  assert.equal(final.status, "done");
+  assert.deepEqual(final.view.names, { kiriya: "lady mochi", admin: "sir wobbles" });
+  assert.equal(final.result.won, true);
+  const book = await api.json(await api.request(`me/duo/games/${GAME}/history`, { cookie: api.him }));
+  assert.equal(book.matches.length, 1);
+  assert.equal(book.matches[0].view.parts.length, 3);
+  assert.deepEqual(book.matches[0].view.names, { kiriya: "lady mochi", admin: "sir wobbles" });
+  // The next monster starts with the other one drawing the head.
+  const next = (await api.json(await api.request(`me/duo/games/${GAME}/start`, { method: "POST", cookie: api.him, body: {} }), 201)).match;
+  assert.deepEqual(next.view.order, ["kiriya", "admin", "kiriya"]);
+});
+
+/** The real app on an in-memory database, signed in as both of them (copied from test-duo.mjs). */
+async function openApi() {
+  for (const name of ["DATABASE_URL", "kData_DATABASE_URL", "BLOB_READ_WRITE_TOKEN", "QSTASH_TOKEN", "VAPID_PUBLIC_KEY", "VITE_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CRON_SECRET", "OPENAI_API_KEY", "APNS_KEY", "ABLY_API_KEY", "GIPHY_API_KEY"])
+    process.env[name] = "";
+  const phrases = { kiriya: randomBytes(12).toString("hex"), admin: randomBytes(12).toString("hex") };
+  process.env.NODE_ENV = "production";
+  process.env.VERCEL_ENV = "production";
+  process.env.SITE_URL = "https://kiriya.love";
+  process.env.SESSION_SECRET = randomBytes(32).toString("base64url");
+  const { hashPassphrase } = await import("../server/auth/passphrase.js");
+  process.env.KIRIYA_PASSPHRASE_HASH = await hashPassphrase(phrases.kiriya);
+  process.env.ADMIN_PASSPHRASE_HASH = await hashPassphrase(phrases.admin);
+  globalThis.fetch = () => {
+    throw new Error("External network is disabled in these tests");
+  };
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const { migrate } = await import("drizzle-orm/pglite/migrator");
+  const schema = await import("../server/db/schema.js");
+  const client = new PGlite();
+  const db = drizzle({ client, schema });
+  await migrate(db, { migrationsFolder: new URL("../server/db/migrations", import.meta.url).pathname });
+  globalThis.__kiriyaDb = Promise.resolve({ db, driver: "pglite" });
+  const handlers = await import("../api/index.js");
+  const { default: app } = await import("../server/app.js");
+  app.onError((error) => {
+    throw error;
+  });
+  function request(route, { method = "GET", cookie, body } = {}) {
+    const original = new URL(`/api/${route}`, "https://kiriya.love");
+    const rewritten = new URL("/api", original);
+    rewritten.search = original.search;
+    rewritten.searchParams.set("__route", original.pathname.slice(5));
+    rewritten.searchParams.set("route", original.pathname.slice(5));
+    return handlers[method](
+      new Request(rewritten, {
+        method,
+        headers: { "x-kw": "1", ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+  }
+  const json = async (response, status = 200) => {
+    const data = await response.json();
+    assert.equal(response.status, status, JSON.stringify(data).slice(0, 400));
+    return data;
+  };
+  const unlock = async (role) => {
+    const response = await request("session/unlock", { method: "POST", body: { passphrase: phrases[role] } });
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie").split(";")[0];
+  };
+  return { request, json, her: await unlock("kiriya"), him: await unlock("admin") };
+}
