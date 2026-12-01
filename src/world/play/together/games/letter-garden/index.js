@@ -19,7 +19,7 @@ function status(duo) {
   const theirs = view.rounds[them];
   if (mine.began == null) return theirs.ended ? "your turn ✿" : "your garden is ready ♡";
   if (mine.ended == null) return "your round ✿";
-  return theirs.began != null && !theirs.ended ? `${themName} is playing now…` : `waiting for ${themName}’s garden ♡`;
+  return theirs.began != null && !theirs.ended ? `${themName} is playing now…` : `waiting for ${themName} ♡`;
 }
 
 export default {
@@ -46,6 +46,8 @@ export default {
     },
   ],
   status,
+  // The result waits for the gardens to be laid side by side (Game.jsx calls duo.reveal).
+  holdsReveal: true,
   // "again ♡" plants the same size of garden (DuoStage asks the card for the rematch's options).
   again: (duo) => (duo.view?.size ? { size: duo.view.size } : undefined),
   Icon,

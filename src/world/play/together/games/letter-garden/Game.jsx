@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GRACE_MS, MAX_LETTERS, MIN_LETTERS, ROUND_MS, findPath, points, scoreOf, touching, wordOf } from "../../../../../../shared/duo/_words/garden.js";
 import { haptic } from "../../../../../lib/native.js";
+import { Mark } from "../../DuoStage.jsx";
 import { Bloom, Growth } from "../_words/Bloom.jsx";
 import "./garden.css";
 
@@ -84,7 +85,7 @@ export default function Game({ duo }) {
 
 // ---------- the garden bed (every stage draws its plots with this) ----------
 
-function Bed({ size, grid, path = [], result = null, glow = null, growth = null, blooms = [], small = false, enter = false, bedRef, handlers, label, onPlot = null }) {
+function Bed({ size, grid, path = [], result = null, glow = null, growth = null, blooms = [], small = false, enter = false, bedRef, handlers, label, onPlot = null, ghost = null }) {
   const on = new Map(path.map((at, index) => [at, index]));
   const centre = (at) => [(at % size) + 0.5, Math.floor(at / size) + 0.5];
   // While you play, each plot is also a button, so VoiceOver and keyboards can spell by tapping
@@ -98,7 +99,7 @@ function Bed({ size, grid, path = [], result = null, glow = null, growth = null,
           return (
             <Plot
               key={at}
-              {...(onPlot ? { type: "button", "aria-label": `${shownTile(grid[at])}, row ${Math.floor(at / size) + 1}${index != null ? ", chosen" : ""}`, onClick: (event) => event.detail === 0 && onPlot(at) } : {})}
+              {...(onPlot ? { type: "button", "aria-label": `${shownTile(grid[at])}, row ${Math.floor(at / size) + 1}, column ${(at % size) + 1}${index != null ? ", chosen" : ""}`, onClick: (event) => event.detail === 0 && onPlot(at) } : {})}
               className="garden-plot"
               data-on={index != null || undefined}
               data-glow={(index != null && glow) || undefined}
@@ -116,6 +117,16 @@ function Bed({ size, grid, path = [], result = null, glow = null, growth = null,
           );
         })}
       </div>
+      {ghost && (
+        <div className="garden-bed__over" aria-hidden="true">
+          <svg className="garden-bed__ghost" viewBox={`0 0 ${size} ${size}`} preserveAspectRatio="none">
+            <polyline points={ghost.map((at) => centre(at).join(",")).join(" ")} pathLength="1" />
+            <circle r="0.2">
+              <animateMotion dur="3.2s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.15;0.55;1" calcMode="linear" path={`M${ghost.map((at) => centre(at).join(" ")).join("L")}`} />
+            </circle>
+          </svg>
+        </div>
+      )}
       {(path.length > 1 || blooms.length > 0) && (
         <div className="garden-bed__over" aria-hidden="true">
           {path.length > 1 && (
@@ -166,7 +177,7 @@ function useSettle(duo) {
   }, [deadline]);
 }
 
-function TheirLine({ duo, after = false }) {
+function TheirLine({ duo }) {
   const { view, me, names } = duo;
   const them = other(me);
   const theirs = view.rounds[them];
@@ -178,7 +189,6 @@ function TheirLine({ duo, after = false }) {
         <span className="garden__their-dot" aria-hidden="true" />
         {text}
       </p>
-      {after && theirs.began == null && <p className="garden__their-note">we sent {them === "kiriya" ? "her" : "him"} a little note ♡</p>}
     </div>
   );
 }
@@ -395,6 +405,7 @@ function Round({ duo, lex }) {
   const canTrace = !over && Boolean(lex);
   const onPointerDown = (event) => {
     if (!canTrace || trace.current) return;
+    setTouched(true);
     const plots = bedRef.current?.children;
     if (!plots?.length) return;
     const a = plots[0].getBoundingClientRect();
@@ -487,6 +498,18 @@ function Round({ duo, lex }) {
   };
 
   const spelling = path.length ? path : tapPath;
+  // Not started yet: a ghost finger shows the swipe now and then, until the first trace.
+  const [touched, setTouched] = useState(false);
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    if (touched || found.length || over || reducedMotion()) {
+      setIdle(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setIdle(true), 2200);
+    return () => clearTimeout(timer);
+  }, [touched, found.length, over]);
+  const ghost = idle && !path.length ? [size + 1, size + 2, 2 * size + 3] : null;
   const live = spelling.length ? wordOf(grid, spelling) : "";
   const liveState = live.length >= MIN_LETTERS && lex ? (foundSet.has(live) ? "have" : lex.has(live) ? "new" : null) : null;
   const shownPath = path.length ? path : tapPath.length ? tapPath : (settled?.tiles ?? []);
@@ -538,6 +561,7 @@ function Round({ duo, lex }) {
           result={spelling.length ? null : settled?.kind}
           glow={spelling.length ? liveState : null}
           onPlot={canTrace ? onPlot : null}
+          ghost={ghost}
           growth={growth}
           blooms={blooms}
           enter={enter}
@@ -617,7 +641,7 @@ function Waiting({ duo }) {
       </p>
       {grid && <Bed size={size} grid={grid} path={path} result={path.length ? "pick" : null} growth={growth} small label="your garden" />}
       <WordList words={words} owner={me} picked={picked} onPick={setPicked} empty="no words this time, that’s okay ♡" />
-      <TheirLine duo={duo} after />
+      {view.rounds[other(me)].began == null && <p className="garden__their-note">we sent {other(me) === "kiriya" ? "her" : "him"} a little note ♡ your words stay secret till then</p>}
     </div>
   );
 }
@@ -673,6 +697,20 @@ function Reveal({ duo }) {
   const { size, grid } = view;
   const rounds = view.rounds;
   const [picked, setPicked] = useState(null);
+  const scoresRef = useRef(null);
+  // The result (and the frame's little celebration) waits until both gardens are laid side by side.
+  useEffect(() => {
+    if (duo.revealed !== false) return undefined;
+    const timer = setTimeout(
+      () => {
+        const winner = scoresRef.current?.querySelector("[data-won]") ?? scoresRef.current;
+        const box = winner?.getBoundingClientRect();
+        duo.reveal?.(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
+      },
+      reducedMotion() ? 0 : 1250,
+    );
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const lists = useMemo(() => {
     const sets = { [me]: new Set(rounds[me].words), [them]: new Set(rounds[them].words) };
     const only = (role) => new Set(rounds[role].words.filter((word) => !sets[other(role)].has(word)));
@@ -689,7 +727,7 @@ function Reveal({ duo }) {
 
   return (
     <div className="garden garden--reveal" data-owner={me}>
-      <div className="reveal-scores" data-winner={winner}>
+      <div className="reveal-scores" data-winner={winner} ref={scoresRef}>
         <RevealScore role={me} name="you" score={rounds[me].score} words={rounds[me].words.length} won={winner === me} delay={150} />
         <span className="reveal-scores__vs" aria-hidden="true">
           {winner === "draw" ? "♡" : "vs"}
@@ -719,7 +757,10 @@ function Reveal({ duo }) {
       <div className="reveal-columns">
         {[me, them].map((role, index) => (
           <section key={role} className="reveal-column" data-owner={role} style={{ "--delay": `${450 + index * 120}ms` }}>
-            <h4>{role === me ? "your words" : `${nameOf(role)}’s words`}</h4>
+            <h4>
+              <Mark owner={role} />
+              {role === me ? "your words" : `${nameOf(role)}’s words`}
+            </h4>
             {lists[role].longest && (
               <p className="reveal-column__longest">
                 longest <strong>{lists[role].longest}</strong> ✨
@@ -751,7 +792,10 @@ function RevealScore({ role, name, score, words, won, delay }) {
   return (
     <div className="reveal-score" data-owner={role} data-won={won || undefined}>
       {won && <Bloom tone={role === "kiriya" ? 0 : 1} className="reveal-score__crown" />}
-      <span className="reveal-score__name">{name}</span>
+      <span className="reveal-score__name">
+        <Mark owner={role} />
+        {name}
+      </span>
       <strong className="reveal-score__points">{shown}</strong>
       <span className="reveal-score__words">
         {words} {words === 1 ? "word" : "words"}

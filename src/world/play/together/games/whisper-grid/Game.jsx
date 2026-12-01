@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CLUE_MAX, PETALS, TOTAL_BLOOMS, cleanClue, clueClash, clueShape } from "../../../../../../shared/duo/_words/whisper.js";
 import { haptic } from "../../../../../lib/native.js";
+import { Mark } from "../../DuoStage.jsx";
 import { useDuoSignal } from "../../useDuo.js";
 import { Bloom, Petal } from "../_words/Bloom.jsx";
 import "./whisper.css";
@@ -84,6 +85,14 @@ export default function Game({ duo }) {
     if (phase !== "guess") setTheirPeek(null);
     setLifted(null);
   }, [phase, giver]);
+
+  // Opening the game after they guessed your whisper: their picks play back, one by one.
+  useEffect(() => {
+    const last = view?.turns?.[view.turns.length - 1];
+    if (!duo.active || !last || last.giver !== me || !last.picks.length) return undefined;
+    const timers = last.picks.map((pick, index) => setTimeout(() => setFresh({ at: pick.at, hit: pick.hit, id: Date.now() + index }), 500 + index * 520));
+    return () => timers.forEach(clearTimeout);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Their moves arriving: a soft tap, and VoiceOver hears what happened.
   const seen = useRef(null);
@@ -184,9 +193,7 @@ function Header({ duo, found }) {
               “{clue.word}” <b>{clue.count}</b>
             </span>
           </div>
-        ) : (
-          <p className="wg-head__line">{view.giver === me ? "your turn to whisper" : `${lower(names[them])}’s turn to whisper`}</p>
-        )}
+        ) : null}
         <p className="wg-head__count">
           <strong>{found}</strong> of {TOTAL_BLOOMS} blooms found · {view.petals} {view.petals === 1 ? "petal" : "petals"} left
         </p>
@@ -255,7 +262,7 @@ function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
               <span className="wg-card__keys" aria-hidden="true">
                 {[me, them].map((role) => (
                   <span key={role} className="wg-card__key" data-owner={role} data-key={keys[role]}>
-                    {keys[role] === "b" ? <Bloom tone={role === "kiriya" ? 0 : 1} /> : keys[role] === "t" ? <Thorn /> : null}
+                    {keys[role] === "b" ? <Bloom tone={role === "kiriya" ? 0 : 1} /> : keys[role] === "t" ? <Thorn /> : <Mark owner={role} />}
                   </span>
                 ))}
               </span>
@@ -370,31 +377,49 @@ function Waiting({ duo }) {
 function Ending({ duo }) {
   const { view, result, names, me } = duo;
   const them = other(me);
+  const banner = useRef(null);
+  // The result (and the frame's little celebration) waits for the last card to turn over.
+  useEffect(() => {
+    if (duo.revealed !== false) return undefined;
+    const timer = setTimeout(
+      () => {
+        const box = banner.current?.getBoundingClientRect();
+        duo.reveal?.(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
+      },
+      matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 24 * 30 + 640,
+    );
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const won = result?.won;
   const stopped = result?.ended === "stopped";
   const thorn = result?.thorn != null ? view.cards[result.thorn] : null;
   return (
-    <div className="wg-ending" data-won={won || undefined}>
+    <div className="wg-ending" data-won={won || undefined} ref={banner}>
       {won ? (
         <>
           <Bloom tone={0} className="wg-ending__flower" />
-          <h3>every bloom found ♡</h3>
-          <p>
-            {result.score} {result.score === 1 ? "petal" : "petals"} left · a perfect little garden
-          </p>
+          <h3>
+            all {TOTAL_BLOOMS} blooms · {result.score} {result.score === 1 ? "petal" : "petals"} left
+          </h3>
         </>
       ) : (
         <>
           {thorn && <Thorn className="wg-ending__flower" />}
-          <h3>{stopped ? "the round was ended" : thorn ? "a thorn… so close" : "out of petals"}</h3>
-          {thorn && <p>“{thorn}” was a thorn</p>}
+          <h3>{stopped ? "the round was ended" : thorn ? `“${thorn}” was a thorn` : "out of petals"}</h3>
           <p>
             {result?.found ?? view.bloomed.filter(Boolean).length} of {TOTAL_BLOOMS} blooms found together ♡
           </p>
         </>
       )}
       <p className="wg-ending__legend">
-        on each card · left: <span data-owner={me}>your key</span> · right: <span data-owner={them}>{lower(names[them])}’s</span>
+        on each card: left{" "}
+        <span data-owner={me}>
+          <Mark owner={me} /> your key
+        </span>{" "}
+        · right{" "}
+        <span data-owner={them}>
+          <Mark owner={them} /> {lower(names[them])}’s
+        </span>
       </p>
     </div>
   );
@@ -410,7 +435,10 @@ function Story({ duo }) {
     <ol className="wg-story" aria-label="the whispers">
       {turns.map((turn, index) => (
         <li key={index} data-owner={turn.giver}>
-          <span className="wg-story__who">{name(turn.giver)}</span>
+          <span className="wg-story__who">
+            <Mark owner={turn.giver} />
+            {name(turn.giver)}
+          </span>
           <span className="wg-story__clue">
             “{turn.word}” · {turn.count}
           </span>

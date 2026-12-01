@@ -31,6 +31,8 @@ export default {
     "find all 13 blooms before the 10 petals fall",
   ],
   status,
+  // The result waits for the last card to turn over (Game.jsx calls duo.reveal).
+  holdsReveal: true,
   Icon,
   load: () => import("./Game.jsx"),
   credit: "original noun list; clue check uses the ENABLE2K word list (public domain); game and art original",

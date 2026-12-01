@@ -292,6 +292,7 @@
   gap: 4px;
 }
 .garden__their-note {
+  max-width: 280px;
   margin: 0;
   color: var(--theme-muted, #7a6583);
   font: 400 12.5px/1.3 var(--font-ui);
@@ -600,6 +601,8 @@
   padding: 16px 16px 24px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 12px);
   text-align: center;
 }
 .garden__tally--big {
@@ -625,6 +628,9 @@
   padding: 14px 16px 28px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Scrolled content fades out under the headline instead of stopping at a hard edge. */
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 12px);
 }
 .reveal-scores {
   display: grid;
@@ -792,4 +798,80 @@
   .garden-plot[data-on] {
     transform: none;
   }
+}
+
+/* The ghost finger before the first word: a faint vine drawing itself, a dot gliding along. */
+.garden-bed__ghost {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: duo-fade 600ms ease backwards;
+}
+.garden-bed__ghost polyline {
+  fill: none;
+  stroke: color-mix(in srgb, var(--owner, #8f7ad6) 30%, transparent);
+  stroke-width: 0.16;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: garden-ghost 3.2s linear infinite;
+}
+.garden-bed__ghost circle {
+  fill: color-mix(in srgb, #fff 70%, transparent);
+  stroke: color-mix(in srgb, var(--owner, #8f7ad6) 55%, transparent);
+  stroke-width: 0.04;
+  animation: garden-ghost-dot 3.2s ease infinite;
+}
+@keyframes garden-ghost {
+  0%,
+  15% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  55% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  80%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@keyframes garden-ghost-dot {
+  0%,
+  8% {
+    opacity: 0;
+  }
+  15%,
+  60% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    opacity: 0;
+  }
+}
+/* Waiting on the other one's garden: the bed rests a little. */
+.garden--after .garden-bed {
+  transition: filter 300ms ease, opacity 300ms ease;
+}
+.duo[data-waiting] .garden--after .garden-bed {
+  filter: saturate(0.82);
+  opacity: 0.9;
+}
+.reveal-score__name,
+.reveal-column h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.reveal-score__name .duo-mark,
+.reveal-column h4 .duo-mark {
+  width: 15px;
+  height: 15px;
+  fill: var(--owner);
 }
