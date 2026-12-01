@@ -24,11 +24,19 @@ function endText(duo) {
   if (!mine || mine.ended == null || view.rounds[them]?.began != null) return undefined;
   const name = names[them] ?? "they";
   const left = mine.ended + KEEP_GARDEN_AFTER_MS - (duo.serverNow?.() ?? Date.now());
-  if (left <= 0) return { label: "end it and keep your garden", confirm: `${name} hasn’t played yet ♡ end it and keep your garden?` };
+  if (left <= 0)
+    return {
+      label: "end it and keep your garden",
+      confirm: `${name} hasn’t played yet ♡ end it and keep your garden? it won’t count as a win ♡`,
+      cancel: "no, keep waiting ♡",
+      stay: "keep waiting ♡",
+    };
   const hours = Math.ceil(left / 3600_000);
   return {
     label: `let ${name} have this one`,
     confirm: `${name} hasn’t played yet ♡ in ${hours} ${hours === 1 ? "hour" : "hours"} you can end it and keep your garden. give this one to ${name} now?`,
+    cancel: "no, keep waiting ♡",
+    stay: "keep waiting ♡",
   };
 }
 

@@ -87,21 +87,24 @@ export default function Game({ duo }) {
 
 // ---------- the garden bed (every stage draws its plots with this) ----------
 
-function Bed({ size, grid, path = [], result = null, glow = null, growth = null, blooms = [], small = false, enter = false, bedRef, handlers, label, onPlot = null, ghost = null }) {
+function Bed({ size, grid, path = [], result = null, glow = null, growth = null, blooms = [], small = false, enter = false, bedRef, handlers, label, interactive = false, onPlot = null, ghost = null }) {
   const on = new Map(path.map((at, index) => [at, index]));
   const centre = (at) => [(at % size) + 0.5, Math.floor(at / size) + 0.5];
   // While you play, each plot is also a button, so VoiceOver and keyboards can spell by tapping
-  // letters in turn (a finger swipes instead: those clicks are ignored).
-  const Plot = onPlot ? "button" : "span";
+  // letters in turn (a finger swipes instead: those clicks are ignored). They stay buttons (just
+  // disabled) when the clock stops, so the plots don't remount and sprout all over again.
+  const Plot = interactive ? "button" : "span";
   return (
-    <div className="garden-bed" data-size={size} data-small={small || undefined} data-covered={!grid || undefined} role={onPlot ? "group" : grid ? "img" : undefined} aria-label={label}>
+    <div className="garden-bed" data-size={size} data-small={small || undefined} data-covered={!grid || undefined} role={interactive ? "group" : grid ? "img" : undefined} aria-label={label}>
       <div className="garden-bed__plots" ref={bedRef} {...handlers}>
         {Array.from({ length: size * size }, (_, at) => {
           const index = on.get(at);
           return (
             <Plot
               key={at}
-              {...(onPlot ? { type: "button", "aria-label": `${shownTile(grid[at])}, row ${Math.floor(at / size) + 1}, column ${(at % size) + 1}${index != null ? ", chosen" : ""}`, onClick: (event) => event.detail === 0 && onPlot(at) } : {})}
+              {...(interactive
+                ? { type: "button", disabled: !onPlot, "aria-label": `${shownTile(grid[at])}, row ${Math.floor(at / size) + 1}, column ${(at % size) + 1}${index != null ? ", chosen" : ""}`, onClick: (event) => event.detail === 0 && onPlot?.(at) }
+                : {})}
               className="garden-plot"
               data-on={index != null || undefined}
               data-glow={(index != null && glow) || undefined}
@@ -259,7 +262,12 @@ function Round({ duo }) {
   const elapsed = useRef(Math.min(ROUND_MS, Math.max(0, ROUND_MS - leftMs()))).current;
   const [over, setOver] = useState(() => leftMs() <= 0);
   const [stuck, setStuck] = useState(false);
-  const enter = useRef(duo.serverNow() - mine.began < 1500).current;
+  const [enter, setEnter] = useState(() => duo.serverNow() - mine.began < 1500);
+  useEffect(() => {
+    if (!enter) return undefined;
+    const timer = setTimeout(() => setEnter(false), 1600);
+    return () => clearTimeout(timer);
+  }, [enter]);
 
   // Words found on this phone that the server hasn't confirmed yet (kept across a reload).
   const key = queueKey(match.id);
@@ -288,8 +296,14 @@ function Round({ duo }) {
   }, [mine.skipped]); // eslint-disable-line react-hooks/exhaustive-deps
   const growth = useMemo(() => growthOf(grid, size, found, paths.current), [grid, size, found]);
 
-  // Whatever the headline was saying ("time's up ✿") goes back to the frame when the round closes.
-  useEffect(() => () => duoRef.current.say?.(null), []);
+  // Whatever the headline was saying ("time's up ✿") goes back to the frame when the round closes,
+  // unless the match just ended: then it stays until the reveal pops the scores.
+  useEffect(
+    () => () => {
+      if (!duoRef.current.done) duoRef.current.say?.(null);
+    },
+    [],
+  );
   const sending = useRef(null);
   const flushTimer = useRef(0);
   const flush = useCallback(async () => {
@@ -598,6 +612,7 @@ function Round({ duo }) {
           path={shownPath}
           result={spelling.length ? null : settled?.kind}
           glow={spelling.length ? liveState : null}
+          interactive
           onPlot={canTrace ? onPlot : null}
           ghost={ghost}
           growth={growth}
@@ -747,11 +762,15 @@ function Reveal({ duo }) {
   const scoresRef = useRef(null);
   // The result (and the frame's little celebration) waits until both gardens are laid side by side.
   useEffect(() => {
-    if (duo.revealed !== false) return undefined;
+    if (duo.revealed !== false) {
+      duo.say?.(null);
+      return undefined;
+    }
     const timer = setTimeout(
       () => {
         const winner = scoresRef.current?.querySelector("[data-won]") ?? scoresRef.current;
         const box = winner?.getBoundingClientRect();
+        duo.say?.(null);
         duo.reveal?.(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
       },
       reducedMotion() ? 0 : 1250,

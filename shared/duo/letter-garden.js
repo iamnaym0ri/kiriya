@@ -24,9 +24,10 @@ let blocked = null;
 const blockedLexicon = () => (blocked ??= makeLexicon(rot13(blockedWords).split(" ").sort()));
 let everydayCheck = null;
 const everyday = (word) => (everydayCheck ??= everydayIn(lexicon()))(word);
-// Never shown among the words you both walked past (true words, but not for a sweet little reveal).
+// Never shown among the words you both walked past (true words, but not for a sweet little reveal;
+// and "fido", which reads as a dog's name).
 const GLOOMY = new Set(
-  "abort aborted abortion aborts addict bomb bombs bully cancer coffin corpse corpses crime cripple cruel dead deadly death deaths debt die died dies drown drowned drug drugs drunk dying evil fatal funeral grave graves gun guns hate hated hates hatred hell hurt hurts kill killed killer killers killing kills lonely loser murder murders naked nazi poison prison queer racism racist sick slave slaves slavery stab stabbed stupid suicide tomb toxic ugly vomit war wars weapon widow wound wounds".split(" "),
+  "fido fidos abort aborted abortion aborts addict bomb bombs bully cancer coffin corpse corpses crime cripple cruel dead deadly death deaths debt die died dies drown drowned drug drugs drunk dying evil fatal funeral grave graves gun guns hate hated hates hatred hell hurt hurts kill killed killer killers killing kills lonely loser murder murders naked nazi poison prison queer racism racist sick slave slaves slavery stab stabbed stupid suicide tomb toxic ugly vomit war wars weapon widow wound wounds".split(" "),
 );
 const MAX_SKIPPED = 30;
 

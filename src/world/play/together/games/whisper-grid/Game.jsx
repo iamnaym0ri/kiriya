@@ -213,10 +213,17 @@ export default function Game({ duo }) {
   if (!view?.cards) return null;
 
   /** Your turn just ended (a leaf, or you rested): the guess stays on screen a moment, then swaps. */
-  const holdTurn = (text, clueTurn) => {
+  const holdTurn = (text, clueTurn, headline) => {
     setHold({ text, clue: clueTurn ? { word: clueTurn.word, count: clueTurn.count, giver: clueTurn.giver } : null });
     setSaid(text);
-    later(() => setHold(null), reducedMotion() ? 600 : TURN_HOLD_MS);
+    duo.say?.(headline);
+    later(
+      () => {
+        setHold(null);
+        duo.say?.(null);
+      },
+      reducedMotion() ? 600 : TURN_HOLD_MS,
+    );
   };
   const pick = async (at) => {
     if (!iGuess || pending) return;
@@ -230,14 +237,14 @@ export default function Game({ duo }) {
     setFresh({ at, hit, id: Date.now() });
     haptic(hit === "bloom" ? "success" : "warning");
     setSaid(`${view.cards[at]}: ${HIT_WORD[hit] ?? "picked"}`);
-    if (next.status !== "done" && guessed?.ended === "leaf") holdTurn(`“${view.cards[at]}” was a leaf · a petal falls ✿`, guessed);
-    else if (next.status !== "done" && guessed?.ended === "cleared") holdTurn(`every one of ${names[giver]}’s blooms ✿ · a petal falls`, guessed);
+    if (next.status !== "done" && guessed?.ended === "leaf") holdTurn(`“${view.cards[at]}” was a leaf · a petal falls ✿`, guessed, "a leaf · a petal falls ✿");
+    else if (next.status !== "done" && guessed?.ended === "cleared") holdTurn(`you found all of ${names[giver]}’s blooms ✿ · a petal falls`, guessed, "all of them ✿ a petal falls");
   };
   const stop = async () => {
     if (!iGuess || pending) return;
     const index = view.turns.length - 1;
     const next = await duo.move({ type: "stop" });
-    if (next && next.status !== "done") holdTurn("resting here ✿ · a petal falls", next.view.turns[index]);
+    if (next && next.status !== "done") holdTurn("resting here ✿ · a petal falls", next.view.turns[index], "a petal falls ✿");
   };
   const tapCard = (at) => {
     if (!iGuess || pending) return;
@@ -265,13 +272,15 @@ export default function Game({ duo }) {
   };
   const replayCaption = replay && view.turns.length - 1 === replay.turn && replay.shown.length ? `${names[them]} picked: ${pickedLine(view.cards, replay.shown)}` : null;
   const ending = done && !revealed;
+  const lastPick = turn?.picks.at(-1);
+  const endingLine = !ending ? "" : lastPick?.hit === "thorn" ? "oh no, a thorn…" : lastPick?.hit === "bloom" ? "the last bloom ✿" : duo.result?.out ? "the last petal falls…" : "";
 
   return (
     <div
       className="wg"
       data-me={me}
       data-phase={phase}
-      data-guessing={(iGuess || (holding && hold.clue?.giver === them)) || undefined}
+      data-guessing={(iGuess || (holding && hold.clue?.giver === them) || (ending && turn?.giver === them)) || undefined}
       data-peek-mine={peekMine || undefined}
       data-typing={(iGive && typing) || undefined}
       data-done={showEnd || undefined}
@@ -279,13 +288,13 @@ export default function Game({ duo }) {
       <p className="wg-sr" aria-live="polite">
         {said}
       </p>
-      {showEnd ? <Ending duo={duo} /> : <Header duo={duo} found={found} hold={hold} caption={replayCaption} />}
+      {showEnd ? <Ending duo={duo} /> : <Header duo={duo} found={found} hold={hold} />}
       <Grid duo={duo} gridRef={gridRef} lifted={lifted} theirPeek={iGuess ? null : theirPeek} fresh={fresh} hidden={hidden} showKeys={showEnd} onTap={tapCard} canTap={iGuess && !pending} />
       {!showEnd && (
         <div className="wg-actions">
           {holding || ending ? (
             <p className="wg-waiting wg-waiting--moment" role="status">
-              {holding ? hold.text : ""}
+              {holding ? hold.text : endingLine}
             </p>
           ) : (
             <>
@@ -327,7 +336,7 @@ export default function Game({ duo }) {
   );
 }
 
-function Header({ duo, found, hold, caption }) {
+function Header({ duo, found, hold }) {
   const { view, me, names } = duo;
   const them = other(me);
   const turn = view.turns[view.turns.length - 1];
@@ -346,16 +355,12 @@ function Header({ duo, found, hold, caption }) {
               “{clue.word}” <b>{clue.count}</b>
             </span>
             <span className="wg-bubble__progress" aria-label={`${blooms} of ${clue.count} found`}>
-              {blooms ? `${"✿".repeat(Math.min(blooms, 9))} of ${clue.count}` : `${clue.count} to find`}
+              {!blooms ? `${clue.count} to find` : blooms <= clue.count ? `${"✿".repeat(blooms)} of ${clue.count}` : `all ${clue.count} ✿ +${blooms - clue.count}`}
             </span>
           </div>
         ) : null}
         <p className="wg-head__count">
-          {caption ?? (
-            <>
-              <strong>{found}</strong> of {TOTAL_BLOOMS} blooms found · {view.petals} {view.petals === 1 ? "petal" : "petals"} left
-            </>
-          )}
+          <strong>{found}</strong> of {TOTAL_BLOOMS} blooms found · {view.petals} {view.petals === 1 ? "petal" : "petals"} left
         </p>
       </div>
     </div>
@@ -540,10 +545,15 @@ function Waiting({ duo, caption, quiet }) {
     );
   if (!last) return <p className="wg-waiting">{names[them]} goes first · you’ll hear the whisper ♡</p>;
   const blooms = last.picks.filter((pick) => pick.hit === "bloom").length;
-  // (The header line says what they picked while their picks play back.)
+  // While their picks play back, the line says what they picked as they land.
   return (
     <p className="wg-waiting">
-      {caption || quiet ? null : (
+      {caption ? (
+        <>
+          {caption}
+          <br />
+        </>
+      ) : quiet ? null : (
         <>
           {last.giver === me ? "your" : `${names[them]}’s`} <strong>“{last.word}”</strong> found {blooms ? `${blooms} ${blooms === 1 ? "bloom" : "blooms"} ✿` : "a leaf"}
           <br />
