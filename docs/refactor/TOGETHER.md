@@ -73,6 +73,7 @@ export default {
   best: "high",        // co-op "best" is the highest score; "low" when fewer is better
   setup({ first, starter, rng, now, options, previous }) { return state },  // `first` moves first; rng() is [0,1); previous = { first, state, result } of the last finished match (or null)
   turn(state) { return "kiriya" | "admin" | "both" | null | [roles still to act] },
+  nextFirst?(state, row) { return "kiriya" | "admin" },  // optional: who starts the next match (default: turns alternate)
   move(state, { role, move, rng, now }) {           // throw illegal("short kind words") to refuse
     return { state, done?: { winner: "kiriya"|"admin"|"draw"|null, won?: bool, score?: number, ...anything } };
   },
@@ -147,6 +148,16 @@ The frame (`DuoStage.jsx`) already draws:
     gives it back. It resets on every new match.
   - `card.revealWithin` (ms) changes the reveal safety timer.
 - **Typing.** While an input or textarea in the board has focus, the bottom strip hides, so the keyboard has room.
+- **Live games.** These tools are for games played with both of you there:
+  - `presence: true` in the rules gives `move()` and `end()` a `presence` argument: when each of you
+    last said "I'm here" in this game, in ms. Check it with `isHere(presence, role, now)` from kit.js.
+    Use it to refuse live taps or plays while the other one has dropped away, and to judge an early
+    end fairly.
+  - `duo.serverNow()` is the server's clock as this phone estimates it. It's learned from every
+    answer (reads, heartbeats, moves and refusals carry `serverNow`), keeping the shortest round trip.
+  - `duo.pulse()` is a cheap "anything new?" (`GET /me/duo/games/:game/pulse`). It never stacks up
+    on a slow network and fetches the whole game only when the version moved. Use it for quicker
+    polling during live moments, never `retry()`.
 - **Safety net.** A board that throws is caught by `GameGuard`: "something went wobbly on this board
   ♡" with "try again". It also clears `kiriya-duo-draft:*` and `kiriya-duo:<game>:*` from
   localStorage, so keep anything a game saves on the phone under those prefixes.

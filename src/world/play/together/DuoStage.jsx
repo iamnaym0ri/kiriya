@@ -19,6 +19,17 @@ const NUDGE_AGAIN_MS = 10 * 60_000;
 const REVEAL_SAFETY_MS = 2500;
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** A card's own words (status, result, chip, note…): if one throws, the frame's default is used. */
+export function cardSays(fn, ...args) {
+  if (typeof fn !== "function") return undefined;
+  try {
+    return fn(...args) ?? undefined;
+  } catch (error) {
+    console.error("duo card hook broke:", error);
+    return undefined;
+  }
+}
+
 /** Her mark (a heart) and his (a star): on their avatars, and in games that want them. */
 export function Mark({ owner }) {
   return (
@@ -91,7 +102,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
     );
   else
     body = (
-      <GameGuard key={duo.match.id} game={card.id}>
+      <GameGuard key={duo.match.id} game={card.id} matchId={duo.match.id} version={duo.match.version} onRetry={duo.retry}>
         <Suspense fallback={<PageLoader />}>
           {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
           <Game duo={room} card={card} />
@@ -135,19 +146,32 @@ class GameGuard extends Component {
   }
   componentDidCatch(error) {
     console.error(`duo game ${this.props.game} broke:`, error);
-    // Whatever the game kept on this phone for itself may be what broke it.
+    // Whatever this game kept on the phone for this match may be what broke it (others' drafts stay).
     try {
-      for (const key of Object.keys(localStorage)) if (key.startsWith(`kiriya-duo-draft:`) || key.startsWith(`kiriya-duo:${this.props.game}:`)) localStorage.removeItem(key);
+      for (const key of Object.keys(localStorage)) {
+        if ((key.startsWith("kiriya-duo-draft:") && key.includes(this.props.matchId)) || key.startsWith(`kiriya-duo:${this.props.game}:`)) localStorage.removeItem(key);
+      }
     } catch {
       // Storage unavailable.
     }
+  }
+  componentDidUpdate(previous) {
+    // A newer board arrived: give it a fresh chance.
+    if (this.state.broken && previous.version !== this.props.version) this.setState({ broken: false });
   }
   render() {
     if (!this.state.broken) return this.props.children;
     return (
       <div className="duo-lobby">
         <p className="duo-lobby__note">something went wobbly on this board ♡</p>
-        <button type="button" className="duo-button" onClick={() => this.setState({ broken: false })}>
+        <button
+          type="button"
+          className="duo-button"
+          onClick={async () => {
+            await this.props.onRetry?.();
+            this.setState({ broken: false });
+          }}
+        >
           try again
         </button>
       </div>
@@ -311,15 +335,15 @@ function Headline({ duo, card, override }) {
     return <p className="duo-headline" aria-hidden="true" />;
   }
   if (duo.done) {
-    text = card.result?.(duo) ?? resultLine(duo, card);
+    text = cardSays(card.result, duo) ?? resultLine(duo, card);
     owner = card.kind === "versus" && (duo.result?.winner === "kiriya" || duo.result?.winner === "admin") ? duo.result.winner : null;
   } else if (duo.myTurn) {
-    text = card.status?.(duo) ?? (match.turn === "both" ? "your move ♡" : "your turn ♡");
+    text = cardSays(card.status, duo) ?? (match.turn === "both" ? "your move ♡" : "your turn ♡");
     owner = me;
   } else if (duo.theirTurn) {
-    text = card.status?.(duo) ?? (duo.here ? `${themName}’s thinking… (˘･_･˘)` : `waiting for ${themName} ♡`);
+    text = cardSays(card.status, duo) ?? (duo.here ? `${themName}’s thinking… (˘･_･˘)` : `waiting for ${themName} ♡`);
     owner = them;
-  } else text = card.status?.(duo) ?? "";
+  } else text = cardSays(card.status, duo) ?? "";
   if (!duo.done) last.current = { text, owner };
   // A kaomoji at the end reads better smaller, in the plain font.
   const face = /\s(\(.+)$/.exec(text);
@@ -423,7 +447,7 @@ function Strip({ duo, card }) {
   if (duo.done) {
     if (!duo.revealed) return <div className="duo-strip" aria-hidden="true" />;
     // Something the players bar doesn't already say: a run of wins, or who starts the next one.
-    const nextFirst = match.first === me ? them : me;
+    const nextFirst = match.nextFirst ?? (match.first === me ? them : me);
     const run =
       card.kind === "versus"
         ? stats?.streak > 1 && stats?.streakBy
@@ -438,7 +462,7 @@ function Strip({ duo, card }) {
     return (
       <div className="duo-strip" data-tone="done">
         <span className="duo-strip__line duo-strip__line--quiet">{line}</span>
-        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start(card.again?.(duo))}>
+        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start(cardSays(card.again, duo))}>
           again ♡
         </button>
       </div>
@@ -446,7 +470,7 @@ function Strip({ duo, card }) {
   }
   if (duo.myTurn) {
     // A game may put its own quiet tip here (letter garden, during its 80 seconds).
-    const note = card.note?.(duo);
+    const note = cardSays(card.note, duo);
     return <div className="duo-strip">{duo.here && !note ? here : <span className="duo-strip__line duo-strip__line--quiet">{note ?? "no rush ♡ take your time"}</span>}</div>;
   }
   const nudgedRecently = match.nudgedAt && Date.now() - Date.parse(match.nudgedAt) < NUDGE_AGAIN_MS;
@@ -517,7 +541,7 @@ function useLastGame(duo, card) {
     return () => clearTimeout(timer);
   }, [duo.active, duo.fresh, last?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!shown || !duo.active) return null;
-  const line = card.result?.({ ...duo, result: shown.result }) ?? resultLine({ ...duo, result: shown.result }, card);
+  const line = cardSays(card.result, { ...duo, result: shown.result }) ?? resultLine({ ...duo, result: shown.result }, card);
   return { label: "last game", text: line.replace(/\s\(.+$/, "") };
 }
 

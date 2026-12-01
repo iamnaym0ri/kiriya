@@ -6,12 +6,13 @@
 //   POST /me/duo/matches/:id/move   { version, move }
 //   POST /me/duo/matches/:id/end    stop early (head to head: the other one wins)
 //   POST /me/duo/matches/:id/nudge  "I'm waiting for you ♡"
+//   GET  /me/duo/games/:game/pulse  { live: { id, version }, them, serverNow }: cheap "anything new?"
 //   POST /me/duo/here               { game | null } heartbeat while a game is open
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb } from "../db/client.js";
 import { background } from "../lib/background.js";
-import { MOVE_MAX_BYTES, duoGame, duoHistory, duoSummary, endDuo, moveDuo, nudgeDuo, setHere, startDuo } from "../lib/duo.js";
+import { MOVE_MAX_BYTES, duoGame, duoHistory, duoPulse, duoSummary, endDuo, moveDuo, nudgeDuo, setHere, startDuo } from "../lib/duo.js";
 
 export const duoRoutes = new Hono();
 
@@ -25,7 +26,7 @@ const CODES = { 404: "not_found", 409: "conflict", 429: "slow_down" };
 const fail = (c, error, fallback) => {
   if (!error?.status) console.error("duo:", error);
   return c.json(
-    { error: CODES[error?.status] ?? "bad_request", message: error?.status ? error.message : fallback, ...(error?.match !== undefined ? { match: error.match } : {}) },
+    { error: CODES[error?.status] ?? "bad_request", message: error?.status ? error.message : fallback, serverNow: Date.now(), ...(error?.match !== undefined ? { match: error.match } : {}) },
     error?.status ?? 500,
   );
 };
@@ -62,6 +63,14 @@ duoRoutes.get("/games/:game", async (c) => {
   }
 });
 
+duoRoutes.get("/games/:game/pulse", async (c) => {
+  try {
+    return c.json(await duoPulse(await getDb(), role(c), gameParam(c)));
+  } catch (error) {
+    return fail(c, error, "couldn’t check the game ♡");
+  }
+});
+
 duoRoutes.get("/games/:game/history", async (c) => {
   try {
     return c.json({ matches: await duoHistory(await getDb(), role(c), gameParam(c)) });
@@ -91,7 +100,7 @@ duoRoutes.post("/matches/:id/move", async (c) => {
       input = null;
     }
     if (!input || !Number.isInteger(input.version)) return c.json({ error: "bad_request", message: "that move didn’t make sense ♡" }, 400);
-    return c.json(await moveDuo(await getDb(), role(c), idParam(c), input, { after: background }));
+    return c.json({ ...(await moveDuo(await getDb(), role(c), idParam(c), input, { after: background })), serverNow: Date.now() });
   } catch (error) {
     return fail(c, error, "that move didn’t go through, try again? ♡");
   }

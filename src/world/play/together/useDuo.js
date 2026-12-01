@@ -63,6 +63,12 @@ export function useDuoTurns({ enabled = true } = {}) {
   return Object.values(games).filter((game) => game.live?.yourTurn).length;
 }
 
+// Closing a game says "I've left" a moment later, so reopening it straight away (or React's dev
+// double-mount) doesn't send here → left → here, which could land in the wrong order and make you
+// look away to the other phone for a heartbeat (hush pauses when one of you leaves).
+let pendingLeave = 0;
+const LEAVE_DELAY_MS = 300;
+
 /** Never let an older copy of the same match (a slow poll) replace a newer one we already have. */
 function newest(current, next) {
   if (current && next && current.id === next.id && next.version < current.version) return current;
@@ -80,7 +86,9 @@ function newest(current, next) {
  * - `start(options)`, `end()`, `nudge()`;
  * - `signal(kind, data)` / `onSignal(kind, fn)`: quick unsaved signals between the phones while both
  *   are here (only with the live connection; at most ~10 a second per kind, the latest one wins;
- *   never rely on them for the game's state).
+ *   never rely on them for the game's state);
+ * - `pulse()`: a cheap "anything new?" for live moments (never stacks up on a slow network);
+ * - `serverNow()`: the server's clock as this phone estimates it (learned from every answer).
  */
 export function useDuo(game, { enabled = true } = {}) {
   const queryClient = useQueryClient();
@@ -88,15 +96,28 @@ export function useDuo(game, { enabled = true } = {}) {
   // When this phone last changed the match (a move, "again ♡", giving up): a read that set off
   // before then may carry the board from before it, so the match we already have wins.
   const lastWrite = useRef(0);
+  // The server's clock, as best this phone can tell: from every answer that carries `serverNow`,
+  // keeping the sample with the shortest round trip (the most exact one) among the recent ones.
+  const clock = useRef({ offset: 0, rtt: Infinity, at: 0 });
+  const learnClock = useCallback((serverNow, sentAt, gotAt = Date.now()) => {
+    if (!Number.isFinite(serverNow)) return;
+    const rtt = gotAt - sentAt;
+    const current = clock.current;
+    // A better (shorter) sample wins; an old best one gives way after a minute (clocks drift).
+    if (rtt <= current.rtt || gotAt - current.at > 60_000) clock.current = { offset: serverNow - (sentAt + gotAt) / 2, rtt, at: gotAt };
+  }, []);
+  const serverNow = useCallback(() => Date.now() + clock.current.offset, []);
+
   const queryFn = useCallback(
     async ({ signal }) => {
       const asked = Date.now();
       const next = await api(`/me/duo/games/${game}`, { signal });
+      learnClock(next.serverNow, asked);
       const current = queryClient.getQueryData(key)?.match ?? null;
       if (asked < lastWrite.current) return { ...next, match: current };
       return { ...next, match: newest(current, next.match) };
     },
-    [game, key, queryClient],
+    [game, key, queryClient, learnClock],
   );
   const query = useQuery({ queryKey: key, queryFn, enabled: enabled && Boolean(game), staleTime: 0, refetchOnWindowFocus: true });
   const data = query.data;
@@ -108,7 +129,7 @@ export function useDuo(game, { enabled = true } = {}) {
   const errorTimer = useRef(0);
   const inFlight = useRef(false);
 
-  const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: key, exact: true }), [queryClient, key]);
+  const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: key, exact: true }, { cancelRefetch: false }), [queryClient, key]);
   const refreshList = useCallback(() => queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true }), [queryClient]);
   const setMatch = useCallback(
     (match) => {
@@ -148,7 +169,10 @@ export function useDuo(game, { enabled = true } = {}) {
     let stopped = false;
     const beat = async () => {
       if (document.visibilityState !== "visible") return;
+      clearTimeout(pendingLeave);
+      const sentAt = Date.now();
       const answer = await api("/me/duo/here", { method: "POST", body: { game } }).catch(() => null);
+      if (answer) learnClock(answer.serverNow, sentAt);
       const current = queryClient.getQueryData(key);
       if (!answer || stopped || !current) return;
       const liveId = current.match?.status === "active" ? current.match.id : null;
@@ -158,24 +182,48 @@ export function useDuo(game, { enabled = true } = {}) {
     const leave = () => api("/me/duo/here", { method: "POST", body: { game: null } }).catch(() => {});
     beat();
     const timer = setInterval(beat, BEAT_MS);
+    // Going to the background says so at once (the phone may be suspended before any timer fires).
     const onVisibility = () => (document.visibilityState === "visible" ? beat() : leave());
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
-      leave();
+      clearTimeout(pendingLeave);
+      pendingLeave = setTimeout(leave, LEAVE_DELAY_MS);
       // Back on the list: it should show what happened while the game was open.
       refreshList();
     };
   }, [enabled, game, key, queryClient, refresh, refreshList]);
 
-  // No live connection: poll while it's on screen.
+  // "Anything new?": the cheap pulse (id, version, presence, clock); the whole game only when the
+  // match moved. One at a time, so a slow network never piles requests up.
+  const pulsing = useRef(false);
+  const pulse = useCallback(async () => {
+    if (!game || pulsing.current || document.visibilityState !== "visible") return;
+    pulsing.current = true;
+    const sentAt = Date.now();
+    try {
+      const answer = await api(`/me/duo/games/${game}/pulse`);
+      learnClock(answer.serverNow, sentAt);
+      const current = queryClient.getQueryData(key);
+      if (!current) return;
+      const liveId = current.match?.status === "active" ? current.match.id : null;
+      if ((answer.live?.id ?? null) !== liveId || (answer.live && answer.live.version > (current.match?.version ?? -1))) refresh();
+      else if (current.them?.here !== answer.them?.here || current.them?.game !== answer.them?.game) queryClient.setQueryData(key, (old) => (old ? { ...old, them: answer.them } : old));
+    } catch {
+      // The next pulse tries again.
+    } finally {
+      pulsing.current = false;
+    }
+  }, [game, key, queryClient, refresh, learnClock]);
+
+  // No live connection: pulse while it's on screen.
   useEffect(() => {
     if (!enabled || !game || connected || !query.isSuccess) return undefined;
-    const timer = setInterval(() => document.visibilityState === "visible" && refresh(), POLL_MS);
+    const timer = setInterval(pulse, POLL_MS);
     return () => clearInterval(timer);
-  }, [enabled, game, connected, query.isSuccess, refresh]);
+  }, [enabled, game, connected, query.isSuccess, pulse]);
 
   const match = data?.match ?? null;
   const matchRef = useRef(match);
@@ -197,9 +245,11 @@ export function useDuo(game, { enabled = true } = {}) {
       setPending(true);
       // A poll that's already on its way would bring back the board from before this move.
       await queryClient.cancelQueries({ queryKey: key, exact: true });
+      const sentAt = Date.now();
       try {
         const next = await api(`/me/duo/matches/${current.id}/move`, { method: "POST", body: { version: current.version, move: value }, signal: timeout() });
         lastWrite.current = Date.now();
+        learnClock(next.serverNow, sentAt, lastWrite.current);
         matchRef.current = next;
         setMatch(next);
         showError(null);
@@ -207,6 +257,7 @@ export function useDuo(game, { enabled = true } = {}) {
         if (next.status === "done") refresh();
         return next;
       } catch (failure) {
+        if (failure?.body?.serverNow) learnClock(failure.body.serverNow, sentAt);
         if (failure?.body?.match) {
           matchRef.current = failure.body.match;
           setMatch(failure.body.match);
@@ -221,7 +272,7 @@ export function useDuo(game, { enabled = true } = {}) {
         setPending(false);
       }
     },
-    [key, queryClient, setMatch, showError, refresh],
+    [key, queryClient, setMatch, showError, refresh, learnClock],
   );
 
   const start = useCallback(
@@ -352,6 +403,10 @@ export function useDuo(game, { enabled = true } = {}) {
     nudge,
     signal,
     onSignal,
+    // Live games: a cheap "anything new?" to call more often during live moments (one at a time,
+    // fetches the whole game only when it moved), and the server's clock as best this phone knows it.
+    pulse,
+    serverNow,
   };
 }
 
