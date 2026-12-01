@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { GRACE_MS, MAX_LETTERS, MIN_LETTERS, ROUND_MS, findPath, points, scoreOf, touching, wordOf } from "../../../../../../shared/duo/_words/garden.js";
 import { haptic } from "../../../../../lib/native.js";
 import { Mark } from "../../DuoStage.jsx";
+import { duoKey } from "../../useDuo.js";
 import { Bloom, Growth } from "../_words/Bloom.jsx";
 import "./garden.css";
 
@@ -12,8 +14,8 @@ import "./garden.css";
 // hides), the server keeps the clock. When both have played: the gardens side by side.
 
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
-const OFFSET_KEY = "kiriya:duo:clock-offset";
-const queueKey = (id) => `kiriya:duo:letter-garden:${id}`;
+// Under the frame's prefix, so GameGuard can clear it if this board ever trips.
+const queueKey = (id) => `kiriya-duo:letter-garden:queue:${id}`;
 const store = {
   read(key, fallback) {
     try {
@@ -69,7 +71,6 @@ function useLexicon() {
 }
 
 export default function Game({ duo }) {
-  const lexicon = useLexicon();
   const { view, me, match } = duo;
   const mine = view?.rounds?.[me];
   // Words this phone kept for a round that's now over: nothing more to send.
@@ -78,8 +79,9 @@ export default function Game({ duo }) {
   }, [match?.id, duo.done, mine?.ended]);
   if (!view?.rounds || !me || !mine) return null;
   if (duo.done) return <Reveal duo={duo} />;
-  if (mine.began == null) return <Seedbed duo={duo} lexicon={lexicon} />;
-  if (mine.ended == null && view.grid) return <Round key={match.id} duo={duo} lex={lexicon.lex} />;
+  // The word list loads only where it's needed: before and during your round.
+  if (mine.began == null) return <Seedbed duo={duo} />;
+  if (mine.ended == null && view.grid) return <Round key={match.id} duo={duo} />;
   return <Waiting duo={duo} />;
 }
 
@@ -154,7 +156,7 @@ function growthOf(grid, size, words, known) {
 }
 
 /** Their round's time ran out (their phone went away before it said "done"). */
-const ranOut = (round) => round.began != null && !round.ended && round.began + ROUND_MS + GRACE_MS < Date.now() + (Number(store.read(OFFSET_KEY, 0)) || 0);
+const ranOut = (round, serverNow) => round.began != null && !round.ended && round.began + ROUND_MS + GRACE_MS < serverNow();
 
 /** When their round runs out without a "done" from their phone, tell the server, so the turn moves on. */
 function useSettle(duo) {
@@ -164,7 +166,6 @@ function useSettle(duo) {
   const deadline = theirs.began != null && !theirs.ended ? theirs.began + ROUND_MS + GRACE_MS : null;
   useEffect(() => {
     if (deadline == null) return undefined;
-    const offset = Number(store.read(OFFSET_KEY, 0)) || 0;
     let tries = 0;
     let timer = 0;
     const attempt = async () => {
@@ -172,7 +173,7 @@ function useSettle(duo) {
       if (!current.active) return;
       if (!(await current.move({ type: "settle" }, { quiet: true })) && (tries += 1) < 6) timer = setTimeout(attempt, 10_000);
     };
-    timer = setTimeout(attempt, Math.max(0, deadline - (Date.now() + offset)) + 2500);
+    timer = setTimeout(attempt, Math.max(0, deadline - duoRef.current.serverNow()) + 2500);
     return () => clearTimeout(timer);
   }, [deadline]);
 }
@@ -181,8 +182,8 @@ function TheirLine({ duo }) {
   const { view, me, names } = duo;
   const them = other(me);
   const theirs = view.rounds[them];
-  const name = (names[them] ?? "they").toLowerCase();
-  const text = theirs.ended || ranOut(theirs) ? `${name} has played ♡` : theirs.began != null ? `${name} is in the garden right now ✿` : `${name} hasn’t played yet`;
+  const name = names[them] ?? "they";
+  const text = theirs.ended || ranOut(theirs, duo.serverNow) ? `${name} has played ♡` : theirs.began != null ? `${name} is in the garden right now ✿` : `${name} hasn’t played yet`;
   return (
     <div className="garden__their-wrap" aria-live="polite">
       <p className="garden__their" data-owner={them}>
@@ -195,21 +196,17 @@ function TheirLine({ duo }) {
 
 // ---------- before your round ----------
 
-function Seedbed({ duo, lexicon }) {
+function Seedbed({ duo }) {
   const { view, me } = duo;
   useSettle(duo);
   const [starting, setStarting] = useState(false);
-  const { lex, failed, retry } = lexicon;
+  const { lex, failed, retry } = useLexicon();
   const begin = async () => {
     if (starting || !lex) return;
     setStarting(true);
     haptic("medium");
-    const sent = Date.now();
+    // The server stamps the start; the frame learns the server's clock from the answer.
     const next = await duo.move({ type: "begin" });
-    const back = Date.now();
-    const began = next?.view?.rounds?.[me]?.began;
-    // How far this phone's clock is from the server's, so the 80 seconds match what it counts.
-    if (began && back - sent < 10_000) store.write(OFFSET_KEY, Math.round(began - (sent + back) / 2));
     if (!next) setStarting(false);
   };
   return (
@@ -237,7 +234,9 @@ function Seedbed({ duo, lexicon }) {
 
 // ---------- your round ----------
 
-function Round({ duo, lex }) {
+function Round({ duo }) {
+  const { lex, failed: listFailed, retry: retryList } = useLexicon();
+  const queryClient = useQueryClient();
   const { view, me, match } = duo;
   const { size, grid } = view;
   const mine = view.rounds[me];
@@ -251,16 +250,16 @@ function Round({ duo, lex }) {
     };
   }, []);
 
-  // The clock: the server stamped `began`; this phone counts with its measured offset.
-  const offset = useMemo(() => Number(store.read(OFFSET_KEY, 0)) || 0, []);
+  // The clock: the server stamped `began`; this phone counts with the server's time (the frame
+  // learns it from every answer).
   const deadline = mine.began + ROUND_MS;
-  const leftMs = useCallback(() => deadline - (Date.now() + offset), [deadline, offset]);
+  const leftMs = useCallback(() => deadline - duoRef.current.serverNow(), [deadline]);
   // Whole seconds only (one render a second); the bar drains smoothly on its own (CSS).
   const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil(leftMs() / 1000)));
   const elapsed = useRef(Math.min(ROUND_MS, Math.max(0, ROUND_MS - leftMs()))).current;
   const [over, setOver] = useState(() => leftMs() <= 0);
   const [stuck, setStuck] = useState(false);
-  const enter = useRef(Date.now() + offset - mine.began < 1500).current;
+  const enter = useRef(duo.serverNow() - mine.began < 1500).current;
 
   // Words found on this phone that the server hasn't confirmed yet (kept across a reload).
   const key = queueKey(match.id);
@@ -268,28 +267,44 @@ function Round({ duo, lex }) {
   if (queue.current === null) queue.current = (store.read(key, []) ?? []).filter((word) => typeof word === "string");
   const [local, setLocal] = useState(() => [...queue.current]);
   const paths = useRef(new Map());
+  // What counts: the server's words, then this phone's not yet confirmed (minus any the server left out).
+  const skipped = useMemo(() => new Set(mine.skipped ?? []), [mine.skipped]);
   const found = useMemo(() => {
     const seen = new Set(mine.words);
     const all = [...mine.words];
-    for (const word of local) if (!seen.has(word)) (seen.add(word), all.push(word));
+    for (const word of local) if (!seen.has(word) && !skipped.has(word)) (seen.add(word), all.push(word));
     return all;
-  }, [mine.words, local]);
+  }, [mine.words, local, skipped]);
   const foundSet = useMemo(() => new Set(found), [found]);
   const growth = useMemo(() => growthOf(grid, size, found, paths.current), [grid, size, found]);
 
+  // Whatever the headline was saying ("time's up ✿") goes back to the frame when the round closes.
+  useEffect(() => () => duoRef.current.say?.(null), []);
   const sending = useRef(null);
   const flushTimer = useRef(0);
   const flush = useCallback(async () => {
     if (sending.current) return sending.current;
     if (!queue.current.length) return true;
     const batch = queue.current.slice(0, 60);
+    const drop = () => {
+      queue.current = queue.current.filter((word) => !batch.includes(word));
+      store.write(key, queue.current.length ? queue.current : null);
+    };
     sending.current = (async () => {
+      const cached = () => queryClient.getQueryData(duoKey(duoRef.current.game))?.match;
+      const before = cached();
       const next = await duoRef.current.move({ type: "words", words: batch }, { quiet: true });
       if (next) {
-        queue.current = queue.current.filter((word) => !batch.includes(word));
-        store.write(key, queue.current.length ? queue.current : null);
+        drop();
+        return true;
       }
-      return Boolean(next);
+      // Turned away with the latest board (a 4xx: the round is over): resending would only fail again.
+      const after = cached();
+      if (after && after !== before && after.id === before?.id) {
+        drop();
+        return true;
+      }
+      return false;
     })();
     const ok = await sending.current;
     sending.current = null;
@@ -339,10 +354,14 @@ function Round({ duo, lex }) {
     setPath([]);
     setOver(true);
     haptic("medium");
+    // A beat to take it in ("time's up ✿ · 24 words") while the last words go (inside the grace).
+    duoRef.current.say?.("time’s up ✿");
+    const beat = sleep(reducedMotion() ? 400 : 1200);
     for (let attempt = 0; attempt < 3 && queue.current.length && alive.current; attempt += 1) {
       if (await flush()) break;
       await sleep(1200);
     }
+    await beat;
     for (let attempt = 0; attempt < 4 && alive.current; attempt += 1) {
       const current = duoRef.current;
       if (!current.active || current.view?.rounds?.[current.me]?.ended != null) return;
@@ -572,20 +591,29 @@ function Round({ duo, lex }) {
         {(over || !lex) && (
           <div className="garden__veil" role="status">
             {over ? (
-              stuck ? (
-                <>
-                  <strong>time’s up ✿</strong>
-                  <span>couldn’t reach the garden</span>
-                  <button type="button" className="duo-button" onClick={() => (setStuck(false), finish())}>
-                    try again
-                  </button>
-                </>
-              ) : (
-                <>
-                  <strong>time’s up ✿</strong>
-                  <span>tucking your words in…</span>
-                </>
-              )
+              <>
+                <strong>time’s up ✿</strong>
+                <span>
+                  {found.length} {found.length === 1 ? "word" : "words"} · {score} {score === 1 ? "point" : "points"}
+                </span>
+                {stuck ? (
+                  <>
+                    <span>couldn’t reach the garden</span>
+                    <button type="button" className="duo-button" onClick={() => (setStuck(false), finish())}>
+                      try again
+                    </button>
+                  </>
+                ) : (
+                  <span className="garden__veil-small">tucking your words in…</span>
+                )}
+              </>
+            ) : listFailed ? (
+              <>
+                <span>the words didn’t load</span>
+                <button type="button" className="duo-button" onClick={retryList}>
+                  try again
+                </button>
+              </>
             ) : (
               <span>one moment…</span>
             )}
@@ -723,16 +751,18 @@ function Reveal({ duo }) {
   const winner = result?.winner;
   const path = picked ? (findPath(grid, size, picked) ?? []) : [];
   const pickedBy = picked ? [me, them].filter((role) => lists[role].words.includes(picked)) : [];
-  const nameOf = (role) => (role === me ? "you" : (names[role] ?? "they").toLowerCase());
+  const nameOf = (role) => (role === me ? "you" : (names[role] ?? "they"));
+  // A match handed over (given up, or ended before the other played) crowns nobody.
+  const crowned = result?.ended ? null : winner;
 
   return (
     <div className="garden garden--reveal" data-owner={me}>
       <div className="reveal-scores" data-winner={winner} ref={scoresRef}>
-        <RevealScore role={me} name="you" score={rounds[me].score} words={rounds[me].words.length} won={winner === me} delay={150} />
+        <RevealScore role={me} name="you" score={rounds[me].score} words={rounds[me].words.length} won={crowned === me} delay={150} />
         <span className="reveal-scores__vs" aria-hidden="true">
           {winner === "draw" ? "♡" : "vs"}
         </span>
-        <RevealScore role={them} name={nameOf(them)} score={rounds[them].score} words={rounds[them].words.length} won={winner === them} delay={350} />
+        <RevealScore role={them} name={nameOf(them)} score={rounds[them].score} words={rounds[them].words.length} won={crowned === them} delay={350} />
       </div>
 
       <div className="reveal-garden">
@@ -770,7 +800,16 @@ function Reveal({ duo }) {
           </section>
         ))}
       </div>
-      {lists.shared > 0 && <p className="reveal-shared">♡ {lists.shared} {lists.shared === 1 ? "word" : "words"} you both found (points for both)</p>}
+      {(lists.shared > 0 || lists[me].unique.size + lists[them].unique.size > 0) && (
+        <p className="reveal-shared">
+          {lists[me].unique.size + lists[them].unique.size > 0 && <span>✿ only one of you found it</span>}
+          {lists.shared > 0 && (
+            <span>
+              ♡ {lists.shared} you both found (points for both)
+            </span>
+          )}
+        </p>
+      )}
 
       <section className="reveal-missed">
         <h4>

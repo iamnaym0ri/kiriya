@@ -2,6 +2,25 @@ import Icon from "./Icon.jsx";
 
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
 
+/** The end headline when a match was ended before the other one played (the default lines otherwise). */
+function result(duo) {
+  const { result: done, me, names } = duo;
+  if (done?.ended !== "unplayed") return undefined;
+  const them = other(me);
+  if (done.winner === me) return "you kept your garden ♡";
+  if (done.winner === them) return `${names[them] ?? "they"} kept ${them === "kiriya" ? "her" : "his"} garden ♡`;
+  return "ended early ♡";
+}
+
+/** The ⋯ menu's end: if they never started their round, you can end it and keep your garden. */
+function endText(duo) {
+  const { view, me, names } = duo;
+  const them = other(me);
+  if (!view?.rounds || view.rounds[me]?.began == null || view.rounds[them]?.began != null) return undefined;
+  const name = names[them] ?? "they";
+  return { label: "end it and keep your garden", confirm: `${name} hasn’t played yet ♡ end it and keep your garden?` };
+}
+
 /** The bottom strip's line: where each of your gardens is (the frame adds the nudge and "again"). */
 function status(duo) {
   const { view, me, names, result } = duo;
@@ -30,9 +49,9 @@ export default {
   title: "letter garden",
   blurb: "the same letters, 80 seconds each",
   how: [
-    "you both get the same garden of letters",
+    "you both get the same garden of letters, 80 seconds each",
     "swipe through touching letters to make words, 3 or more",
-    "80 seconds each, whenever you like. longer words bloom bigger",
+    "longer words score more · shared words count for both ♡",
   ],
   options: [
     {
@@ -46,6 +65,8 @@ export default {
     },
   ],
   status,
+  result,
+  endText,
   // The strip's quiet line on your turn: during your 80 seconds, a tip instead of "no rush".
   note: (duo) => {
     const mine = duo.view?.rounds?.[duo.me];

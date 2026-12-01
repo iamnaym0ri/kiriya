@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PARTS } from "../../../../../../shared/duo/_words/nouns.js";
 import { CLUE_MAX, PETALS, TOTAL_BLOOMS, cleanClue, clueClash, clueShape } from "../../../../../../shared/duo/_words/whisper.js";
 import { haptic } from "../../../../../lib/native.js";
 import { Mark } from "../../DuoStage.jsx";
@@ -12,7 +13,6 @@ import "./whisper.css";
 // ends the game. At the end both keys turn over, and the whispers are kept as a little story.
 
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
-const lower = (name) => (name ?? "they").toLowerCase();
 const HIT_WORD = { bloom: "a bloom ✿", leaf: "a leaf", thorn: "a thorn" };
 
 /** A thorn: a little prickly burr (reads at 14 px, where a stem's thorns don't). */
@@ -59,6 +59,34 @@ function Daisy({ petals }) {
   );
 }
 
+// The word list (for spotting compound clues like "goldfish" while you type) loads only when you whisper.
+let lexiconPromise = null;
+function useWordCheck() {
+  const [isWord, setIsWord] = useState(null);
+  useEffect(() => {
+    let live = true;
+    lexiconPromise ??= import("../../../../../../shared/duo/_words/lexicon.js").then((module) => module.lexicon().has);
+    lexiconPromise.then((has) => live && setIsWord(() => has)).catch(() => {
+      lexiconPromise = null;
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return isWord;
+}
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const REPLAY_START_MS = 600;
+const REPLAY_STEP_MS = 560;
+const TURN_HOLD_MS = 1400;
+const FINALE_MS = 900;
+
+/** "Josh picked: thimble ✿ mint ✿ tea (a leaf)" */
+function pickedLine(cards, picks) {
+  return picks.map((pick) => `${cards[pick.at]}${pick.hit === "bloom" ? " ✿" : pick.hit === "thorn" ? " (a thorn)" : " (a leaf)"}`).join(" ");
+}
+
 export default function Game({ duo }) {
   const { view, me, names, pending } = duo;
   const them = other(me);
@@ -67,14 +95,25 @@ export default function Game({ duo }) {
   const [theirPeek, setTheirPeek] = useState(null);
   const [fresh, setFresh] = useState(null); // the card just picked, for its little moment
   const [typing, setTyping] = useState(false);
+  const [peekMine, setPeekMine] = useState(false);
+  const [hold, setHold] = useState(null); // your turn just ended: the guess stays a moment longer
+  const [replay, setReplay] = useState(null); // their picks on your whisper, played back on opening
+  const gridRef = useRef(null);
+  const timers = useRef([]);
+  const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const done = duo.done;
+  const revealed = duo.revealed !== false;
+  const showEnd = done && revealed;
   const phase = view?.phase;
   const giver = view?.giver;
-  const iGive = duo.active && phase === "clue" && giver === me;
-  const iGuess = duo.active && phase === "guess" && giver === them;
+  const holding = Boolean(hold);
+  const iGive = duo.active && !holding && phase === "clue" && giver === me;
+  const iGuess = duo.active && !holding && phase === "guess" && giver === them;
   const turn = view?.turns?.[view.turns.length - 1] ?? null;
   const picksThisTurn = phase === "guess" ? (turn?.picks.length ?? 0) : 0;
-  const found = view ? view.bloomed.filter(Boolean).length : 0;
+  const hidden = replay && !replay.finished ? replay.hidden : null;
+  const found = view ? view.bloomed.filter((by, at) => by && !hidden?.has(at)).length : 0;
 
   // Live bonus: while both are here, the whisperer sees which card the guesser is holding up.
   useDuoSignal(duo, "peek", (at) => setTheirPeek(typeof at === "number" ? at : null));
@@ -84,15 +123,66 @@ export default function Game({ duo }) {
   useEffect(() => {
     if (phase !== "guess") setTheirPeek(null);
     setLifted(null);
+    setPeekMine(false);
   }, [phase, giver]);
 
-  // Opening the game after they guessed your whisper: their picks play back, one by one.
+  // Opening the game after they guessed your whisper: once the board is fresh from the server, their
+  // picks play back one by one (drawn un-picked until their moment), with a line saying what they were.
+  const replayed = useRef(false);
   useEffect(() => {
-    const last = view?.turns?.[view.turns.length - 1];
-    if (!duo.active || !last || last.giver !== me || !last.picks.length) return undefined;
-    const timers = last.picks.map((pick, index) => setTimeout(() => setFresh({ at: pick.at, hit: pick.hit, id: Date.now() + index }), 500 + index * 520));
-    return () => timers.forEach(clearTimeout);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!duo.fresh || replayed.current || !view) return undefined;
+    replayed.current = true;
+    const last = view.turns[view.turns.length - 1];
+    if (!last || last.giver !== me || !last.picks.length || reducedMotion()) return undefined;
+    const picks = last.picks;
+    const own = [];
+    setReplay({ turn: view.turns.length - 1, hidden: new Set(picks.map((pick) => pick.at)), shown: [], finished: false });
+    picks.forEach((pick, index) =>
+      own.push(
+        setTimeout(() => {
+          setReplay((now) => now && { ...now, hidden: new Set([...now.hidden].filter((at) => at !== pick.at)), shown: [...now.shown, pick] });
+          setFresh({ at: pick.at, hit: pick.hit, id: `replay-${index}` });
+          haptic(pick.hit === "bloom" ? "light" : "medium");
+        }, REPLAY_START_MS + index * REPLAY_STEP_MS),
+      ),
+    );
+    own.push(setTimeout(() => setReplay((now) => now && { ...now, finished: true }), REPLAY_START_MS + picks.length * REPLAY_STEP_MS));
+    setSaid(`${names[them]} picked: ${pickedLine(view.cards, picks)}`);
+    // Cleared before it ran (React's double start in development, or leaving): it may start again.
+    return () => {
+      own.forEach(clearTimeout);
+      replayed.current = false;
+      setReplay(null);
+    };
+  }, [duo.fresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The playback line stays until the game moves on to another whisper.
+  useEffect(() => {
+    if (replay && view && view.turns.length - 1 !== replay.turn) setReplay(null);
+  }, [view?.turns.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The end: the card that ended it has its moment (a thorn shakes red, the last bloom opens), then
+  // the frame shows the result and every card turns over.
+  const finaleFor = useRef(null);
+  useEffect(() => {
+    if (!done || revealed || !view || (replay && !replay.finished)) return undefined;
+    if (!duo.fresh || finaleFor.current === duo.match?.id) return undefined;
+    finaleFor.current = duo.match?.id;
+    const matchId = duo.match?.id;
+    const last = view.turns[view.turns.length - 1]?.picks.at(-1) ?? null;
+    if (last) setFresh({ at: last.at, hit: last.hit, id: "finale" });
+    const timer = setTimeout(
+      () => {
+        const card = last ? gridRef.current?.children[last.at] : null;
+        const box = card?.getBoundingClientRect();
+        duo.reveal?.(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
+      },
+      reducedMotion() ? 0 : FINALE_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+      if (finaleFor.current === matchId) finaleFor.current = null;
+    };
+  }, [done, revealed, duo.fresh, replay?.finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Their moves arriving: a soft tap, and VoiceOver hears what happened.
   const seen = useRef(null);
@@ -115,21 +205,37 @@ export default function Game({ duo }) {
 
   if (!view?.cards) return null;
 
+  /** Your turn just ended (a leaf, or you rested): the guess stays on screen a moment, then swaps. */
+  const holdTurn = (text, clueTurn) => {
+    setHold({ text, clue: clueTurn ? { word: clueTurn.word, count: clueTurn.count, giver: clueTurn.giver } : null });
+    setSaid(text);
+    later(() => setHold(null), reducedMotion() ? 600 : TURN_HOLD_MS);
+  };
   const pick = async (at) => {
     if (!iGuess || pending) return;
+    const index = view.turns.length - 1;
     setLifted(null);
     const next = await duo.move({ type: "guess", at });
     if (!next) return;
-    const last = next.view.turns[next.view.turns.length - 1]?.picks.at(-1);
+    const guessed = next.view.turns[index];
+    const last = guessed?.picks.at(-1);
     const hit = last?.at === at ? last.hit : null;
     setFresh({ at, hit, id: Date.now() });
     haptic(hit === "bloom" ? "success" : "warning");
     setSaid(`${view.cards[at]}: ${HIT_WORD[hit] ?? "picked"}`);
+    if (next.status !== "done" && guessed?.ended === "leaf") holdTurn(`“${view.cards[at]}” was a leaf · a petal falls ✿`, guessed);
+    else if (next.status !== "done" && guessed?.ended === "cleared") holdTurn(`every one of ${names[giver]}’s blooms ✿ · a petal falls`, guessed);
+  };
+  const stop = async () => {
+    if (!iGuess || pending) return;
+    const index = view.turns.length - 1;
+    const next = await duo.move({ type: "stop" });
+    if (next && next.status !== "done") holdTurn("resting here ✿ · a petal falls", next.view.turns[index]);
   };
   const tapCard = (at) => {
     if (!iGuess || pending) return;
     if (view.bloomed[at] || view.tried[giver].includes(at)) {
-      duo.showError(view.bloomed[at] ? "that one’s already blooming ♡" : `that one’s a leaf for ${lower(names[giver])} ♡`);
+      duo.showError(view.bloomed[at] ? "that one’s already blooming ♡" : `that one’s a leaf for ${names[giver]} ♡`);
       return;
     }
     if (lifted === at) pick(at);
@@ -138,71 +244,118 @@ export default function Game({ duo }) {
       haptic("light");
     }
   };
+  // Hold to peek at your own key while guessing (it's their key that counts now).
+  const peekProps = {
+    onPointerDown: (event) => {
+      event.preventDefault();
+      setPeekMine(true);
+    },
+    onPointerUp: () => setPeekMine(false),
+    onPointerLeave: () => setPeekMine(false),
+    onPointerCancel: () => setPeekMine(false),
+    onContextMenu: (event) => event.preventDefault(),
+    onClick: (event) => event.detail === 0 && setPeekMine((now) => !now),
+  };
+  const replayCaption = replay && view.turns.length - 1 === replay.turn && replay.shown.length ? `${names[them]} picked: ${pickedLine(view.cards, replay.shown)}` : null;
+  const ending = done && !revealed;
 
   return (
-    <div className="wg" data-me={me} data-phase={phase} data-guessing={iGuess || undefined} data-typing={(iGive && typing) || undefined} data-done={done || undefined}>
+    <div
+      className="wg"
+      data-me={me}
+      data-phase={phase}
+      data-guessing={(iGuess || (holding && hold.clue?.giver === them)) || undefined}
+      data-peek-mine={peekMine || undefined}
+      data-typing={(iGive && typing) || undefined}
+      data-done={showEnd || undefined}
+    >
       <p className="wg-sr" aria-live="polite">
         {said}
       </p>
-      {done ? <Ending duo={duo} /> : <Header duo={duo} found={found} />}
-      <Grid duo={duo} lifted={lifted} theirPeek={iGuess ? null : theirPeek} fresh={fresh} onTap={tapCard} canTap={iGuess && !pending} />
-      {!done && (
+      {showEnd ? <Ending duo={duo} /> : <Header duo={duo} found={found} hold={hold} caption={replayCaption} />}
+      <Grid duo={duo} gridRef={gridRef} lifted={lifted} theirPeek={iGuess ? null : theirPeek} fresh={fresh} hidden={hidden} showKeys={showEnd} onTap={tapCard} canTap={iGuess && !pending} />
+      {!showEnd && (
         <div className="wg-actions">
-          {iGive && <Compose duo={duo} typing={typing} onTyping={setTyping} />}
-          {iGuess &&
-            (lifted != null ? (
-              <div className="wg-pickbar">
-                <button type="button" className="duo-button duo-button--soft" onClick={() => setLifted(null)}>
-                  not this one
-                </button>
-                <button type="button" className="duo-button duo-button--big wg-pickbar__go" disabled={pending} onClick={() => pick(lifted)}>
-                  pick “{view.cards[lifted]}”
-                </button>
-              </div>
-            ) : (
-              <div className="wg-pickbar">
-                <p className="wg-pickbar__hint">{picksThisTurn ? "another one? or rest here" : "tap a card, then tap again to pick it"}</p>
-                {picksThisTurn > 0 && (
-                  <button type="button" className="duo-button duo-button--soft" disabled={pending} onClick={() => duo.move({ type: "stop" })}>
-                    end my turn
-                  </button>
-                )}
-              </div>
-            ))}
-          {!iGive && !iGuess && <Waiting duo={duo} />}
+          {holding || ending ? (
+            <p className="wg-waiting wg-waiting--moment" role="status">
+              {holding ? hold.text : ""}
+            </p>
+          ) : (
+            <>
+              {iGive && <Compose duo={duo} typing={typing} onTyping={setTyping} />}
+              {iGuess &&
+                (lifted != null ? (
+                  <div className="wg-pickbar">
+                    <button type="button" className="duo-button duo-button--soft" onClick={() => setLifted(null)}>
+                      not this one
+                    </button>
+                    <button type="button" className="duo-button duo-button--big wg-pickbar__go" disabled={pending} onClick={() => pick(lifted)}>
+                      pick “{view.cards[lifted]}”
+                    </button>
+                  </div>
+                ) : (
+                  <div className="wg-pickbar wg-pickbar--rest">
+                    <p className="wg-pickbar__hint">
+                      {picksThisTurn ? "another? or end your turn" : "tap a card, then tap again to pick it"} · only {names[giver]}’s key counts now ♡
+                    </p>
+                    <div className="wg-pickbar__row">
+                      <button type="button" className="wg-peek" aria-pressed={peekMine} {...peekProps}>
+                        hold to peek at my key
+                      </button>
+                      {picksThisTurn > 0 && (
+                        <button type="button" className="duo-button duo-button--soft" disabled={pending} onClick={stop}>
+                          end my turn
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              {!iGive && !iGuess && <Waiting duo={duo} caption={replayCaption} />}
+            </>
+          )}
         </div>
       )}
-      {done && <Story duo={duo} />}
+      {showEnd && <Story duo={duo} />}
     </div>
   );
 }
 
-function Header({ duo, found }) {
+function Header({ duo, found, hold, caption }) {
   const { view, me, names } = duo;
   const them = other(me);
-  const clue = view.phase === "guess" ? view.clue : null;
-  const fromThem = clue && view.giver === them;
+  const turn = view.turns[view.turns.length - 1];
+  // While your turn's last moment holds (or the game's), the whisper you were guessing stays up.
+  const clue = hold?.clue ?? (view.phase === "guess" || duo.done ? (turn ? { word: turn.word, count: turn.count, giver: turn.giver } : null) : null);
+  const fromThem = clue && clue.giver === them;
+  const blooms = turn && clue && turn.word === clue.word ? turn.picks.filter((pick) => pick.hit === "bloom").length : 0;
   return (
     <div className="wg-head">
       <Daisy petals={view.petals} />
       <div className="wg-head__main">
         {clue ? (
-          <div className="wg-bubble" data-owner={view.giver}>
-            <span className="wg-bubble__from">{fromThem ? `${lower(names[them])} whispers` : "you whispered"}</span>
+          <div className="wg-bubble" data-owner={clue.giver}>
+            <span className="wg-bubble__from">{fromThem ? `${names[them]} whispers` : "you whispered"}</span>
             <span className="wg-bubble__clue">
               “{clue.word}” <b>{clue.count}</b>
+            </span>
+            <span className="wg-bubble__progress" aria-label={`${blooms} of ${clue.count} found`}>
+              {blooms ? `${"✿".repeat(Math.min(blooms, 9))} of ${clue.count}` : `${clue.count} to find`}
             </span>
           </div>
         ) : null}
         <p className="wg-head__count">
-          <strong>{found}</strong> of {TOTAL_BLOOMS} blooms found · {view.petals} {view.petals === 1 ? "petal" : "petals"} left
+          {caption ?? (
+            <>
+              <strong>{found}</strong> of {TOTAL_BLOOMS} blooms found · {view.petals} {view.petals === 1 ? "petal" : "petals"} left
+            </>
+          )}
         </p>
       </div>
     </div>
   );
 }
 
-function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
+function Grid({ duo, gridRef, lifted, theirPeek, fresh, hidden, showKeys, onTap, canTap }) {
   const { view, me, names } = duo;
   const them = other(me);
   const done = duo.done;
@@ -210,19 +363,21 @@ function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
   const lastTurn = view.turns[view.turns.length - 1];
   const thornAt = lastTurn?.ended === "thorn" ? lastTurn.picks.at(-1)?.at : null;
   return (
-    <div className="wg-grid" role="group" aria-label="the cards">
+    <div className="wg-grid" role="group" aria-label="the cards" ref={gridRef}>
       {view.cards.map((word, at) => {
         const mark = view.mine[at];
-        const bloomedBy = view.bloomed[at];
-        const triedFor = ["kiriya", "admin"].filter((role) => view.tried[role].includes(at));
+        // A pick still waiting for its moment in the playback is drawn as it was before.
+        const waiting = hidden?.has(at);
+        const bloomedBy = waiting ? null : view.bloomed[at];
+        const triedFor = waiting ? [] : ["kiriya", "admin"].filter((role) => view.tried[role].includes(at));
         // A leaf for this whisperer can't be picked again: it fades. Blooms stay bright (no tapping them either).
         const blocked = !bloomedBy && view.tried[giver]?.includes(at);
-        const keys = done && view.keys ? { [me]: view.keys[me][at], [them]: view.keys[them][at] } : null;
+        const keys = showKeys && view.keys ? { [me]: view.keys[me][at], [them]: view.keys[them][at] } : null;
         const label = [
           word,
           bloomedBy ? "in bloom" : null,
-          !done && mark === "b" ? "a bloom on your key" : null,
-          !done && mark === "t" ? "a thorn on your key" : null,
+          !showKeys && mark === "b" ? "a bloom on your key" : null,
+          !showKeys && mark === "t" ? "a thorn on your key" : null,
           triedFor.map((role) => `a leaf for ${role === me ? "you" : names[role]}`).join(", ") || null,
           keys ? `yours: ${keyWord(keys[me])}, ${names[them]}’s: ${keyWord(keys[them])}` : null,
         ]
@@ -234,12 +389,12 @@ function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
             type="button"
             className="wg-card"
             style={{ "--len": Math.max(4, word.length), "--i": at }}
-            data-mark={done ? undefined : mark}
+            data-mark={showKeys ? undefined : mark}
             data-bloomed={bloomedBy || undefined}
             data-blocked={(canTap && blocked) || undefined}
             data-lifted={lifted === at || undefined}
             data-peek={theirPeek === at || undefined}
-            data-thorn={thornAt === at || undefined}
+            data-thorn={(thornAt === at && !waiting) || undefined}
             data-fresh={fresh?.at === at ? fresh.hit : undefined}
             data-missed={(keys && !bloomedBy && (keys[me] === "b" || keys[them] === "b")) || undefined}
             aria-pressed={lifted === at}
@@ -249,8 +404,8 @@ function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
           >
             {bloomedBy && <Bloom tone={bloomedBy === "kiriya" ? 0 : 1} className="wg-card__bloom" />}
             <span className="wg-card__word">{word}</span>
-            {!done && !bloomedBy && mark === "b" && <Bloom tone={4} className="wg-card__mark" />}
-            {!done && mark === "t" && <Thorn className="wg-card__mark wg-card__mark--thorn" />}
+            {!showKeys && !bloomedBy && mark === "b" && <Bloom tone={4} className="wg-card__mark" />}
+            {!showKeys && mark === "t" && <Thorn className="wg-card__mark wg-card__mark--thorn" />}
             {triedFor.length > 0 && !bloomedBy && (
               <span className="wg-card__leaves" aria-hidden="true">
                 {triedFor.map((role) => (
@@ -262,7 +417,7 @@ function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
               <span className="wg-card__keys" aria-hidden="true">
                 {[me, them].map((role) => (
                   <span key={role} className="wg-card__key" data-owner={role} data-key={keys[role]}>
-                    {keys[role] === "b" ? <Bloom tone={role === "kiriya" ? 0 : 1} /> : keys[role] === "t" ? <Thorn /> : <Mark owner={role} />}
+                    {keys[role] === "b" ? <Bloom tone={role === "kiriya" ? 0 : 1} /> : keys[role] === "t" ? <Thorn /> : null}
                   </span>
                 ))}
               </span>
@@ -280,9 +435,13 @@ function Compose({ duo, typing, onTyping }) {
   const left = [...view.mine].filter((mark, at) => mark === "b" && !view.bloomed[at]).length;
   const [text, setText] = useState("");
   const [count, setCount] = useState(Math.min(2, left));
+  const [refused, setRefused] = useState(null);
   const input = useRef(null);
+  const isWord = useWordCheck();
   const clue = cleanClue(text);
-  const problem = text.trim() ? (clueShape(clue) ?? (clueClash(clue, view.cards) ? `too close to “${clueClash(clue, view.cards)}” ♡` : null)) : null;
+  // The same check the server makes (with the word list once it's here), so the hint says it first.
+  const clash = clue ? clueClash(clue, view.cards, isWord, PARTS) : null;
+  const problem = text.trim() ? (clueShape(clue) ?? (clash ? `too close to “${clash}” ♡` : null)) : null;
   const ready = Boolean(clue) && !problem && !duo.pending;
   const blooms = view.cards.filter((_, at) => view.mine[at] === "b" && !view.bloomed[at]);
   const thorns = view.cards.filter((_, at) => view.mine[at] === "t");
@@ -294,11 +453,16 @@ function Compose({ duo, typing, onTyping }) {
   const send = async (event) => {
     event.preventDefault();
     if (!ready) return;
-    const next = await duo.move({ type: "clue", word: clue, count });
+    setRefused(null);
+    // Quiet: a refusal belongs in the hint under the box, not in a toast over the send button.
+    const next = await duo.move({ type: "clue", word: clue, count }, { quiet: true });
     if (next) {
       haptic("success");
       setText("");
       input.current?.blur();
+    } else {
+      haptic("warning");
+      setRefused(`“${clue}” didn’t go through ♡ try another word?`);
     }
   };
   const keep = (event) => event.preventDefault(); // tapping − / + keeps the keyboard up
@@ -320,7 +484,10 @@ function Compose({ duo, typing, onTyping }) {
           <input
             ref={input}
             value={text}
-            onChange={(event) => setText(event.target.value.slice(0, CLUE_MAX + 4))}
+            onChange={(event) => {
+              setText(event.target.value.slice(0, CLUE_MAX + 4));
+              setRefused(null);
+            }}
             onFocus={() => onTyping(true)}
             onBlur={() => onTyping(false)}
             placeholder="one word…"
@@ -343,16 +510,16 @@ function Compose({ duo, typing, onTyping }) {
         </div>
       </div>
       <button type="submit" className="duo-button duo-button--big wg-compose__send" disabled={!ready} onPointerDown={keep}>
-        {clue && !problem ? `whisper “${clue}” · ${count} ♡` : "whisper ♡"}
+        {clue && !problem ? `whisper “${clue}” for ${count} ♡` : "whisper ♡"}
       </button>
-      <p className="wg-compose__hint" data-problem={problem ? true : undefined} role={problem ? "alert" : undefined}>
-        {problem ?? `${left} ${left === 1 ? "bloom" : "blooms"} left on your key · avoid the thorns`}
+      <p className="wg-compose__hint" data-problem={problem || refused ? true : undefined} role={problem || refused ? "alert" : undefined}>
+        {problem ?? refused ?? `${left} ${left === 1 ? "bloom" : "blooms"} left on your key · avoid the thorns`}
       </p>
     </form>
   );
 }
 
-function Waiting({ duo }) {
+function Waiting({ duo, caption }) {
   const { view, me, names } = duo;
   const them = other(me);
   const clue = view.clue;
@@ -360,16 +527,21 @@ function Waiting({ duo }) {
   if (view.phase === "guess" && view.giver === me && clue)
     return (
       <p className="wg-waiting">
-        {lower(names[them])} is guessing your <strong>“{clue.word}” · {clue.count}</strong>
+        {names[them]} is guessing your <strong>“{clue.word}” · {clue.count}</strong>
       </p>
     );
-  if (!last) return <p className="wg-waiting">{lower(names[them])} goes first · you’ll hear the whisper ♡</p>;
+  if (!last) return <p className="wg-waiting">{names[them]} goes first · you’ll hear the whisper ♡</p>;
   const blooms = last.picks.filter((pick) => pick.hit === "bloom").length;
+  // (The header line says what they picked while their picks play back.)
   return (
     <p className="wg-waiting">
-      {last.giver === me ? "your" : `${lower(names[them])}’s`} <strong>“{last.word}”</strong> found {blooms ? `${blooms} ${blooms === 1 ? "bloom" : "blooms"} ✿` : "a leaf"}
-      <br />
-      now {lower(names[them])} is thinking of one for you
+      {caption ? null : (
+        <>
+          {last.giver === me ? "your" : `${names[them]}’s`} <strong>“{last.word}”</strong> found {blooms ? `${blooms} ${blooms === 1 ? "bloom" : "blooms"} ✿` : "a leaf"}
+          <br />
+        </>
+      )}
+      now {names[them]} is thinking of one for you
     </p>
   );
 }
@@ -377,30 +549,18 @@ function Waiting({ duo }) {
 function Ending({ duo }) {
   const { view, result, names, me } = duo;
   const them = other(me);
-  const banner = useRef(null);
-  // The result (and the frame's little celebration) waits for the last card to turn over.
-  useEffect(() => {
-    if (duo.revealed !== false) return undefined;
-    const timer = setTimeout(
-      () => {
-        const box = banner.current?.getBoundingClientRect();
-        duo.reveal?.(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
-      },
-      matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 24 * 30 + 640,
-    );
-    return () => clearTimeout(timer);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const won = result?.won;
   const stopped = result?.ended === "stopped";
   const thorn = result?.thorn != null ? view.cards[result.thorn] : null;
   return (
-    <div className="wg-ending" data-won={won || undefined} ref={banner}>
+    <div className="wg-ending" data-won={won || undefined}>
       {won ? (
         <>
           <Bloom tone={0} className="wg-ending__flower" />
           <h3>
-            all {TOTAL_BLOOMS} blooms · {result.score} {result.score === 1 ? "petal" : "petals"} left
+            {result.score} {result.score === 1 ? "petal" : "petals"} left ✿
           </h3>
+          <p>a perfect little garden, found together ♡</p>
         </>
       ) : (
         <>
@@ -418,7 +578,7 @@ function Ending({ duo }) {
         </span>{" "}
         · right{" "}
         <span data-owner={them}>
-          <Mark owner={them} /> {lower(names[them])}’s
+          <Mark owner={them} /> {names[them]}’s
         </span>
       </p>
     </div>
@@ -429,7 +589,7 @@ function Ending({ duo }) {
 function Story({ duo }) {
   const { view, me, names } = duo;
   const turns = view.turns;
-  const name = (role) => (role === me ? "you" : lower(names[role]));
+  const name = (role) => (role === me ? "you" : names[role]);
   if (!turns.length) return null;
   return (
     <ol className="wg-story" aria-label="the whispers">

@@ -25,14 +25,18 @@ export default {
   title: "whisper grid",
   blurb: "one-word clues, find the blooms together",
   how: [
-    "you each hold a secret key: 8 blooms, 2 thorns",
-    "whisper one word and a number; your partner taps the cards it means",
-    "a bloom keeps going, a leaf ends the turn, a thorn ends the game",
-    "find all 13 blooms before the 10 petals fall",
+    "you each have a secret key: ✿ blooms for your partner to find, ✹ thorns that end the game",
+    "whisper one word and how many of your blooms it fits",
+    "a bloom keeps going; a plain card (a leaf) ends the turn",
+    "each turn uses a petal: find all 13 blooms together before the 10 fall ♡",
   ],
   status,
-  // The result waits for the last card to turn over (Game.jsx calls duo.reveal).
+  result: (duo) => (duo.result?.won && !duo.result.ended ? "all 13 blooms! ♡" : undefined),
+  chip: (stats) => (stats?.best != null ? `best: ${stats.best} ${stats.best === 1 ? "petal" : "petals"} ♡` : stats?.played ? `${stats.played} played ♡` : undefined),
+  // The result waits for the card that ended it to have its moment (Game.jsx calls duo.reveal),
+  // after any playback of their picks: allow for it.
   holdsReveal: true,
+  revealWithin: 9000,
   Icon,
   load: () => import("./Game.jsx"),
   credit: "original noun list; clue check uses the ENABLE2K word list (public domain); game and art original",
