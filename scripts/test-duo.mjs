@@ -8,6 +8,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "../server/db/schema.js";
+import { eq } from "drizzle-orm";
 import { hashPassphrase } from "../server/auth/passphrase.js";
 
 for (const name of ["DATABASE_URL", "kData_DATABASE_URL", "BLOB_READ_WRITE_TOKEN", "QSTASH_TOKEN", "VAPID_PUBLIC_KEY", "VITE_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CRON_SECRET", "OPENAI_API_KEY", "APNS_KEY", "ABLY_API_KEY", "GIPHY_API_KEY"])
@@ -159,6 +160,21 @@ test("The pulse: the live match's version, presence and the server's clock, chea
   assert.ok("live" in pulse && "them" in pulse);
   const game = await look(her);
   assert.ok(Number.isFinite(game.serverNow));
+});
+
+test("Stepping away keeps when you were last in the game; isGone needs real absence", async () => {
+  const kit = await import("../shared/duo/kit.js");
+  const t0 = new Date("2030-03-01T10:00:00Z");
+  await duo.setHere(db, "admin", GAME, { now: t0 });
+  await duo.setHere(db, "admin", null, { now: new Date(t0.getTime() + 2000) });
+  const [row] = await db.select().from(schema.kv).where(eq(schema.kv.key, "duo:here:admin"));
+  assert.equal(row.value.game, null);
+  assert.equal(row.value.was, GAME);
+  assert.equal(row.value.wasAt, t0.toISOString());
+  const presence = { kiriya: null, admin: null, seen: { kiriya: null, admin: t0.getTime() } };
+  assert.equal(kit.isHere(presence, "admin", t0.getTime() + 3000), false, "stepped away: paused at once");
+  assert.equal(kit.isGone(presence, "admin", t0.getTime() + 3000), false, "a glance away isn't gone");
+  assert.equal(kit.isGone(presence, "admin", t0.getTime() + 31_000), true, "gone after 30 s");
 });
 
 test("Unknown games and bad ids are 404s", async () => {

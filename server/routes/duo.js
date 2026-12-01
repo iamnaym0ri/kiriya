@@ -73,7 +73,9 @@ duoRoutes.get("/games/:game/pulse", async (c) => {
 
 duoRoutes.get("/games/:game/history", async (c) => {
   try {
-    return c.json({ matches: await duoHistory(await getDb(), role(c), gameParam(c)) });
+    // ?limit= (1–50, default 20): a game that filters its history (unfinished monsters) asks for more.
+    const limit = Math.max(1, Math.min(50, Number.parseInt(c.req.query("limit") ?? "", 10) || 20));
+    return c.json({ matches: await duoHistory(await getDb(), role(c), gameParam(c), { limit }) });
   } catch (error) {
     return fail(c, error, "couldn’t load the history ♡");
   }

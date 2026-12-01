@@ -15,7 +15,8 @@ const POLL_MS = 2500;
 /** A move, start or end that hasn't answered in this long is given up on (buttons come back). */
 const WRITE_TIMEOUT_MS = 15_000;
 const timeout = () => (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(WRITE_TIMEOUT_MS) : undefined);
-const BEAT_MS = 12_000;
+// Every 8 s (a live game counts someone as away after 20 s, so one lost beat never matters).
+const BEAT_MS = 8_000;
 /** Quick signals (a finger dragging, a stroke drawn) at most this often per kind. */
 const SIGNAL_MS = 100;
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
@@ -185,10 +186,13 @@ export function useDuo(game, { enabled = true } = {}) {
     // Going to the background says so at once (the phone may be suspended before any timer fires).
     const onVisibility = () => (document.visibilityState === "visible" ? beat() : leave());
     document.addEventListener("visibilitychange", onVisibility);
+    // Back online after a dropout: say so at once, not at the next beat.
+    window.addEventListener("online", beat);
     return () => {
       stopped = true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", beat);
       clearTimeout(pendingLeave);
       pendingLeave = setTimeout(leave, LEAVE_DELAY_MS);
       // Back on the list: it should show what happened while the game was open.
