@@ -242,7 +242,7 @@ export default function Game({ duo }) {
     corner = (
       <div className="mim-end" data-won={won || undefined}>
         <strong>{won ? `you met in ${chain.length} round${chain.length === 1 ? "" : "s"} ♡` : duo.result?.ended === "stopped" ? "we stopped here ♡" : "ten rounds of almost ♡"}</strong>
-        <span>{won ? (chain.length <= 3 ? "one brain, two hearts ✨" : "a little path, all your own") : "so close. again together?"}</span>
+        <span>{won ? (chain.length <= 3 ? "one brain, two hearts ✨" : "a little path, all your own") : "every step still counts ♡"}</span>
       </div>
     );
   } else if (mine) {

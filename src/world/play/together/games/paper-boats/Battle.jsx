@@ -314,20 +314,15 @@ export default function Battle({ duo, view }) {
     const resigned = duo.result?.ended === "resigned";
     act = (
       <p className="pb__note" data-tone={won ? "won" : "lost"}>
-        {resigned ? (
-          <>
-            <strong>{won ? `${themName} gave you this one ♡` : "the pond is calm ♡"}</strong>
-            <span>here’s where every boat was</span>
-          </>
-        ) : won ? (
+        {won && !resigned ? (
           <>
             <strong>every boat found ✨</strong>
             <span>{sunk[me].length ? `${themName} sank ${sunk[me].length} of yours` : "and yours stayed dry ♡"}</span>
           </>
         ) : (
           <>
-            <strong>{themName} found yours first ♡</strong>
-            <span>{theirLeft === fleet.length ? `${themName}’s boats stayed dry this time` : `you sank ${fleet.length - theirLeft} of ${fleet.length} ♡`}</span>
+            <strong>{fleet.length - theirLeft ? `you sank ${fleet.length - theirLeft} of ${fleet.length}` : resigned ? "every boat, shown ♡" : `${themName}’s boats stayed dry`}</strong>
+            <span>{won ? "here’s where every boat was ♡" : fleet.length - theirLeft ? "here’s where the rest were ♡" : "here’s where they were ♡"}</span>
           </>
         )}
       </p>
