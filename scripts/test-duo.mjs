@@ -164,7 +164,7 @@ test("Notifications: the starter's first move carries the invite; turn pushes ar
   if (live?.status === "active") await request(`me/duo/matches/${live.id}/end`, { method: "POST", cookie: her, body: {} });
   const sent = [];
   const send = async (_db, message, { role }) => sent.push({ to: role, ...message });
-  const opts = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2026-12-01T10:00:00Z") + seconds * 1000) });
+  const opts = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2030-01-01T10:00:00Z") + seconds * 1000) });
   const started = await duo.startDuo(db, "kiriya", GAME, {}, opts(0));
   const first = started.match.first;
   const second = first === "kiriya" ? "admin" : "kiriya";
@@ -198,7 +198,7 @@ test("Invites: start, cancel, start again sends one 'wants to play', not three",
   if (live?.status === "active") await request(`me/duo/matches/${live.id}/end`, { method: "POST", cookie: her, body: {} });
   const sent = [];
   const send = async (_db, message, options) => sent.push({ ...message, ...options });
-  const at = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2026-12-02T09:00:00Z") + seconds * 1000) });
+  const at = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2030-01-02T09:00:00Z") + seconds * 1000) });
   for (let i = 0; i < 3; i += 1) {
     const started = await duo.startDuo(db, "admin", GAME, {}, at(i * 20));
     // Whoever starts first, the opening move (or the start) carries the invite.
@@ -215,7 +215,7 @@ test("A quick rematch still tells the one whose move it is", async () => {
   if (live?.status === "active") await request(`me/duo/matches/${live.id}/end`, { method: "POST", cookie: her, body: {} });
   const sent = [];
   const send = async (_db, message, options) => sent.push({ ...message, to: options.role });
-  const at = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2026-12-03T09:00:00Z") + seconds * 1000) });
+  const at = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2030-01-03T09:00:00Z") + seconds * 1000) });
   // A first game, played to a resignation, then "again" twice within a few minutes.
   for (let round = 0; round < 3; round += 1) {
     const started = await duo.startDuo(db, "kiriya", GAME, {}, at(round * 60));

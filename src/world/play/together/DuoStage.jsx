@@ -65,7 +65,12 @@ export default function DuoStage({ card, onClose }) {
 
 function DuoRoom({ card, Game, open, menu, onMenu }) {
   const duo = useDuo(card.id, { enabled: open });
-  const room = useReveal(duo, card);
+  const revealedRoom = useReveal(duo, card);
+  // A game may take the headline for a moment (a cheer, "unfolding… ✨"): duo.say(text), duo.say(null).
+  const [said, setSaid] = useState(null);
+  useEffect(() => setSaid(null), [duo.match?.id]);
+  const room = useMemo(() => ({ ...revealedRoom, say: setSaid }), [revealedRoom]);
+  const lastGame = useLastGame(room, card);
   let body;
   if (duo.loading) body = <PageLoader />;
   else if (duo.failed)
@@ -99,7 +104,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
       <Players duo={room} card={card} />
       {/* The headline and the game sit together as one block, centred in the room left. */}
       <div className="duo__board" data-playing={playing || undefined}>
-        {playing && card.headline !== false && <Headline duo={room} card={card} />}
+        {playing && card.headline !== false && <Headline duo={room} card={card} override={lastGame ?? (said ? { text: said } : null)} />}
         <div className="duo__game" style={playing && card.maxHeight ? { "--game-max": card.maxHeight } : undefined}>
           {body}
         </div>
@@ -110,7 +115,6 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
         )}
       </div>
       {duo.match && <Strip duo={room} card={card} />}
-      {playing && <LastGame duo={room} card={card} />}
       <Burst burst={room.burst} />
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
@@ -237,7 +241,6 @@ function Players({ duo, card }) {
         {team ? (
           <span className="duo-players__team">
             {stats?.best != null ? `best ${stats.best} ♡` : "team us ♡"}
-            {stats?.streak > 1 ? ` · ${stats.streak} in a row` : ""}
           </span>
         ) : (
           <>
@@ -273,12 +276,20 @@ function playersLabel({ me, them, names, stats, here, match, myTurn, theirTurn }
 }
 
 /** The big line above the board: your turn, they're thinking, or how it ended. */
-function Headline({ duo, card }) {
+function Headline({ duo, card, override }) {
   const { names, them, me, match } = duo;
   const themName = names[them] ?? "them";
   const last = useRef({ text: "", owner: null });
   let text;
   let owner = null;
+  if (override && duo.fresh) {
+    return (
+      <p className="duo-headline" data-override aria-live="polite">
+        {override.label && <span className="duo-headline__label">{override.label}</span>}
+        {override.text}
+      </p>
+    );
+  }
   if (duo.done && !duo.revealed) {
     // The last piece is still landing: the line before it stays, faintly, until the result pops in.
     return (
@@ -400,7 +411,16 @@ function Strip({ duo, card }) {
     if (!duo.revealed) return <div className="duo-strip" aria-hidden="true" />;
     // Something the players bar doesn't already say: a run of wins, or who starts the next one.
     const nextFirst = match.first === me ? them : me;
-    const run = card.kind === "versus" && stats?.streak > 1 && stats?.streakBy ? (stats.streakBy === me ? `${stats.streak} wins in a row ✨` : `${themName} has won ${stats.streak} in a row`) : null;
+    const run =
+      card.kind === "versus"
+        ? stats?.streak > 1 && stats?.streakBy
+          ? stats.streakBy === me
+            ? `${stats.streak} wins in a row ✨`
+            : `${themName} has won ${stats.streak} in a row`
+          : null
+        : stats?.streak > 1
+          ? `${stats.streak} in a row together ✨`
+          : null;
     const line = run ?? (nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
@@ -467,8 +487,8 @@ function markSeen(id) {
     // Storage unavailable: it may show once more, that's all.
   }
 }
-function LastGame({ duo, card }) {
-  const { match, last, me } = duo;
+function useLastGame(duo, card) {
+  const { match, last } = duo;
   const [shown, setShown] = useState(null);
   // An ending seen on screen (revealed) counts as seen after a couple of seconds.
   useEffect(() => {
@@ -483,14 +503,9 @@ function LastGame({ duo, card }) {
     const timer = setTimeout(() => setShown(null), 4500);
     return () => clearTimeout(timer);
   }, [duo.active, duo.fresh, last?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!shown) return null;
+  if (!shown || !duo.active) return null;
   const line = card.result?.({ ...duo, result: shown.result }) ?? resultLine({ ...duo, result: shown.result }, card);
-  return (
-    <button type="button" className="duo-last" onClick={() => setShown(null)} role="status">
-      <span className="duo-last__label">last game</span>
-      <span className="duo-last__line">{line.replace(/\s\(.+$/, "")}</span>
-    </button>
-  );
+  return { label: "last game", text: line.replace(/\s\(.+$/, "") };
 }
 
 /** A little burst of hearts and/or stars from the middle of the board (or where the game says). */
