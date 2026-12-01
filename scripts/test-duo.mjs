@@ -297,6 +297,8 @@ test("Tally: co-op streaks and bests, head-to-head runs", () => {
   assert.deepEqual([coop.played, coop.won, coop.best, coop.streak], [5, 3, 7, 2], "a round stopped early doesn't break the streak");
   const versus = duo.tally([{ winner: "admin" }, { winner: "kiriya" }, { winner: "kiriya" }], "versus");
   assert.deepEqual([versus.kiriya, versus.admin, versus.streak, versus.streakBy], [2, 1, 2, "kiriya"]);
+  const kept = duo.tally([{ winner: "kiriya" }, { winner: "kiriya", ended: "unplayed" }, { winner: "kiriya" }], "versus");
+  assert.deepEqual([kept.played, kept.kiriya, kept.streak], [3, 2, 2], "a game closed because the other never played isn't a win and doesn't break a run");
   const fewer = duo.tally([{ won: true, score: 5 }, { won: false, score: 1 }, { won: true, score: 3 }], "team", { lowBest: true });
   assert.equal(fewer.best, 3, "a lost round's score never counts as the best when lower is better");
 });

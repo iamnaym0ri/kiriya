@@ -176,6 +176,8 @@ export function tally(results, kind, { lowBest = false } = {}) {
   for (const result of results) {
     if (!result || result.ended === "abandoned") continue;
     stats.played += 1;
+    // Closed because the other one never played their part: it happened, but it isn't a win.
+    if (result.ended === "unplayed") continue;
     if (result.winner === "kiriya" || result.winner === "admin") stats[result.winner] += 1;
     if (result.winner === "draw") stats.draws += 1;
     // A co-op "best" is the highest score, or the lowest for games where fewer is better (`best: "low"`).
@@ -352,6 +354,7 @@ async function lastWasCancelled(db, row) {
 }
 
 function endingLine(result, to, byName, toName) {
+  if (result.ended === "unplayed") return `${byName} closed this one ♡ you hadn’t played your part yet`;
   if (result.coop || result.won != null) {
     if (result.ended === "stopped") return `${byName} stopped this one here ♡`;
     const score = typeof result.score === "number" ? ` · ${result.score}` : "";
