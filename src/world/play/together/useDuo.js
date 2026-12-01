@@ -6,13 +6,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../lib/api.js";
 import { haptic } from "../../../lib/native.js";
+import { viewingAs } from "../../../lib/viewAs.js";
 import { joinDuoLive, sendDuoLive } from "./live.js";
 
 export const duoSummaryKey = ["me", "duo"];
 export const duoKey = (game) => ["me", "duo", game];
 const POLL_MS = 2500;
 const BEAT_MS = 12_000;
+/** Quick signals (a finger dragging, a stroke drawn) at most this often per kind. */
+const SIGNAL_MS = 100;
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
+
+/** What to say when a request fails: the server's own gentle words, or a calm one when offline. */
+export function failureText(failure, fallback = "that didn’t go through, try again? ♡") {
+  if (!failure) return fallback;
+  // fetch() itself failing (no network) has no status: WebKit's "Load failed" isn't for her.
+  if (!failure.status) return "no connection right now ♡ try again?";
+  return failure.message || fallback;
+}
 
 /** The play-together list: every game's live match and scores (kept fresh by live events while shown). */
 export function useDuoSummary({ enabled = true } = {}) {
@@ -48,21 +59,37 @@ export function useDuoTurns({ enabled = true } = {}) {
   return Object.values(games).filter((game) => game.live?.yourTurn).length;
 }
 
+/** Never let an older copy of the same match (a slow poll) replace a newer one we already have. */
+function newest(current, next) {
+  if (current && next && current.id === next.id && next.version < current.version) return current;
+  return next;
+}
+
 /**
  * One game, open on screen. Returns:
  * - `match` (null before the first one), `view` (the rules' view for this person), `me`, `them`,
  *   `names` ({ kiriya, admin }), `myTurn`, `theirTurn`, `done`, `result`, `stats`, `here` (the
- *   other one has this game open right now);
+ *   other one has this game open right now), `preview` (Josh peeking at her side: no board);
  * - `move(m, { quiet })` → the new match, or null if it was turned away (then `error` says why,
- *   briefly, unless `quiet`: a race game's "too slow" needn't be an error);
+ *   briefly, unless `quiet`: a race game's "too slow" needn't be an error). One at a time: a second
+ *   call while one is on its way returns null at once;
  * - `start(options)`, `end()`, `nudge()`;
  * - `signal(kind, data)` / `onSignal(kind, fn)`: quick unsaved signals between the phones while both
- *   are here (only with the live connection; never rely on them for the game's state).
+ *   are here (only with the live connection; at most ~10 a second per kind, the latest one wins;
+ *   never rely on them for the game's state).
  */
 export function useDuo(game, { enabled = true } = {}) {
   const queryClient = useQueryClient();
   const key = useMemo(() => duoKey(game), [game]);
-  const query = useQuery({ queryKey: key, queryFn: () => api(`/me/duo/games/${game}`), enabled: enabled && Boolean(game), staleTime: 0, refetchOnWindowFocus: true });
+  const queryFn = useCallback(
+    async ({ signal }) => {
+      const next = await api(`/me/duo/games/${game}`, { signal });
+      const current = queryClient.getQueryData(key)?.match;
+      return { ...next, match: newest(current, next.match) };
+    },
+    [game, key, queryClient],
+  );
+  const query = useQuery({ queryKey: key, queryFn, enabled: enabled && Boolean(game), staleTime: 0, refetchOnWindowFocus: true });
   const data = query.data;
   const me = data?.me ?? null;
   const [connected, setConnected] = useState(false);
@@ -70,14 +97,16 @@ export function useDuo(game, { enabled = true } = {}) {
   const [error, setError] = useState(null);
   const signals = useRef(new Map());
   const errorTimer = useRef(0);
+  const inFlight = useRef(false);
 
   const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: key, exact: true }), [queryClient, key]);
+  const refreshList = useCallback(() => queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true }), [queryClient]);
   const setMatch = useCallback(
     (match) => {
-      queryClient.setQueryData(key, (old) => (old ? { ...old, match } : old));
-      queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true });
+      queryClient.setQueryData(key, (old) => (old ? { ...old, match: newest(old.match, match) } : old));
+      refreshList();
     },
-    [queryClient, key],
+    [queryClient, key, refreshList],
   );
   const showError = useCallback((message) => {
     clearTimeout(errorTimer.current);
@@ -106,7 +135,7 @@ export function useDuo(game, { enabled = true } = {}) {
 
   // "I'm here": a heartbeat while the game is open and on screen (it also catches a missed event).
   useEffect(() => {
-    if (!enabled || !game) return undefined;
+    if (!enabled || !game || viewingAs()) return undefined;
     let stopped = false;
     const beat = async () => {
       if (document.visibilityState !== "visible") return;
@@ -114,7 +143,7 @@ export function useDuo(game, { enabled = true } = {}) {
       const current = queryClient.getQueryData(key);
       if (!answer || stopped || !current) return;
       const liveId = current.match?.status === "active" ? current.match.id : null;
-      if ((answer.live?.id ?? null) !== liveId || (answer.live && answer.live.version !== current.match?.version)) refresh();
+      if ((answer.live?.id ?? null) !== liveId || (answer.live && answer.live.version > current.match?.version)) refresh();
       else if (current.them?.here !== answer.them?.here) queryClient.setQueryData(key, (old) => (old ? { ...old, them: answer.them } : old));
     };
     const leave = () => api("/me/duo/here", { method: "POST", body: { game: null } }).catch(() => {});
@@ -127,8 +156,10 @@ export function useDuo(game, { enabled = true } = {}) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
       leave();
+      // Back on the list: it should show what happened while the game was open.
+      refreshList();
     };
-  }, [enabled, game, key, queryClient, refresh]);
+  }, [enabled, game, key, queryClient, refresh, refreshList]);
 
   // No live connection: poll while it's on screen.
   useEffect(() => {
@@ -141,11 +172,22 @@ export function useDuo(game, { enabled = true } = {}) {
   const matchRef = useRef(match);
   matchRef.current = match;
 
+  // Whenever the match moves on (theirs or ours), the list's turn marks follow.
+  const seenVersion = useRef(null);
+  useEffect(() => {
+    const stamp = match ? `${match.id}:${match.version}` : null;
+    if (seenVersion.current !== null && stamp !== seenVersion.current) refreshList();
+    seenVersion.current = stamp;
+  }, [match?.id, match?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const move = useCallback(
     async (value, { quiet = false } = {}) => {
       const current = matchRef.current;
-      if (!current || current.status !== "active") return null;
+      if (!current || current.status !== "active" || inFlight.current) return null;
+      inFlight.current = true;
       setPending(true);
+      // A poll that's already on its way would bring back the board from before this move.
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
       try {
         const next = await api(`/me/duo/matches/${current.id}/move`, { method: "POST", body: { version: current.version, move: value } });
         matchRef.current = next;
@@ -160,34 +202,38 @@ export function useDuo(game, { enabled = true } = {}) {
           setMatch(failure.body.match);
         }
         if (!quiet) {
-          showError(failure?.message || "that didn’t go through, try again?");
+          showError(failureText(failure));
           haptic("warning");
         }
         return null;
       } finally {
+        inFlight.current = false;
         setPending(false);
       }
     },
-    [setMatch, showError, refresh],
+    [key, queryClient, setMatch, showError, refresh],
   );
 
   const start = useCallback(
     async (options) => {
+      if (inFlight.current) return null;
+      inFlight.current = true;
       setPending(true);
       try {
         const next = await api(`/me/duo/games/${game}/start`, { method: "POST", body: options ? { options } : {} });
         queryClient.setQueryData(key, next);
-        queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true });
+        refreshList();
         haptic("light");
         return next.match;
       } catch (failure) {
-        showError(failure?.message || "couldn’t start, try again?");
+        showError(failureText(failure, "couldn’t start, try again? ♡"));
         return null;
       } finally {
+        inFlight.current = false;
         setPending(false);
       }
     },
-    [game, key, queryClient, showError],
+    [game, key, queryClient, showError, refreshList],
   );
 
   const end = useCallback(async () => {
@@ -197,17 +243,17 @@ export function useDuo(game, { enabled = true } = {}) {
       const next = await api(`/me/duo/matches/${current.id}/end`, { method: "POST", body: {} });
       if (next?.result?.ended === "abandoned") {
         queryClient.setQueryData(key, (old) => (old ? { ...old, match: null } : old));
-        queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true });
+        refreshList();
       } else {
         setMatch(next);
         refresh();
       }
       return next;
     } catch (failure) {
-      showError(failure?.message);
+      showError(failureText(failure));
       return null;
     }
-  }, [key, queryClient, setMatch, showError, refresh]);
+  }, [key, queryClient, setMatch, showError, refresh, refreshList]);
 
   const nudge = useCallback(async () => {
     const current = matchRef.current;
@@ -218,12 +264,37 @@ export function useDuo(game, { enabled = true } = {}) {
       haptic("light");
       return true;
     } catch (failure) {
-      showError(failure?.message);
+      showError(failureText(failure));
       return false;
     }
   }, [key, queryClient, showError]);
 
-  const signal = useCallback((kind, value) => sendDuoLive("live", { game, from: me, kind, data: value }), [game, me]);
+  // Quick signals: the latest per kind, at most every SIGNAL_MS (a drag can fire 60 times a second).
+  const outbox = useRef(new Map());
+  const signal = useCallback(
+    (kind, value) => {
+      if (viewingAs() || !me) return false;
+      const slot = outbox.current.get(kind) ?? { at: 0, timer: 0, value: undefined };
+      outbox.current.set(kind, slot);
+      slot.value = value;
+      const flush = () => {
+        slot.at = Date.now();
+        slot.timer = 0;
+        sendDuoLive("live", { game, from: me, kind, data: slot.value });
+      };
+      const wait = SIGNAL_MS - (Date.now() - slot.at);
+      if (wait <= 0 && !slot.timer) flush();
+      else if (!slot.timer) slot.timer = setTimeout(flush, Math.max(0, wait));
+      return true;
+    },
+    [game, me],
+  );
+  useEffect(
+    () => () => {
+      for (const slot of outbox.current.values()) clearTimeout(slot.timer);
+    },
+    [],
+  );
   const onSignal = useCallback((kind, listener) => {
     const set = signals.current.get(kind) ?? new Set();
     set.add(listener);
@@ -243,12 +314,13 @@ export function useDuo(game, { enabled = true } = {}) {
     kind: data?.kind ?? null,
     match,
     view: match?.view ?? null,
+    preview: Boolean(match?.preview),
     status: match?.status ?? null,
     active: match?.status === "active",
     done: match?.status === "done",
     result: match?.result ?? null,
     myTurn: Boolean(match?.yourTurn),
-    theirTurn: Boolean(match && match.status === "active" && !match.yourTurn && (match.turn === them || match.turn === "both")),
+    theirTurn: Boolean(match && match.status === "active" && !match.preview && !match.yourTurn && (match.turn === them || match.turn === "both")),
     stats: data?.stats ?? null,
     here: Boolean(data?.them?.here),
     live: connected,

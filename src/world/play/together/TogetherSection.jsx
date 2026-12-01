@@ -17,7 +17,7 @@ export default function TogetherSection({ onOpen, seen, ready }) {
   const rows = KINDS.map((kind) => ({ ...kind, games: DUO_GAMES.filter((game) => game.kind === kind.id) })).filter((row) => row.games.length);
 
   return (
-    <section className="duo-section" aria-labelledby="duo-section-title">
+    <section className="duo-section" data-me={me ?? undefined} aria-labelledby="duo-section-title">
       <header className="duo-section__head">
         <h2 className="duo-section__title" id="duo-section-title">
           play together

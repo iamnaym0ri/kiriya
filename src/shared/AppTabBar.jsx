@@ -141,7 +141,7 @@ export default function AppTabBar() {
             className="app-tabs__tab"
             data-tab={tab.key}
             aria-current={current === tab.key ? "page" : undefined}
-            aria-label={count > 0 ? `${label}, ${count} new` : label}
+            aria-label={count > 0 ? (tab.key === "play" ? `${label}, your turn in ${count} ${count === 1 ? "game" : "games"}` : `${label}, ${count} new`) : label}
             onClick={(event) => choose(event, tab.key)}
           >
             <span className="app-tabs__icon">
