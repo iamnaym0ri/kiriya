@@ -174,12 +174,24 @@
   text-overflow: ellipsis;
   box-shadow: 0 1px 3px rgb(84 56 95 / 0.16);
 }
+/* With a label up top, the picture sits a touch lower and smaller, so the two never overlap. */
+.duo-tile .play-tile__art:has(.duo-tile__chip) > svg {
+  width: 64px;
+  height: 64px;
+  translate: 0 10px;
+}
 .duo-tile__chip[data-tone="you"] {
   background: var(--duo-kiriya);
   color: #fff;
 }
 /* On his phone, "your turn" wears his colour. */
-.duo-section[data-me="admin"] .duo-tile__chip[data-tone="you"] {
+.duo-section[data-me="admin"] /* With a label up top, the picture sits a touch lower and smaller, so the two never overlap. */
+.duo-tile .play-tile__art:has(.duo-tile__chip) > svg {
+  width: 64px;
+  height: 64px;
+  translate: 0 10px;
+}
+.duo-tile__chip[data-tone="you"] {
   background: var(--duo-admin);
 }
 
