@@ -44,17 +44,17 @@ test("Each side uses its own Ably package, and the old one is gone", async () =>
   assert.match(await read("server/lib/realtime.js"), /from "@ably\/pubsub-server"/);
 });
 
-test("A phone's live token: its own name, the one channel, and no server claim", async () => {
+test("A phone's live token: its own name, the chat's channel and play together's, and no server claim", async () => {
   process.env.ABLY_API_KEY = "appTest.keyTest:c2VjcmV0LXNlY3JldC1zZWNyZXQ";
-  const { realtimeToken, ablyConfigured, CHAT_CHANNEL } = await import("../server/lib/realtime.js");
+  const { realtimeToken, ablyConfigured, CHAT_CHANNEL, DUO_CHANNEL } = await import("../server/lib/realtime.js");
   assert.equal(ablyConfigured(), true);
   for (const role of ["kiriya", "admin"]) {
     const request = await realtimeToken(role);
     assert.equal(request.keyName, "appTest.keyTest");
     assert.equal(request.clientId, role);
     const capability = JSON.parse(request.capability);
-    assert.deepEqual(Object.keys(capability), [CHAT_CHANNEL]);
-    assert.deepEqual(capability[CHAT_CHANNEL].slice().sort(), ["presence", "publish", "subscribe"]);
+    assert.deepEqual(Object.keys(capability).sort(), [CHAT_CHANNEL, DUO_CHANNEL].sort());
+    for (const channel of [CHAT_CHANNEL, DUO_CHANNEL]) assert.deepEqual(capability[channel].slice().sort(), ["presence", "publish", "subscribe"]);
     assert.ok(request.mac && request.nonce && request.timestamp, "signed");
     assert.doesNotMatch(JSON.stringify(request), /clientType|"server"/, "devices are counted as devices");
   }
