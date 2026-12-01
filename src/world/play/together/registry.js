@@ -4,8 +4,8 @@
 const modules = import.meta.glob("./games/*/index.js", { eager: true });
 
 export const KINDS = [
-  // "\uFE0E" draws the swords as a text symbol in the row's colour, not as grey emoji metal.
-  { id: "versus", title: "head to head", blurb: "who’s better? (≖‿≖)", mark: "⚔\uFE0E" },
+  // A solid crown in the row's colour ("\uFE0E": a text symbol, never emoji).
+  { id: "versus", title: "head to head", blurb: "who’s better? (≖‿≖)", mark: "♛\uFE0E" },
   { id: "fun", title: "just for fun", blurb: "silly, sweet, no keeping score", mark: "✿" },
   { id: "team", title: "team us", blurb: "win or lose together", mark: "♡" },
 ];

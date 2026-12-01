@@ -91,13 +91,16 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
         <Game key={duo.match.id} duo={room} card={card} />
       </Suspense>
     );
-  const playing = Boolean(duo.match) && !duo.preview;
+  const playing = Boolean(duo.match) && !duo.preview && !duo.loading && !duo.failed;
   return (
     <div className="duo" data-kind={card.kind} data-me={duo.me ?? undefined} data-waiting={(duo.theirTurn && !duo.done) || undefined}>
       <Players duo={room} card={card} />
-      {playing && card.headline !== false && <Headline duo={room} card={card} />}
-      <div className="duo__board">
-        {body}
+      {/* The headline and the game sit together as one block, centred in the room left. */}
+      <div className="duo__board" data-playing={playing || undefined}>
+        {playing && card.headline !== false && <Headline duo={room} card={card} />}
+        <div className="duo__game" style={playing && card.maxHeight ? { "--game-max": card.maxHeight } : undefined}>
+          {body}
+        </div>
         {duo.error && duo.match && (
           <p className="duo-toast" role="alert" key={duo.error}>
             {duo.error}
@@ -105,6 +108,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
         )}
       </div>
       {duo.match && <Strip duo={room} card={card} />}
+      {playing && <LastGame duo={room} card={card} />}
       <Burst burst={room.burst} />
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
@@ -125,16 +129,27 @@ function useReveal(duo, card) {
   const openedDone = match ? firstSeen.current.get(match.id) === "done" : false;
   const revealed = !duo.done || !card.holdsReveal || openedDone || revealedId === match?.id;
 
+  // The scores keep their old numbers until the result shows (they'd give the ending away).
+  const heldStats = useRef(duo.stats);
+  if (revealed) heldStats.current = duo.stats;
+
   const celebrated = useRef(new Set());
   const celebrate = useCallback(
     (origin) => {
       if (!match || celebrated.current.has(match.id) || openedDone || !result) return;
       celebrated.current.add(match.id);
       const coop = card.kind !== "versus";
-      const good = coop ? result.won === true : result.winner === me;
+      // Real wins only: a win handed over by giving up gets no fireworks.
+      const good = coop ? result.won === true : result.winner === me && result.ended !== "resigned";
+      const tie = !coop && result.winner === "draw";
+      const still = reducedMotion();
       if (good) {
         haptic("success");
-        if (!reducedMotion()) setBurst({ key: match.id, origin: origin ?? null, owners: coop ? ["kiriya", "admin"] : [me] });
+        if (!still) setBurst({ key: match.id, origin: origin ?? null, owners: coop ? ["kiriya", "admin"] : [me], count: 20 });
+      } else if (tie) {
+        // A tie is a together moment: a small burst of both.
+        haptic("light");
+        if (!still) setBurst({ key: match.id, origin: origin ?? null, owners: ["kiriya", "admin"], count: 10 });
       } else haptic("light");
     },
     [match, openedDone, result, card.kind, me],
@@ -154,10 +169,11 @@ function useReveal(duo, card) {
       celebrate(null);
       return undefined;
     }
-    const timer = setTimeout(() => reveal(null), REVEAL_SAFETY_MS);
+    const timer = setTimeout(() => reveal(null), card.revealWithin ?? REVEAL_SAFETY_MS);
     return () => clearTimeout(timer);
   }, [duo.done, match?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  return useMemo(() => ({ ...duo, revealed, reveal, burst }), [duo, revealed, reveal, burst]);
+  const stats = revealed ? duo.stats : heldStats.current;
+  return useMemo(() => ({ ...duo, stats, revealed, reveal, burst }), [duo, stats, revealed, reveal, burst]);
 }
 
 /** The two of them: her heart and his star, scores, whose turn (a glowing ring), "here" on the other one. */
@@ -223,13 +239,24 @@ function playersLabel({ me, them, names, stats, here, match, myTurn, theirTurn }
 function Headline({ duo, card }) {
   const { names, them, me, match } = duo;
   const themName = names[them] ?? "them";
+  const last = useRef({ text: "", owner: null });
   let text;
   let owner = null;
+  if (duo.done && !duo.revealed) {
+    // The last piece is still landing: the line before it stays, faintly, until the result pops in.
+    return (
+      <p className="duo-headline" data-owner={last.current.owner ?? undefined} data-holding>
+        {last.current.text}
+      </p>
+    );
+  }
+  if (!duo.fresh) {
+    // What's kept on the phone may be old ("thinking…" when it's really your turn): wait a moment.
+    return <p className="duo-headline" aria-hidden="true" />;
+  }
   if (duo.done) {
-    if (duo.revealed) {
-      text = resultLine(duo, card);
-      owner = card.kind === "versus" && (duo.result?.winner === "kiriya" || duo.result?.winner === "admin") ? duo.result.winner : null;
-    } else text = ""; // the last piece is still landing: the result pops in once it has
+    text = card.result?.(duo) ?? resultLine(duo, card);
+    owner = card.kind === "versus" && (duo.result?.winner === "kiriya" || duo.result?.winner === "admin") ? duo.result.winner : null;
   } else if (duo.myTurn) {
     text = card.status?.(duo) ?? (match.turn === "both" ? "your move ♡" : "your turn ♡");
     owner = me;
@@ -237,9 +264,18 @@ function Headline({ duo, card }) {
     text = card.status?.(duo) ?? (duo.here ? `${themName}’s thinking… (˘･_･˘)` : `waiting for ${themName} ♡`);
     owner = them;
   } else text = card.status?.(duo) ?? "";
+  if (!duo.done) last.current = { text, owner };
+  // A kaomoji at the end reads better smaller, in the plain font.
+  const face = /\s(\(.+)$/.exec(text);
   return (
-    <p className="duo-headline" data-owner={owner ?? undefined} data-done={(duo.done && duo.revealed) || undefined} aria-live="polite">
-      {text}
+    <p className="duo-headline" data-owner={owner ?? undefined} data-done={duo.done || undefined} aria-live="polite">
+      {face ? (
+        <>
+          {text.slice(0, face.index)} <span className="duo-headline__face">{face[1]}</span>
+        </>
+      ) : (
+        text
+      )}
     </p>
   );
 }
@@ -325,12 +361,14 @@ function Strip({ duo, card }) {
   }
   if (duo.done) {
     if (!duo.revealed) return <div className="duo-strip" aria-hidden="true" />;
-    const team = card.kind !== "versus";
-    const line = team ? (stats?.best != null ? `best together: ${stats.best}${stats.streak > 1 ? ` · ${stats.streak} in a row` : ""}` : "") : `you ${stats?.[me] ?? 0} · ${themName} ${stats?.[them] ?? 0}${stats?.draws ? ` · ${stats.draws} ${stats.draws === 1 ? "tie" : "ties"}` : ""}`;
+    // Something the players bar doesn't already say: a run of wins, or who starts the next one.
+    const nextFirst = match.first === me ? them : me;
+    const run = card.kind === "versus" && stats?.streak > 1 && stats?.streakBy ? (stats.streakBy === me ? `${stats.streak} wins in a row ✨` : `${themName} has won ${stats.streak} in a row`) : null;
+    const line = run ?? (nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
         <span className="duo-strip__line duo-strip__line--quiet">{line}</span>
-        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start()}>
+        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start(card.again?.(duo))}>
           again ♡
         </button>
       </div>
@@ -347,9 +385,9 @@ function Strip({ duo, card }) {
       ) : (
         <>
           <span className="duo-strip__line duo-strip__line--quiet">{nudgedRecently ? `nudged ♡ ${themName} got a gentle ping` : `${themName} gets a ping ♡`}</span>
-          {duo.theirTurn && me && (
-            <button type="button" className="duo-button duo-button--soft" disabled={nudgedRecently} onClick={duo.nudge}>
-              {nudgedRecently ? "nudged ♡" : "nudge ♡"}
+          {duo.theirTurn && me && !nudgedRecently && (
+            <button type="button" className="duo-button duo-button--soft" onClick={duo.nudge}>
+              nudge ♡
             </button>
           )}
         </>
@@ -366,8 +404,54 @@ function resultLine({ result, me, them, names }, card) {
     return result.won === false ? `so close ♡${score}` : `you did it together ♡${score}`;
   }
   if (result.winner === "draw") return "a perfect tie ♡";
-  if (result.ended === "resigned") return result.winner === me ? `${names[them]} let you have this one ♡` : `you let ${names[them]} have this one ♡`;
-  return result.winner === me ? "you won! (ﾉ◕ヮ◕)ﾉ*:・ﾟ✧" : `${names[them]} got this one ♡`;
+  if (result.ended === "resigned") return result.winner === me ? `${names[them]} gave you this one ♡` : `you gave ${names[them]} this one ♡`;
+  return result.winner === me ? "you won! ✨ (ﾉ◕ヮ◕)ﾉ*:・ﾟ✧" : `${names[them]} got this one ♡`;
+}
+
+/**
+ * How the last game ended, for a few seconds, when a new one started before this phone saw it (he
+ * tapped "again ♡" straight away, or started one while she was away). Each ending shows once.
+ */
+const SEEN_KEY = "kiriya:duo-seen-results";
+function seenResults() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]"));
+  } catch {
+    return new Set();
+  }
+}
+function markSeen(id) {
+  try {
+    const seen = [...seenResults(), id].slice(-60);
+    localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+  } catch {
+    // Storage unavailable: it may show once more, that's all.
+  }
+}
+function LastGame({ duo, card }) {
+  const { match, last, me } = duo;
+  const [shown, setShown] = useState(null);
+  // An ending seen on screen (revealed) counts as seen after a couple of seconds.
+  useEffect(() => {
+    if (!match || !duo.done || !duo.revealed) return undefined;
+    const timer = setTimeout(() => markSeen(match.id), 2500);
+    return () => clearTimeout(timer);
+  }, [match?.id, duo.done, duo.revealed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!duo.active || !duo.fresh || !last?.id || !last.result || seenResults().has(last.id)) return undefined;
+    markSeen(last.id);
+    setShown(last);
+    const timer = setTimeout(() => setShown(null), 4500);
+    return () => clearTimeout(timer);
+  }, [duo.active, duo.fresh, last?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!shown) return null;
+  const line = card.result?.({ ...duo, result: shown.result }) ?? resultLine({ ...duo, result: shown.result }, card);
+  return (
+    <button type="button" className="duo-last" onClick={() => setShown(null)} role="status">
+      <span className="duo-last__label">last game</span>
+      <span className="duo-last__line">{line.replace(/\s\(.+$/, "")}</span>
+    </button>
+  );
 }
 
 /** A little burst of hearts and/or stars from the middle of the board (or where the game says). */
@@ -377,13 +461,27 @@ function Burst({ burst }) {
   useEffect(() => {
     if (!burst) return undefined;
     const box = host.current?.getBoundingClientRect();
-    const x = burst.origin && box ? burst.origin.x - box.left : (box?.width ?? 0) / 2;
+    const width = box?.width ?? 0;
+    // Kept away from the edges, so the whole burst stays on screen.
+    const x = Math.min(width * 0.68, Math.max(width * 0.32, burst.origin && box ? burst.origin.x - box.left : width / 2));
     const y = burst.origin && box ? burst.origin.y - box.top : (box?.height ?? 0) * 0.45;
+    const count = burst.count ?? 20;
     setBits(
-      Array.from({ length: 16 }, (_, i) => {
-        const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.4;
-        const distance = 70 + Math.random() * 70;
-        return { i, x, y, dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance - 30, spin: Math.round(Math.random() * 120 - 60), delay: Math.round(Math.random() * 90), owner: burst.owners[i % burst.owners.length] };
+      Array.from({ length: count + 4 }, (_, i) => {
+        const angle = (i / (count + 4)) * Math.PI * 2 + Math.random() * 0.5;
+        const distance = 60 + Math.random() * 70;
+        return {
+          i,
+          x,
+          y,
+          size: i >= count ? 12 : Math.round(14 + Math.random() * 10),
+          sparkle: i >= count,
+          dx: Math.cos(angle) * distance,
+          dy: Math.sin(angle) * distance - 30,
+          spin: Math.round(Math.random() * 120 - 60),
+          delay: Math.round(Math.random() * 90),
+          owner: burst.owners[i % burst.owners.length],
+        };
       }),
     );
     const timer = setTimeout(() => setBits([]), 1300);
@@ -396,9 +494,10 @@ function Burst({ burst }) {
           key={bit.i}
           className="duo-burst__bit"
           data-owner={bit.owner}
-          style={{ left: bit.x, top: bit.y, "--dx": `${bit.dx}px`, "--dy": `${bit.dy}px`, "--spin": `${bit.spin}deg`, animationDelay: `${bit.delay}ms` }}
+          data-sparkle={bit.sparkle || undefined}
+          style={{ left: bit.x, top: bit.y, width: bit.size, height: bit.size, margin: `${-bit.size / 2}px 0 0 ${-bit.size / 2}px`, "--dx": `${bit.dx}px`, "--dy": `${bit.dy}px`, "--spin": `${bit.spin}deg`, animationDelay: `${bit.delay}ms` }}
         >
-          <Mark owner={bit.owner} />
+          {bit.sparkle ? "✦" : <Mark owner={bit.owner} />}
         </span>
       ))}
     </div>
@@ -429,7 +528,6 @@ function Menu({ duo, card, onClose }) {
   return (
     <div className="duo-menu" role="dialog" aria-modal="true" aria-label="game menu" onClick={(event) => event.target === event.currentTarget && onClose()}>
       <div className="duo-menu__panel" ref={panel} tabIndex={-1}>
-        <span className="duo-menu__grabber" aria-hidden="true" />
         <h3>{card.title}</h3>
         {card.how?.length > 0 && (
           <ul className="duo-lobby__how">
@@ -440,19 +538,19 @@ function Menu({ duo, card, onClose }) {
         )}
         {confirming ? (
           <div className="duo-menu__confirm">
-            <span>{versus ? `give this one to ${themName}?` : `end this round for both of you?`}</span>
+            <span>{duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "end this round for both of you?"}</span>
+            <button type="button" className="duo-button" onClick={onClose}>
+              no, keep playing ♡
+            </button>
             <button
               type="button"
-              className="duo-button duo-button--rose"
+              className="duo-text-button"
               onClick={async () => {
                 await duo.end();
                 onClose();
               }}
             >
-              {versus ? `yes, ${themName} wins this one` : "yes, end it"}
-            </button>
-            <button type="button" className="duo-button" onClick={onClose}>
-              no, keep playing ♡
+              {duo.match?.version === 0 ? "yes, cancel it" : versus ? `yes, ${themName} wins this one` : "yes, end it"}
             </button>
           </div>
         ) : (
@@ -462,7 +560,7 @@ function Menu({ duo, card, onClose }) {
             </button>
             {duo.active && (
               <button type="button" className="duo-text-button" onClick={() => setConfirming(true)}>
-                {versus ? `give up (${themName} wins)` : "end this round"}
+                {duo.match?.version === 0 ? "cancel this game" : versus ? `let ${themName} have this one` : "end this round"}
               </button>
             )}
           </>

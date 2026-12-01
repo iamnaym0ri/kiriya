@@ -201,11 +201,22 @@ export async function duoGame(db, role, game, { now = new Date(), preview = fals
     const [last] = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "done"))).orderBy(desc(m.finishedAt)).limit(1);
     if (last && now - last.finishedAt < LAST_DONE_SHOWN_MS && last.result?.ended !== "abandoned") row = last;
   }
+  let last = null;
+  if (row?.status === "active") {
+    const [previous] = await db
+      .select({ id: m.id, result: m.result, finishedAt: m.finishedAt })
+      .from(m)
+      .where(and(eq(m.game, game), eq(m.status, "done"), notAbandoned))
+      .orderBy(desc(m.finishedAt))
+      .limit(1);
+    if (previous && now - previous.finishedAt < LAST_DONE_SHOWN_MS) last = { id: previous.id, result: previous.result, finishedAt: previous.finishedAt.toISOString() };
+  }
   return {
     game,
     kind: rules.kind,
     me: role,
     match: shape(row, role, rules, { preview }),
+    last,
     stats: (await statsFor(db, [game]))[game],
     them: theirPresence(await readHere(db), role, game, now.getTime()),
     names: await names(db),
@@ -306,7 +317,7 @@ export async function startDuo(db, role, game, input = {}, { now = new Date(), r
     const who = await names(db);
     const custom = rules.notify?.({ state, by: role, to, names: who, what: "start" });
     if (custom === null) return;
-    await invite(db, {
+    const invited = await invite(db, {
       to,
       row,
       title: custom?.title ?? `${who[role]} wants to play ${rules.title} ♡`,
@@ -314,6 +325,8 @@ export async function startDuo(db, role, game, input = {}, { now = new Date(), r
       send,
       now,
     });
+    // Invited moments ago (a quick rematch): still say it's their move, in plain words.
+    if (!invited && waiting.includes(to)) await tell(db, { to, row, title: `${rules.title} ♡`, body: `a new game! your move ♡`, send, now });
   });
   return duoGame(db, role, game, { now });
 }
@@ -370,7 +383,8 @@ export async function moveDuo(db, role, id, input = {}, { now = new Date(), rng 
       // The starter's first move carries the invite (startDuo held it back).
       const opening = previous.version === 0 && role === previous.startedBy && previous.turn === role;
       if (opening) {
-        await invite(db, { to, row: saved, title: `${who[role]} wants to play ${rules.title} ♡`, body: custom?.body ?? `${who[role]} went first, your move ♡`, send, now });
+        const invited = await invite(db, { to, row: saved, title: `${who[role]} wants to play ${rules.title} ♡`, body: custom?.body ?? `${who[role]} went first, your move ♡`, send, now });
+        if (!invited && theirTurnNow) await tell(db, { to, row: saved, title: custom?.title ?? `${rules.title} ♡`, body: custom?.body ?? `${who[role]} played, your turn`, send, now });
       } else if (custom || theirTurnNow) {
         // A game's own words (e.g. "she played her round") go out even when the turn didn't change hands.
         await tell(db, { to, row: saved, title: custom?.title ?? `${rules.title} ♡`, body: custom?.body ?? `${who[role]} played, your turn`, send, now });

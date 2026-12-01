@@ -111,6 +111,10 @@
   background: #ec5f95;
   box-shadow: 0 0 0 2px var(--theme-paper, #fbf6fd);
 }
+/* On his phone, his own colour. */
+.app-tabs__dot[data-admin] {
+  background: #6f74d8;
+}
 body.keyboard-open .app-tabs {
   transform: translateY(105%);
   visibility: hidden;
