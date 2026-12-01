@@ -8,6 +8,7 @@ export default {
   mode: "turns",
   order: 42,
   title: "paper boats",
+  Icon,
   blurb: "sink their little boats",
   how: ["fold your boats and set them on the pond: drag to move, tap to turn", "take turns throwing one pebble at their pond: splash, bonk, or sunk", "find every one of their boats first to win"],
   options: [

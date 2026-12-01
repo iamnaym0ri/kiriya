@@ -53,6 +53,9 @@ export default function Battle({ duo, view }) {
   const myTurn = duo.active && duo.myTurn;
   const reduced = reducedMotion();
 
+  // The finish is called after an animation: always speak to the newest board, not the one from before the throw.
+  const duoRef = useRef(duo);
+  duoRef.current = duo;
   const root = useRef(null);
   const box = useBox(root);
   const geometry = layout(box.width, box.height);
@@ -132,14 +135,15 @@ export default function Battle({ duo, view }) {
       addFx("mine", shot.at, kind);
       if (kind === "sunk") markFresh(`mine-${shot.sunk}`);
       haptic(kind === "miss" ? "light" : "medium");
-      if (kind === "sunk") say(`${themName} sank one of yours ♡`, shot.at);
+      if (finished.current) say(`${themName} found your last boat ♡`, shot.at);
+      else if (kind === "sunk") say(`${themName} sank one of yours ♡`, shot.at);
       else if (kind === "hit") say(`${themName} bonked a boat!`, shot.at);
       else say("splash ♡", shot.at);
       if (finished.current) {
         // Their pebble sank my last boat: the result, once it's under; then their pond, with every boat.
         await wait(reduced ? 200 : 1300);
         if (!alive.current) return;
-        duo.reveal?.(centreOf(shot.at));
+        duoRef.current.reveal?.(centreOf(shot.at));
         await wait(reduced ? 300 : 900);
       } else await wait(reduced ? 900 : 1700);
       if (alive.current && focusRef.current === "mine") setFocus("theirs");
@@ -205,7 +209,7 @@ export default function Battle({ duo, view }) {
     if (over) {
       // The last boat goes under, then the frame celebrates from that square.
       await wait(reduced ? 200 : 1300);
-      if (alive.current) duo.reveal?.(centreOf(at));
+      if (alive.current) duoRef.current.reveal?.(centreOf(at));
       return;
     }
     await wait(reduced ? 900 : 1700);

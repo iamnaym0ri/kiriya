@@ -9,6 +9,7 @@ export default {
   mode: "turns",
   order: 60,
   title: "somewhere between",
+  Icon,
   blurb: "a clue, a dial, how in sync are we?",
   how: [
     "a card has two ends, like cosy ↔ chaotic, and a hidden spot between them",

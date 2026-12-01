@@ -200,8 +200,8 @@ export const PAIRS = [
 
 /** Lowercase and plain spaces, for comparing two ends. */
 const plain = (text) => String(text ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-/** A typed bit of text, trimmed to one line. */
-const line = (text) => String(text ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
+/** A typed bit of text, trimmed to one line (NFC, so iOS's "…" stays one letter, as it was typed). */
+const line = (text) => String(text ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 /** Letters count as characters the way a person would (an emoji is one). */
 const length = (text) => [...text].length;
 
@@ -267,7 +267,7 @@ export default {
         const left = line(move.left);
         const right = line(move.right);
         if (!left || !right) illegal("write both ends ♡");
-        if (length(left) > SIDE_MAX || length(right) > SIDE_MAX) illegal(`keep each end under ${SIDE_MAX} letters`);
+        if (length(left) > SIDE_MAX || length(right) > SIDE_MAX) illegal(`${SIDE_MAX} letters at most for each end ♡`);
         if (plain(left) === plain(right)) illegal("make the two ends different ♡");
         card = { left, right, own: role };
       }
@@ -279,8 +279,9 @@ export default {
       if (!giving) illegal("it’s their turn to give the clue ♡");
       const clue = typeof move.text === "string" ? line(move.text) : "";
       if (!clue) illegal("write a little clue ♡");
-      if (length(clue) > CLUE_MAX) illegal(`keep it under ${CLUE_MAX} letters ♡`);
-      if (/^[\d\s.,%/+-]+$/.test(clue)) illegal("words, not numbers ♡");
+      if (length(clue) > CLUE_MAX) illegal(`${CLUE_MAX} letters at most ♡`);
+      // A clue needs a word: "50!", "~50", "50 ♡" or "½" would just be the answer.
+      if (!/\p{L}/u.test(clue.replace(/[^\p{L}\p{N}]+/gu, ""))) illegal("words, not numbers ♡");
       return { state: { ...state, clue, phase: "guess", clueAt: now, moves: state.moves + 1, last: { by: role, what: "clue" } } };
     }
 

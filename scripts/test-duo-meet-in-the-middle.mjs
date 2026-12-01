@@ -29,14 +29,40 @@ test("same word: case, spaces, dashes, accents, a/the and simple plurals don't m
     ["the moon", "moon"],
     ["a  hug", "hugs"],
     ["rock’n’roll", "rock'n'roll"],
+    ["glass", "glasses"],
+    ["bus", "buses"],
+    ["wife", "wives"],
+    ["wolf", "wolves"],
+    ["fly", "flies"],
+    ["hero", "heroes"],
+    ["We’ll", "we'll"],
   ])
     assert.ok(sameWord(a, b), `${a} = ${b}`);
+  // Things that only look like plurals (QC round 3): none of these are the same word.
   for (const [a, b] of [
     ["car", "cares"],
     ["hat", "hates"],
     ["cat", "cut"],
     ["sun", "sunny"],
     ["", ""],
+    ["bus", "bu"],
+    ["glass", "glas"],
+    ["news", "new"],
+    ["café", "caves"],
+    ["safe", "saves"],
+    ["to", "toes"],
+    ["hi", "his"],
+    ["u", "us"],
+    ["i", "is"],
+    ["a", "as"],
+    ["we'll", "well"],
+    ["she'll", "shell"],
+    ["gas", "ga"],
+    ["yes", "ye"],
+    ["this", "thi"],
+    ["plus", "plu"],
+    ["lens", "len"],
+    ["cliff", "clives"],
   ])
     assert.ok(!sameWord(a, b), `${a} ≠ ${b}`);
   assert.equal(tidyWord("  Big   HUG "), "big hug");
@@ -91,11 +117,15 @@ test("every refusal, and taking a word back before theirs is in", () => {
   refused(() => pick(state, "kiriya", "1234"), /with letters/);
   refused(() => pick(state, "kiriya", "hi!!"), /just letters/);
   refused(() => pick(state, "kiriya", "<b>sea</b>"), /just letters/);
-  refused(() => pick(state, "kiriya", "a b c d"), /one or two words/);
+  refused(() => pick(state, "kiriya", "a b c d"), /three words at most/);
   refused(() => play(state, "kiriya", { type: "pick", round: 2, word: { toString: () => "boo" } }), /type a word/);
   refused(() => play(state, "kiriya", { type: "pick", round: "2", word: "boo" }), /already showed/);
   refused(() => pick(state, "kiriya", "Pancake"), /“pancakes” was already said/);
   refused(() => pick(state, "kiriya", "the oceans"), /“ocean” was already said/);
+  // A look-alike isn't a repeat: after "ocean", "news" or "his" are fair words.
+  const fair = pick(pick(fresh(), "kiriya", "new").state, "admin", "hi").state;
+  assert.equal(pick(fair, "kiriya", "news").state.picked.kiriya, true);
+  assert.equal(pick(fair, "admin", "his").state.picked.admin, true);
   refused(() => play(state, "kiriya", { type: "unpick", round: 2 }), /haven’t picked/);
   refused(() => play(state, "kiriya", { type: "guess" }), /isn’t part/);
   refused(() => play(state, "ghost", { type: "pick", round: 2, word: "boo" }), /who/);

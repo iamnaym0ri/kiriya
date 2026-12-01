@@ -25,31 +25,43 @@ export function tidyWord(text) {
     .trim();
 }
 
-/** The word's bare letters, for matching: no accents, spaces, dashes, apostrophes or a leading "a"/"the". */
+/**
+ * The word's bare letters, for matching: no accents, spaces, dashes or a leading "a"/"the". An
+ * apostrophe stays ("we'll" isn't "well", "she'll" isn't "shell").
+ */
 export function wordKey(text) {
   return tidyWord(text)
     .normalize("NFD")
     .replace(/\p{M}+/gu, "")
     .replace(/^(?:a|an|the) (?=\S)/, "")
-    .replace(/[^\p{L}\p{N}]+/gu, "");
+    .replace(/[^\p{L}\p{N}']+/gu, "");
 }
 
-/** The ways a word might be written as one or many: cat/cats, box/boxes, berry/berries, leaf/leaves. */
-function forms(key) {
-  const out = new Set([key, `${key}s`]);
-  if (/(?:s|x|z|ch|sh|o)$/.test(key)) out.add(`${key}es`);
-  if (key.endsWith("y")) out.add(`${key.slice(0, -1)}ies`);
-  if (key.endsWith("f")) out.add(`${key.slice(0, -1)}ves`);
-  if (key.endsWith("fe")) out.add(`${key.slice(0, -2)}ves`);
+/** Words that end like a plural but aren't one ("news" isn't many "new"). */
+const NOT_PLURAL = new Set(["news", "bus", "gas", "yes", "his", "this", "plus", "lens", "us", "is", "as"]);
+
+/**
+ * How `stem` is written as many: cat → cats, box → boxes, berry → berries, leaf → leaves,
+ * knife → knives, potato → potatoes. Only for stems of three letters or more, so "hi" and "his",
+ * "to" and "toes", "bu" and "bus" stay different words.
+ */
+function plurals(stem) {
+  if ([...stem].length < 3) return [];
+  const out = [/(?:s|x|z|ch|sh)$/.test(stem) ? `${stem}es` : `${stem}s`];
+  if (/[^aeiou]o$/.test(stem) && stem.length >= 4) out.push(`${stem}es`);
+  if (/[^aeiou]y$/.test(stem)) out.push(`${stem.slice(0, -1)}ies`);
+  if (/[^f]f$/.test(stem)) out.push(`${stem.slice(0, -1)}ves`);
+  if (stem.endsWith("ife")) out.push(`${stem.slice(0, -2)}ves`);
   return out;
 }
 
-/** The same word? Case, spaces, accents and simple plurals don't matter. */
+/** The same word? Case, spaces, accents, a leading "a"/"the" and simple plurals don't matter. */
 export function sameWord(a, b) {
   const x = wordKey(a);
   const y = wordKey(b);
   if (!x || !y) return false;
-  return forms(x).has(y) || forms(y).has(x);
+  if (x === y) return true;
+  return (!NOT_PLURAL.has(y) && plurals(x).includes(y)) || (!NOT_PLURAL.has(x) && plurals(y).includes(x));
 }
 
 /** Why this word can't be played ("" when it can). */
@@ -58,7 +70,7 @@ export function wordProblem(word, chain) {
   if ([...word].length > WORD_MAX) return "a shorter word, please ♡";
   if (!/\p{L}/u.test(word)) return "a word with letters ♡";
   if (!/^[\p{L}\p{M}\p{N}' -]+$/u.test(word)) return "just letters, please ♡";
-  if (word.split(" ").length > WORDS_MAX) return "one or two words ♡";
+  if (word.split(" ").length > WORDS_MAX) return "three words at most ♡";
   for (const pair of chain) for (const said of [pair.kiriya, pair.admin]) if (sameWord(word, said)) return `“${said}” was already said ♡`;
   return "";
 }

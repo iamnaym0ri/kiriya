@@ -67,16 +67,20 @@ test("clue and card changes: every refusal", () => {
   refused(() => play(state, "kiriya", { type: "clue" }), /write a little clue/);
   refused(() => play(state, "kiriya", { type: "clue", text: { evil: true } }), /write a little clue/);
   refused(() => play(state, "kiriya", { type: "card", left: ["a"], right: "b" }), /both ends/);
-  refused(() => play(state, "kiriya", { type: "clue", text: "x".repeat(CLUE_MAX + 1) }), /under 40/);
+  refused(() => play(state, "kiriya", { type: "clue", text: "x".repeat(CLUE_MAX + 1) }), /40 letters at most/);
   refused(() => play(state, "kiriya", { type: "clue", text: "73" }), /not numbers/);
   refused(() => play(state, "kiriya", { type: "clue", text: " 40 % " }), /not numbers/);
+  for (const text of ["50!", "~50", "#50", "50 ♡", "½", "…", "🍫"]) refused(() => play(state, "kiriya", { type: "clue", text }), /not numbers/);
+  // Exactly 40 letters is fine, and iOS's "…" counts as the one letter it was typed as.
+  assert.equal(play(state, "kiriya", { type: "clue", text: "x".repeat(CLUE_MAX) }).state.clue.length, CLUE_MAX);
+  assert.equal(play(state, "kiriya", { type: "clue", text: `${"y".repeat(CLUE_MAX - 1)}…` }).state.clue, `${"y".repeat(CLUE_MAX - 1)}…`);
   refused(() => play(state, "kiriya", { type: "guess", value: 50 }), /write your clue first/);
   refused(() => play(state, "admin", { type: "guess", value: 50 }), /wait for their clue/);
   refused(() => play(state, "admin", { type: "swap" }), /choosing the card/);
   refused(() => play(state, "admin", { type: "card", left: "a", right: "b" }), /choosing the card/);
   refused(() => play(state, "kiriya", { type: "card", left: "", right: "b" }), /both ends/);
   refused(() => play(state, "kiriya", { type: "card", left: "Cosy", right: " cosy " }), /different/);
-  refused(() => play(state, "kiriya", { type: "card", left: "x".repeat(SIDE_MAX + 1), right: "b" }), /under 24/);
+  refused(() => play(state, "kiriya", { type: "card", left: "x".repeat(SIDE_MAX + 1), right: "b" }), /24 letters at most/);
   refused(() => play(state, "kiriya", { type: "wiggle" }), /isn’t part/);
   refused(() => play(state, "someone", { type: "clue", text: "hi" }), /who/);
 

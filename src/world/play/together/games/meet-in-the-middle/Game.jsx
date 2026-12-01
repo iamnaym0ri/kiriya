@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MAX_ROUNDS, WORD_MAX, tidyWord, wordProblem } from "../../../../../../shared/duo/meet-in-the-middle.js";
+import { MAX_ROUNDS, REVEAL_MS, WORD_MAX, tidyWord, wordProblem } from "../../../../../../shared/duo/meet-in-the-middle.js";
 import { haptic } from "../../../../../lib/native.js";
 import { useDuoSignal } from "../../useDuo.js";
 import { Mark } from "../../DuoStage.jsx";
@@ -68,7 +68,8 @@ function Bloom({ word, big }) {
 /** A round showing: 3-2-1 (in step with the other phone), then both words fly in. */
 function Reveal({ pair, me, them, names, revealAt, onDone, round, onLanded }) {
   const [count, setCount] = useState(() => {
-    const left = (revealAt ?? 0) - Date.now();
+    // Never longer than the server's own pause: a phone clock running behind would stretch it.
+    const left = Math.min(REVEAL_MS, (revealAt ?? 0) - Date.now());
     return left > 400 ? Math.min(3, Math.ceil(left / (left > 2100 ? 1000 : COUNT_MS))) : 3;
   });
   const [shown, setShown] = useState(false);
@@ -77,7 +78,7 @@ function Reveal({ pair, me, them, names, revealAt, onDone, round, onLanded }) {
     (async () => {
       if (!reducedMotion()) {
         // Count down to the server's moment when it's still ahead; otherwise a quick 3-2-1 of our own.
-        const left = (revealAt ?? 0) - Date.now();
+        const left = Math.min(REVEAL_MS, (revealAt ?? 0) - Date.now());
         const step = left > 400 ? left / count : COUNT_MS;
         for (let n = count; n > 0; n -= 1) {
           if (!live) return;
@@ -158,8 +159,6 @@ export default function Game({ duo }) {
     if (chain.length > seen.value) {
       seen.mark(chain.length);
       setRevealing(chain.length - 1);
-      const pair = chain.at(-1);
-      setSaid(`you said ${pair[me]}, ${names[them]} said ${pair[them]}${pair.match ? ". you met in the middle" : ""}`);
       document.activeElement?.blur?.();
     }
   }, [chain.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -342,7 +341,11 @@ export default function Game({ duo }) {
             revealAt={view.revealAt}
             round={revealing}
             onLanded={over && revealing === chain.length - 1 ? (origin) => duo.reveal?.(origin) : null}
-            onDone={() => setRevealing(null)}
+            onDone={() => {
+              // VoiceOver hears the words once they're shown, not before the 3-2-1.
+              setSaid(`you said ${pair[me]}, ${names[them]} said ${pair[them]}${pair.match ? ". you met in the middle" : ""}`);
+              setRevealing(null);
+            }}
           />
         )}
       </div>

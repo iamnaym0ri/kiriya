@@ -16,6 +16,11 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
+/* While a round's 3-2-1 plays, the headline above (already the next round's) steps aside. */
+.duo:has(.mim[data-revealing]) .duo-headline {
+  visibility: hidden;
+}
+
 /* ---------- the prompt ---------- */
 .mim-head {
   display: grid;

@@ -143,7 +143,9 @@ export default function Placement({ duo, view }) {
   const ready = async () => {
     const problem = fleetProblem(boats, fleet, size);
     if (problem) return duo.showError(problem);
-    const next = await duo.move({ type: "ready", boats });
+    // Both pressing "ready" at once: the second meets a newer board. Try once more, quietly.
+    const move = { type: "ready", boats };
+    const next = (await duo.move(move, { quiet: true })) ?? (await duo.move(move));
     if (next) {
       saveDraft(matchId, null);
       haptic("success");
