@@ -462,7 +462,9 @@ function Strip({ duo, card }) {
             : `${themName} has won ${stats.streak} in a row`
           : null
         : stats?.streak > 1
-          ? `${stats.streak} in a row together ✨`
+          ? card.kind === "team"
+            ? `${stats.streak} wins in a row, together ✨`
+            : `${stats.streak} good ones in a row ✨`
           : null;
     // Live games have no turns: no "who goes first", just an invitation.
     const together = card.mode === "live" || card.mode === "rounds";
