@@ -1,0 +1,161 @@
+// Play together (docs/refactor/TOGETHER.md): the engine through the real API, with four in a row
+// as the game. Turns, stale boards, wins and scores, rematches alternating, ending early, nudges,
+// presence, and only one live match per game.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { randomBytes } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import * as schema from "../server/db/schema.js";
+import { hashPassphrase } from "../server/auth/passphrase.js";
+
+for (const name of ["DATABASE_URL", "kData_DATABASE_URL", "BLOB_READ_WRITE_TOKEN", "QSTASH_TOKEN", "VAPID_PUBLIC_KEY", "VITE_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CRON_SECRET", "OPENAI_API_KEY", "APNS_KEY", "ABLY_API_KEY", "GIPHY_API_KEY"])
+  process.env[name] = "";
+const phrases = { kiriya: randomBytes(12).toString("hex"), admin: randomBytes(12).toString("hex") };
+process.env.NODE_ENV = "production";
+process.env.VERCEL_ENV = "production";
+process.env.SITE_URL = "https://kiriya.love";
+process.env.SESSION_SECRET = randomBytes(32).toString("base64url");
+process.env.KIRIYA_PASSPHRASE_HASH = await hashPassphrase(phrases.kiriya);
+process.env.ADMIN_PASSPHRASE_HASH = await hashPassphrase(phrases.admin);
+globalThis.fetch = () => { throw new Error("External network is disabled in these tests"); };
+
+const client = new PGlite();
+const db = drizzle({ client, schema });
+await migrate(db, { migrationsFolder: new URL("../server/db/migrations", import.meta.url).pathname });
+globalThis.__kiriyaDb = Promise.resolve({ db, driver: "pglite" });
+const handlers = await import("../api/index.js");
+const { default: app } = await import("../server/app.js");
+const duo = await import("../server/lib/duo.js");
+app.onError((error) => { throw error; });
+
+function request(route, { method = "GET", cookie, body } = {}) {
+  const original = new URL(`/api/${route}`, "https://kiriya.love");
+  const rewritten = new URL("/api", original);
+  rewritten.search = original.search;
+  rewritten.searchParams.set("__route", original.pathname.slice(5));
+  rewritten.searchParams.set("route", original.pathname.slice(5));
+  return handlers[method](new Request(rewritten, {
+    method,
+    headers: { "x-kw": "1", ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }));
+}
+const json = async (response, status = 200) => {
+  const data = await response.json();
+  assert.equal(response.status, status, JSON.stringify(data));
+  return data;
+};
+async function unlock(role) {
+  const response = await request("session/unlock", { method: "POST", body: { passphrase: phrases[role] } });
+  assert.equal(response.status, 200);
+  return response.headers.get("set-cookie").split(";")[0];
+}
+const her = await unlock("kiriya");
+const him = await unlock("admin");
+const GAME = "four-in-a-row";
+const start = (cookie, status = 201) => request(`me/duo/games/${GAME}/start`, { method: "POST", cookie, body: {} }).then((r) => json(r, status));
+const look = (cookie) => request(`me/duo/games/${GAME}`, { cookie }).then((r) => json(r));
+const move = (cookie, match, col, status = 200) => request(`me/duo/matches/${match.id}/move`, { method: "POST", cookie, body: { version: match.version, move: { col } } }).then((r) => json(r, status));
+
+test("A match starts with the starter's move, and each side sees whose turn it is", async () => {
+  const started = await start(her);
+  assert.equal(started.match.first, "kiriya");
+  assert.equal(started.match.turn, "kiriya");
+  assert.equal(started.match.yourTurn, true);
+  assert.equal(started.match.view.board.length, 42);
+  const his = await look(him);
+  assert.equal(his.match.id, started.match.id);
+  assert.equal(his.match.yourTurn, false);
+  assert.deepEqual(his.names, { admin: "Josh", kiriya: "Kiriya" });
+  // Starting again answers with the live match.
+  const again = await start(him, 200);
+  assert.equal(again.existing, true);
+  assert.equal(again.match.id, started.match.id);
+});
+
+test("Out-of-turn moves and moves against an old board are turned away with the latest board", async () => {
+  const { match } = await look(him);
+  const wrong = await move(him, match, 3, 400);
+  assert.match(wrong.message, /turn/);
+  const first = await move(her, match, 0);
+  assert.equal(first.version, 1);
+  assert.equal(first.turn, "admin");
+  const stale = await move(him, match, 1, 409);
+  assert.equal(stale.match.version, 1);
+  const full = await request(`me/duo/matches/${match.id}/move`, { method: "POST", cookie: him, body: { version: 1, move: { col: 9 } } }).then((r) => json(r, 400));
+  assert.match(full.message, /column/);
+});
+
+test("Four in a column wins; the score counts it; the next match starts with the other one", async () => {
+  let { match } = await look(him);
+  for (const [cookie, col] of [[him, 1], [her, 0], [him, 1], [her, 0], [him, 1]]) match = await move(cookie, match, col);
+  const won = await move(her, match, 0);
+  assert.equal(won.status, "done");
+  assert.equal(won.result.winner, "kiriya");
+  assert.equal(won.view.line.length, 4);
+  const after = await look(him);
+  assert.equal(after.match.status, "done");
+  assert.equal(after.stats.kiriya, 1);
+  assert.equal(after.stats.played, 1);
+  assert.equal(after.stats.streakBy, "kiriya");
+  const rematch = await start(him);
+  assert.equal(rematch.match.first, "admin", "turns alternate between matches");
+  assert.equal(rematch.match.yourTurn, true);
+});
+
+test("Nudges go only to the one whose move it is, and not too often", async () => {
+  const { match } = await look(her);
+  await request(`me/duo/matches/${match.id}/nudge`, { method: "POST", cookie: him, body: {} }).then((r) => json(r, 409));
+  const nudged = await request(`me/duo/matches/${match.id}/nudge`, { method: "POST", cookie: her, body: {} }).then((r) => json(r));
+  assert.equal(nudged.nudged, true);
+  await request(`me/duo/matches/${match.id}/nudge`, { method: "POST", cookie: her, body: {} }).then((r) => json(r, 429));
+});
+
+test("Presence: a heartbeat shows the other one in that game, and leaving clears it", async () => {
+  const beat = await request("me/duo/here", { method: "POST", cookie: him, body: { game: GAME } }).then((r) => json(r));
+  assert.equal(beat.live.version, 0);
+  const seen = await look(her);
+  assert.equal(seen.them.here, true);
+  const summary = await request("me/duo", { cookie: her }).then((r) => json(r));
+  assert.equal(summary.them.game, GAME);
+  assert.equal(summary.games[GAME].live.yourTurn, false);
+  await request("me/duo/here", { method: "POST", cookie: him, body: { game: null } }).then((r) => json(r));
+  assert.equal((await look(her)).them.here, false);
+});
+
+test("Ending early: an untouched match vanishes; a played one goes to the other player", async () => {
+  let { match } = await look(him);
+  const vanished = await request(`me/duo/matches/${match.id}/end`, { method: "POST", cookie: him, body: {} }).then((r) => json(r));
+  assert.equal(vanished.result.ended, "abandoned");
+  const shown = await look(her);
+  assert.ok(!shown.match || shown.match.result?.ended !== "abandoned", "an abandoned match isn't shown as the last one");
+  assert.equal(shown.stats.played, 1);
+  match = (await start(her)).match;
+  match = await move(match.turn === "kiriya" ? her : him, match, 3);
+  const resigned = await request(`me/duo/matches/${match.id}/end`, { method: "POST", cookie: him, body: {} }).then((r) => json(r));
+  assert.equal(resigned.result.winner, "kiriya");
+  assert.equal(resigned.result.ended, "resigned");
+  assert.equal((await look(him)).stats.kiriya, 2);
+});
+
+test("Two starts at the same moment make one match", async () => {
+  const [a, b] = await Promise.all([request(`me/duo/games/${GAME}/start`, { method: "POST", cookie: her, body: {} }), request(`me/duo/games/${GAME}/start`, { method: "POST", cookie: him, body: {} })]);
+  const ids = new Set([(await a.json()).match.id, (await b.json()).match.id]);
+  assert.equal(ids.size, 1);
+});
+
+test("Unknown games and bad ids are 404s", async () => {
+  await request("me/duo/games/no-such-game", { cookie: her }).then((r) => json(r, 404));
+  await request("me/duo/matches/not-a-uuid/move", { method: "POST", cookie: her, body: { version: 0, move: {} } }).then((r) => json(r, 404));
+});
+
+test("Tally: co-op streaks and bests, head-to-head runs", () => {
+  const coop = duo.tally([{ won: true, score: 4 }, { won: false, score: 2 }, { won: true, score: 7 }, { won: true, score: 5 }], "team");
+  assert.deepEqual([coop.played, coop.won, coop.best, coop.streak], [4, 3, 7, 2]);
+  const versus = duo.tally([{ winner: "admin" }, { winner: "kiriya" }, { winner: "kiriya" }], "versus");
+  assert.deepEqual([versus.kiriya, versus.admin, versus.streak, versus.streakBy], [2, 1, 2, "kiriya"]);
+  const fewer = duo.tally([{ won: true, score: 5 }, { won: false, score: 1 }, { won: true, score: 3 }], "team", { lowBest: true });
+  assert.equal(fewer.best, 3, "a lost round's score never counts as the best when lower is better");
+});

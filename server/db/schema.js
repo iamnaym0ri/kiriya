@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -409,4 +410,32 @@ export const memories = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("memories_source").on(t.kind, t.sourceId), index("memories_created_at").on(t.createdAt)],
+);
+
+// Play together (Josh, 2026-11-30): two-player games for the two of them. One row per match; the
+// game's own rules (shared/duo/<game>.js) own `state`, which may hold secrets (a hidden word, ships)
+// that only each player's view reveals. At most one match per game is live at a time. `version`
+// counts moves, so a move made against an old view is turned away instead of overwriting.
+export const duoMatches = pgTable(
+  "duo_matches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    game: text("game").notNull(),
+    status: text("status").notNull().default("active"), // active | done
+    startedBy: text("started_by").notNull(), // kiriya | admin
+    first: text("first").notNull(), // who moved first (the next match starts with the other one)
+    state: jsonb("state").notNull(),
+    turn: text("turn"), // whose move it is: kiriya | admin | both | null
+    version: integer("version").notNull().default(0),
+    result: jsonb("result"), // { winner: kiriya | admin | draw | null, coop, score, scores, ended, line }
+    nudgedAt: timestamp("nudged_at", { withTimezone: true }),
+    notified: jsonb("notified").notNull().default({}), // { kiriya, admin }: when each last got a push about it
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("duo_matches_game_created").on(t.game, t.createdAt),
+    uniqueIndex("duo_matches_one_live").on(t.game).where(sql`status = 'active'`),
+  ],
 );

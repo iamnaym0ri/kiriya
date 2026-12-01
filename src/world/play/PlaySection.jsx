@@ -7,6 +7,9 @@ import GameSheet from "./games/GameSheet.jsx";
 import DoodleCard from "./DoodleCard.jsx";
 import GalleryCard from "./gallery/GalleryCard.jsx";
 import { StickerMoment } from "./Stickers.jsx";
+import TogetherSection from "./together/TogetherSection.jsx";
+import DuoStage from "./together/DuoStage.jsx";
+import { duoGameById } from "./together/registry.js";
 import { useMarkPlayed, usePlayState, useReward } from "./playState.js";
 import "./PlaySection.css";
 
@@ -53,8 +56,10 @@ export default function PlaySection() {
 
   const gameId = params.get("game");
   const game = gameById(gameId);
+  // Play together: a two-player game opens the same way (?duo=<id>; a notification adds &match=).
+  const duoGame = duoGameById(params.get("duo"));
   const sketchbook = params.get("sketchbook") === "1";
-  const gallery = !sketchbook && !game && (params.get("gallery") === "1" || params.has("doodle"));
+  const gallery = !sketchbook && !game && !duoGame && (params.get("gallery") === "1" || params.has("doodle"));
 
   // Opening something pushes a history entry, so the back button and the edge swipe close it.
   const open = useCallback(
@@ -73,9 +78,16 @@ export default function PlaySection() {
   const openGame = (id) => {
     open({ game: id });
   };
+  const openDuo = (id) => {
+    open({ duo: id });
+  };
   useEffect(() => {
     if (game && !state.data?.played?.includes(game.id) && state.isSuccess) markPlayed.mutate(game.id);
   }, [game?.id, state.isSuccess]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (duoGame && !state.data?.played?.includes(duoGame.id) && state.isSuccess) markPlayed.mutate(duoGame.id);
+  }, [duoGame?.id, state.isSuccess]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seen = useMemo(() => new Set(state.data?.played ?? []), [state.data?.played]);
 
   const onReward = useCallback(
     (value) => {
@@ -111,7 +123,7 @@ export default function PlaySection() {
     );
   }
 
-  const covered = Boolean(game) || sketchbook;
+  const covered = Boolean(game) || Boolean(duoGame) || sketchbook;
   return (
     <div className="app-section app-section--play">
       {/* While a game or the sketchbook is open, the hub behind it is out of reach (VoiceOver, taps). */}
@@ -122,9 +134,11 @@ export default function PlaySection() {
         <DoodleCard onOpenSketchbook={() => open({ sketchbook: 1 })} />
         <GalleryCard onOpen={() => open({ gallery: 1 })} onOpenArt={(id) => open({ gallery: 1, doodle: id })} onStart={() => open({ sketchbook: 1 })} />
         {QuizzesEntry ? <QuizzesEntry /> : <QuizzesPlaceholder />}
+        <TogetherSection onOpen={openDuo} seen={seen} ready={state.isSuccess} />
         <GameLibrary played={state.data?.played} ready={state.isSuccess} onOpen={openGame} />
       </div>
 
+      <DuoStage card={duoGame} onClose={close} />
       <GameStage game={game} onClose={close} onReward={onReward} />
       <GameSheet open={sketchbook} title="lets doodle<3" onClose={close} stageClassName="game-sheet__stage--scroll play-sketch-stage">
         <Suspense fallback={<PageLoader />}>
