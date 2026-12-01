@@ -63,6 +63,12 @@ export function useDuoTurns({ enabled = true } = {}) {
   return Object.values(games).filter((game) => game.live?.yourTurn).length;
 }
 
+// Closing a game says "I've left" a moment later, so reopening it straight away (or React's dev
+// double-mount) doesn't send here → left → here, which could land in the wrong order and make you
+// look away to the other phone for a heartbeat (hush pauses when one of you leaves).
+let pendingLeave = 0;
+const LEAVE_DELAY_MS = 300;
+
 /** Never let an older copy of the same match (a slow poll) replace a newer one we already have. */
 function newest(current, next) {
   if (current && next && current.id === next.id && next.version < current.version) return current;
@@ -148,6 +154,7 @@ export function useDuo(game, { enabled = true } = {}) {
     let stopped = false;
     const beat = async () => {
       if (document.visibilityState !== "visible") return;
+      clearTimeout(pendingLeave);
       const answer = await api("/me/duo/here", { method: "POST", body: { game } }).catch(() => null);
       const current = queryClient.getQueryData(key);
       if (!answer || stopped || !current) return;
@@ -158,13 +165,15 @@ export function useDuo(game, { enabled = true } = {}) {
     const leave = () => api("/me/duo/here", { method: "POST", body: { game: null } }).catch(() => {});
     beat();
     const timer = setInterval(beat, BEAT_MS);
+    // Going to the background says so at once (the phone may be suspended before any timer fires).
     const onVisibility = () => (document.visibilityState === "visible" ? beat() : leave());
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
-      leave();
+      clearTimeout(pendingLeave);
+      pendingLeave = setTimeout(leave, LEAVE_DELAY_MS);
       // Back on the list: it should show what happened while the game was open.
       refreshList();
     };
