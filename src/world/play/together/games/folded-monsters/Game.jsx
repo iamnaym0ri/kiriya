@@ -72,6 +72,29 @@ function useAnnouncements({ view, me, names, them, done }) {
 
 const whoLabel = (role, me, names) => (role === me ? "you" : names[role]);
 
+/** Both names, side by side in their colours (or one line when you both picked the same). */
+function Names({ given, me, them, names }) {
+  const mine = given[me];
+  const theirs = given[them];
+  if (mine && theirs && mine.toLowerCase() === theirs.toLowerCase()) {
+    return (
+      <p className="fold__same">
+        you both called it <strong>“{mine}”</strong> ♡
+      </p>
+    );
+  }
+  return (
+    <div className="fold__names">
+      {[me, them].map((role) => (
+        <span key={role} className="fold__tag" data-owner={role}>
+          <span>{role === me ? "you" : names[role]}</span>
+          <strong>{given[role] ? `“${given[role]}”` : "…"}</strong>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 // ---------- drawing a part ----------
 
 const HINTS = [
@@ -246,26 +269,9 @@ function Reveal({ duo, onBook }) {
 
   let below;
   if (done) {
-    const given = view.names ?? duo.result?.names ?? {};
-    const mine = given[me];
-    const theirs = given[them];
-    const same = mine && theirs && mine.toLowerCase() === theirs.toLowerCase();
     below = (
       <>
-        {same ? (
-          <p className="fold__same">
-            you both called it <strong>“{mine}”</strong> ♡
-          </p>
-        ) : (
-          <div className="fold__names">
-            {[me, them].map((role) => (
-              <span key={role} className="fold__tag" data-owner={role}>
-                <span>{role === me ? "you" : names[role]}</span>
-                <strong>{given[role] ? `“${given[role]}”` : "…"}</strong>
-              </span>
-            ))}
-          </div>
-        )}
+        <Names given={view.names ?? duo.result?.names ?? {}} me={me} them={them} names={names} />
         <p className="fold__credits">
           {PARTS.map((part, index) => `${part} by ${whoLabel(parts[index], me, names)}`).join(" · ")}
         </p>
@@ -280,7 +286,7 @@ function Reveal({ duo, onBook }) {
         <p className="fold__named">
           you call it <strong>“{view.myName}”</strong>
         </p>
-        <p className="fold__wait-sub">{names[them]}’s name shows when they’ve named it too ♡</p>
+        <p className="fold__wait-sub">you’ll see {names[them]}’s name for it once it’s in ♡</p>
         <button
           type="button"
           className="fold__link"
@@ -462,14 +468,7 @@ function BookPage({ match, me, them, names, onClose }) {
             </button>
           )}
         </div>
-        <div className="fold__names">
-          {[me, them].map((role) => (
-            <span key={role} className="fold__tag" data-owner={role}>
-              <span>{role === me ? "you" : names[role]}</span>
-              <strong>{given[role] ? `“${given[role]}”` : "…"}</strong>
-            </span>
-          ))}
-        </div>
+        <Names given={given} me={me} them={them} names={names} />
         <p className="fold__credits">
           {PARTS.map((part, index) => `${part} by ${whoLabel(order[index], me, names)}`).join(" · ")}
           {match.finishedAt ? ` · ${day.format(new Date(match.finishedAt))}` : ""}

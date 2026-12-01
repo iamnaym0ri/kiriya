@@ -158,7 +158,8 @@ function step(state, { role, move, rng }) {
     const lost = { word, by: drawer, tier: state.tier, points: 0, guessed: false, tries: state.triesCount, drawing: state.drawing };
     const rounds = keep([...state.rounds, lost]);
     const done = { won: state.points > 0, score: state.points, rounds: state.round - 1, word, ended: "passed" };
-    return { state: { ...state, phase: "over", rounds, last: { word, by: drawer, guessedBy: null, points: 0, tries: state.triesCount }, secret: { ...state.secret, choices: null } }, done };
+    // The doodle lives on in the run's gallery (`rounds`), not twice.
+    return { state: { ...state, phase: "over", drawing: null, rounds, last: { word, by: drawer, guessedBy: null, points: 0, tries: state.triesCount }, secret: { ...state.secret, choices: null } }, done };
   }
 
   // A guess.

@@ -288,6 +288,8 @@ test("Giving up ends the run: the word is shown, the points stay", () => {
   assert.equal(view(over, "admin", true).word, second);
   assert.equal(over.rounds.length, 2);
   assert.equal(over.rounds[1].guessed, false);
+  assert.ok(over.rounds[1].drawing.length > 0, "the one that got away is in the gallery");
+  assert.equal(over.drawing, null, "and isn't kept twice");
   assert.equal(over.last.guessedBy, null);
   // Nothing won yet: the run isn't a win.
   let zero = rules.setup({ first: "kiriya", rng: seeded(7) });
