@@ -89,7 +89,7 @@ export default function Game({ duo }) {
       if (last.type === "miss") {
         // Shown for the breath the server set (both phones unlock together), not from when this one heard.
         const breath = view.lockUntil ? toLocal(view.lockUntil) - Date.now() : MISS_MS;
-        push({ kind: "miss", ms: final ? (last.cleared ? 1200 : FINAL_MS) : Math.max(900, Math.min(MISS_MS, breath)), final, key: `m${view.event}`, card: last.card, by: last.by, lower: last.lower, holder: last.by === me ? them : me, hearts: final ? 0 : view.hearts });
+        push({ kind: "miss", ms: final ? (last.cleared ? 1200 : FINAL_MS) : Math.max(900, Math.min(MISS_MS, breath)), final, key: `m${view.event}`, level: last.level, card: last.card, by: last.by, lower: last.lower, holder: last.by === me ? them : me, hearts: final ? 0 : last.cleared && last.bonus ? view.hearts - 1 : view.hearts });
         haptic("medium");
       }
       if (last.cleared) push({ kind: "clear", ms: final ? (last.type === "miss" ? 1100 : FINAL_MS) : CLEAR_MS, final, key: `c${view.event}`, level: last.cleared, bonus: last.bonus, pile: last.pile ?? view.pile ?? [] });
@@ -98,7 +98,7 @@ export default function Game({ duo }) {
     // Skipped past a miss (a slow refresh): still say so, gently.
     if (prev && view.level === prev.level && view.hearts < prev.hearts && view.missed.length > prev.missed.length) {
       const fresh = view.missed.slice(prev.missed.length);
-      push({ kind: "miss", ms: MISS_MS, key: `s${view.event}`, card: fresh[0].under, lower: fresh.map((m) => m.card), holder: fresh[0].by, hearts: view.hearts });
+      push({ kind: "miss", ms: MISS_MS, key: `s${view.event}`, level: view.level, card: fresh[0].under, lower: fresh.map((m) => m.card), holder: fresh[0].by, hearts: view.hearts });
     }
     if (prev && !prev.ready?.[them] && view.ready?.[them] && view.phase === "ready") {
       haptic("light");
@@ -202,6 +202,9 @@ export default function Game({ duo }) {
     );
   }
 
+  // A moment from a level that's already over (its last card, a level cleared): show that level, and
+  // keep the next level's hands out of sight until it's done.
+  const pastLevel = Boolean(moment && moment.kind !== "shh" && moment.level != null && moment.level < view.level);
   // The heart that came back drops into its slot as its moment ends.
   const bonusLanded = landed;
   const pileTop = pending != null ? [...view.pile, { card: pending, by: me, pending: true }] : view.pile;
@@ -212,12 +215,12 @@ export default function Game({ duo }) {
           <span key={i} style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${d}s` }} />
         ))}
       </div>
-      <TheirHand count={view.phase === "ready" && moment?.kind === "clear" ? 0 : view.theirs} owner={them} name={themName} reach={theirReach} />
+      <TheirHand count={pastLevel ? 0 : view.theirs} owner={them} name={themName} reach={theirReach} />
       <div className="hush__middle">
         <div className="hush__status">
           <Hearts hearts={moment?.kind === "miss" ? moment.hearts : moment?.kind === "clear" && moment.bonus ? view.hearts - 1 : view.hearts} fresh={bonusLanded} />
           <span className="hush__level">
-            level <b>{moment?.kind === "clear" ? moment.level : view.level}</b>
+            level <b>{pastLevel ? moment.level : view.level}</b>
             <span>/{LEVELS}</span>
           </span>
         </div>
@@ -235,7 +238,7 @@ export default function Game({ duo }) {
         </div>
       </div>
       <MyHand
-        cards={view.phase === "ready" && moment?.kind === "clear" ? [] : mine}
+        cards={pastLevel ? [] : mine}
         owner={me}
         canPlay={canPlay}
         onPlay={play}

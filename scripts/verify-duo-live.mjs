@@ -364,9 +364,9 @@ async function hush() {
   // Level 3 (a heart comes back), then on to the end, with a pause at level 4.
   for (let n = 3; n <= 8; n += 1) {
     await readyBoth(her, him);
-    if (n === 4) {
+    if (n === 4 || n === 8) {
       await wait(1700);
-      await Promise.all([shot(her, "hush-08-level4"), shot(him, "hush-08-level4")]);
+      await Promise.all([shot(her, `hush-08-level${n}`), shot(him, `hush-08-level${n}`)]);
     }
     const outcome = await playLevel(her, him, { pauseAt: n === 4 ? 2 : -1, clearShot: n === 3 ? "hush-08-bonus" : null });
     log(`level ${n}:`, outcome);
