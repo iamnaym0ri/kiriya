@@ -334,7 +334,7 @@ export default {
     const opening = state.moves === 1 && by === state.starter;
     const card = `${state.card.left} ↔ ${state.card.right}`;
     if (last.what === "clue") return opening ? { title: invite, body: `a clue for you: “${state.clue}” · ${card}` } : { title: `a clue from ${who} ♡`, body: `“${state.clue}” · ${card}` };
-    if (opening) return { title: invite, body: `${who} is thinking of a clue for you…` };
+    // Swapping the card stays quiet: the clue itself is the news.
     return null;
   },
 };

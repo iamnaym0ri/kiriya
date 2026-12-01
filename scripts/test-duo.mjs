@@ -177,6 +177,19 @@ test("Stepping away keeps when you were last in the game; isGone needs real abse
   assert.equal(kit.isGone(presence, "admin", t0.getTime() + 31_000), true, "gone after 30 s");
 });
 
+test("A live game only shows 'your move' when the other one is there to play with; lastBy says who moved", async () => {
+  const started = await request("me/duo/games/hush/start", { method: "POST", cookie: her, body: {} }).then((r) => r.json());
+  await request("me/duo/here", { method: "POST", cookie: him, body: { game: null } });
+  let summary = await request("me/duo", { cookie: her }).then((r) => json(r));
+  assert.equal(summary.games.hush.live.yourTurn, false, "alone at the stone: no pink dot");
+  assert.equal(summary.games.hush.live.lastBy, "kiriya");
+  await request("me/duo/here", { method: "POST", cookie: him, body: { game: "hush" } });
+  summary = await request("me/duo", { cookie: her }).then((r) => json(r));
+  assert.equal(summary.games.hush.live.yourTurn, true, "he's here: now it waits on her");
+  await request(`me/duo/matches/${started.match.id}/end`, { method: "POST", cookie: her, body: {} });
+  await request("me/duo/here", { method: "POST", cookie: him, body: { game: null } });
+});
+
 test("Unknown games and bad ids are 404s", async () => {
   await request("me/duo/games/no-such-game", { cookie: her }).then((r) => json(r, 404));
   await request("me/duo/matches/not-a-uuid/move", { method: "POST", cookie: her, body: { version: 0, move: {} } }).then((r) => json(r, 404));

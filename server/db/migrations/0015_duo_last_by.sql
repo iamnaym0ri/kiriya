@@ -1,0 +1,1 @@
+ALTER TABLE "duo_matches" ADD COLUMN "last_by" text;

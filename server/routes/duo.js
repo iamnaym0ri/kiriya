@@ -65,7 +65,7 @@ duoRoutes.get("/games/:game", async (c) => {
 
 duoRoutes.get("/games/:game/pulse", async (c) => {
   try {
-    return c.json(await duoPulse(await getDb(), role(c), gameParam(c)));
+    return c.json(await duoPulse(await getDb(), role(c), gameParam(c), { preview: preview(c) }));
   } catch (error) {
     return fail(c, error, "couldn’t check the game ♡");
   }

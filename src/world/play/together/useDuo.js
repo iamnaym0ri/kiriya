@@ -10,6 +10,10 @@ import { viewingAs } from "../../../lib/viewAs.js";
 import { joinDuoLive, sendDuoLive } from "./live.js";
 
 export const duoSummaryKey = ["me", "duo"];
+// How many games are open right now: while one is, the list under it isn't fetched on every move or
+// event (it's marked stale and refreshes when the game closes).
+let openGames = 0;
+const listRefetch = () => (openGames > 0 ? "none" : "active");
 export const duoKey = (game) => ["me", "duo", game];
 const POLL_MS = 2500;
 /** A move, start or end that hasn't answered in this long is given up on (buttons come back). */
@@ -39,7 +43,7 @@ export function useDuoSummary({ enabled = true } = {}) {
     if (!enabled || !live) return undefined;
     return joinDuoLive({
       onEvent: (name) => {
-        if (name === "duo" || name === "here") queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true });
+        if (name === "duo" || name === "here") queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true, refetchType: listRefetch() });
       },
     });
   }, [enabled, live, queryClient]);
@@ -55,7 +59,7 @@ export function useDuoTurns({ enabled = true } = {}) {
     if (!enabled) return undefined;
     const onPush = (event) => {
       if (event.detail?.kind !== "duo") return;
-      queryClient.invalidateQueries({ queryKey: duoSummaryKey });
+      queryClient.invalidateQueries({ queryKey: duoSummaryKey, refetchType: listRefetch() });
     };
     window.addEventListener("app:push", onPush);
     return () => window.removeEventListener("app:push", onPush);
@@ -135,7 +139,16 @@ export function useDuo(game, { enabled = true } = {}) {
   const inFlight = useRef(false);
 
   const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: key, exact: true }, { cancelRefetch: false }), [queryClient, key]);
-  const refreshList = useCallback(() => queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true }), [queryClient]);
+  const refreshList = useCallback(() => queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true, refetchType: listRefetch() }), [queryClient]);
+  // Counted while open; on close the list is asked again (it may have been marked stale meanwhile).
+  useEffect(() => {
+    if (!enabled || !game) return undefined;
+    openGames += 1;
+    return () => {
+      openGames = Math.max(0, openGames - 1);
+      queryClient.invalidateQueries({ queryKey: duoSummaryKey, exact: true });
+    };
+  }, [enabled, game, queryClient]);
   const setMatch = useCallback(
     (match) => {
       queryClient.setQueryData(key, (old) => (old ? { ...old, match: newest(old.match, match) } : old));
@@ -159,7 +172,9 @@ export function useDuo(game, { enabled = true } = {}) {
           const current = queryClient.getQueryData(key)?.match;
           if (!current || current.id !== payload.id || payload.version > current.version) refresh();
         } else if (name === "here" && payload?.role && payload.role !== me) {
-          queryClient.setQueryData(key, (old) => (old ? { ...old, them: { game: payload.game, here: payload.game === game } } : old));
+          // Keep what we knew (seenAt: when they were last in this game) and ask the server for the rest.
+          queryClient.setQueryData(key, (old) => (old ? { ...old, them: { ...old.them, game: payload.game, here: payload.game === game, ...(payload.game === game ? { seenAt: Date.now() } : {}) } } : old));
+          pulseRef.current?.();
         } else if (name === "live" && payload?.game === game && payload.from !== me) {
           signals.current.get(payload.kind)?.forEach((listener) => listener(payload.data));
         }
@@ -182,7 +197,7 @@ export function useDuo(game, { enabled = true } = {}) {
       if (!answer || stopped || !current) return;
       const liveId = current.match?.status === "active" ? current.match.id : null;
       if ((answer.live?.id ?? null) !== liveId || (answer.live && answer.live.version > current.match?.version)) refresh();
-      else if (current.them?.here !== answer.them?.here) queryClient.setQueryData(key, (old) => (old ? { ...old, them: answer.them } : old));
+      else if (current.them?.here !== answer.them?.here || current.them?.seenAt !== answer.them?.seenAt) queryClient.setQueryData(key, (old) => (old ? { ...old, them: answer.them } : old));
     };
     const leave = () => api("/me/duo/here", { method: "POST", body: { game: null } }).catch(() => {});
     beat();
@@ -218,13 +233,16 @@ export function useDuo(game, { enabled = true } = {}) {
       if (!current) return;
       const liveId = current.match?.status === "active" ? current.match.id : null;
       if ((answer.live?.id ?? null) !== liveId || (answer.live && answer.live.version > (current.match?.version ?? -1))) refresh();
-      else if (current.them?.here !== answer.them?.here || current.them?.game !== answer.them?.game) queryClient.setQueryData(key, (old) => (old ? { ...old, them: answer.them } : old));
+      else if (current.them?.here !== answer.them?.here || current.them?.game !== answer.them?.game || current.them?.seenAt !== answer.them?.seenAt) queryClient.setQueryData(key, (old) => (old ? { ...old, them: answer.them } : old));
     } catch {
       // The next pulse tries again.
     } finally {
       pulsing.current = false;
     }
   }, [game, key, queryClient, refresh, learnClock]);
+
+  const pulseRef = useRef(null);
+  pulseRef.current = pulse;
 
   // No live connection: pulse while it's on screen.
   useEffect(() => {

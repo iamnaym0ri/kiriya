@@ -7,7 +7,7 @@ export const KINDS = [
   // A solid crown in the row's colour ("\uFE0E": a text symbol, never emoji).
   { id: "versus", title: "head to head", blurb: "who’s better? (≖‿≖)", mark: "♛\uFE0E" },
   { id: "fun", title: "just for fun", blurb: "silly, sweet, made together", mark: "✿" },
-  { id: "team", title: "team us", blurb: "win or lose together", mark: "♡" },
+  { id: "team", title: "team us", blurb: "win or lose together", mark: "♥\uFE0E" },
 ];
 const KIND_ORDER = new Map(KINDS.map((kind, index) => [kind.id, index]));
 

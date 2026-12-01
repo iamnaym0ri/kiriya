@@ -173,13 +173,13 @@ test("six rounds, taking turns, to the shared score; won at 12 or more", () => {
   assert.ok(IN_SYNC === 12);
 });
 
-test("notifications: the opening move carries the invite; card changes are quiet after that", () => {
+test("notifications: card changes are quiet; the clue is the news (one push, not two)", () => {
   const names = { kiriya: "Kiriya", admin: "Josh" };
   const say = (state, by, what = "move") => rules.notify({ state, by, to: by === "kiriya" ? "admin" : "kiriya", names, what });
-  // Kiriya starts and gives first: her first move (a new card) is the invite.
+  // Kiriya starts and gives first: swapping the card is quiet; her clue will be the news.
   let state = rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(4), now: 0, options: {} });
   state = play(state, "kiriya", { type: "swap" }).state;
-  assert.deepEqual(say(state, "kiriya"), { title: "Kiriya wants to play somewhere between ♡", body: "Kiriya is thinking of a clue for you…" });
+  assert.equal(say(state, "kiriya"), null);
   state = play(state, "kiriya", { type: "card", left: "tea", right: "coffee" }).state;
   assert.equal(say(state, "kiriya"), null);
   state = play(state, "kiriya", { type: "clue", text: "matcha latte" }).state;

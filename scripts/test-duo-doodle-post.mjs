@@ -336,7 +336,7 @@ test("Notifications: the invite, the posted doodle, the end — and never the wo
   assert.match(rules.notify({ state, by: "kiriya", to: "admin", names, what: "start" }).body, /you draw first/);
   state = play(state, "admin", { type: "pick", choice: 1 }).state;
   const word = state.secret.word;
-  assert.equal(said(state, "admin"), undefined, "his pick is no news for her");
+  assert.equal(said(state, "admin"), null, "his pick is no news for her (null: not even the invite; the posted doodle carries it)");
   state = play(state, "admin", { type: "draw", strokes: doodle() }).state;
   const posted = said(state, "admin");
   assert.deepEqual(posted, { title: "Josh sent you a doodle ✉︎", body: "a medium one (2 ♡), can you guess it?" });
@@ -346,19 +346,18 @@ test("Notifications: the invite, the posted doodle, the end — and never the wo
     assert.equal(said(tried, "kiriya"), undefined, "a wrong guess doesn't buzz him");
   }
   const right = play(state, "kiriya", { type: "guess", guess: word }).state;
-  assert.equal(said(right, "kiriya"), undefined, "nor does the right one (her doodle will)");
+  assert.ok(!said(right, "kiriya"), "nor does the right one (her doodle will)");
   const { state: over, done } = play(state, "kiriya", { type: "pass" });
   assert.match(said(over, "kiriya", "done", done).body, new RegExp(`it was “${word}”`));
-  // She starts and draws first: her first move carries the invite.
+  // She starts and draws first: rerolling and picking stay quiet; her posted doodle is the one push.
   let mine = rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(11) });
   mine = play(mine, "kiriya", { type: "reroll" }).state;
-  assert.deepEqual(said(mine, "kiriya"), { title: "Kiriya wants to play doodle post ♡", body: "Kiriya is picking a word to draw for you ✎" });
+  assert.ok(!said(mine, "kiriya"), "new words are no news");
   mine = play(mine, "kiriya", { type: "pick", choice: 0 }).state;
-  assert.equal(said(mine, "kiriya"), undefined, "only the first move invites");
-  let quick = rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(12) });
-  quick = play(quick, "kiriya", { type: "pick", choice: 0 }).state;
-  assert.equal(said(quick, "kiriya").body, "Kiriya is drawing something for you ✎");
-  for (const text of [posted, said(mine, "kiriya"), said(quick, "kiriya")]) assert.ok(!JSON.stringify(text ?? "").includes(quick.secret.word) && !JSON.stringify(text ?? "").includes(word));
+  assert.ok(!said(mine, "kiriya"), "nor is picking");
+  mine = play(mine, "kiriya", { type: "draw", strokes: doodle() }).state;
+  assert.match(said(mine, "kiriya").title, /Kiriya sent you a doodle/);
+  for (const text of [posted, said(mine, "kiriya")]) assert.ok(!JSON.stringify(text ?? "").includes(mine.secret?.word ?? "\u0000") && !JSON.stringify(text ?? "").includes(word));
 });
 
 test("A whole run: many rounds, swapping, the word always hidden, the state staying small", () => {

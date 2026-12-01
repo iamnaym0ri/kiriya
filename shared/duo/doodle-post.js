@@ -267,10 +267,8 @@ export default {
       const run = state.points ? ` · ${state.points} point${state.points === 1 ? "" : "s"} together` : "";
       return { title: "doodle post", body: `${from} couldn’t guess it this time, it was “${done.word}” ♡${run}` };
     }
-    // The starter's first move (picking, or asking for new words) carries the invite.
-    if (state.moves === 1 && by === state.starter) {
-      return { title: `${from} wants to play doodle post ♡`, body: state.phase === "draw" ? `${from} is drawing something for you ✎` : `${from} is picking a word to draw for you ✎` };
-    }
+    // Picking a word or asking for new ones stays quiet: the posted doodle is the news (one push, not two).
+    if (by === state.drawer && state.phase !== "guess") return null;
     // Just posted (not a wrong guess, not a new round): the one push that matters.
     if (state.phase === "guess" && by === state.drawer && to === guesserOf(state) && state.triesCount === 0) {
       const tier = tierOf(state.tier);
