@@ -1,0 +1,52 @@
+import Icon from "./Icon.jsx";
+
+const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
+
+/** The bottom strip's line: where each of your gardens is (the frame adds the nudge and "again"). */
+function status(duo) {
+  const { view, me, names, result } = duo;
+  if (!view?.rounds || !me) return null;
+  const them = other(me);
+  const themName = names[them] ?? "they";
+  if (duo.done) {
+    if (!result || result.ended || !result.scores) return null;
+    const mine = result.scores[me];
+    const theirs = result.scores[them];
+    if (result.winner === "draw") return `a draw, ${mine} each ♡`;
+    return result.winner === me ? `you won ${mine} to ${theirs} ✨` : `${themName} won ${theirs} to ${mine} ♡`;
+  }
+  const mine = view.rounds[me];
+  const theirs = view.rounds[them];
+  if (mine.began == null) return theirs.ended ? `${themName} has played ♡ your turn` : theirs.began != null ? `${themName} is in the garden now` : "your garden is ready ♡";
+  if (mine.ended == null) return "your round ✿";
+  return theirs.began != null && !theirs.ended ? `${themName} is playing now…` : `waiting for ${themName}’s garden ♡`;
+}
+
+export default {
+  id: "letter-garden",
+  kind: "versus",
+  mode: "rounds",
+  order: 10,
+  title: "letter garden",
+  blurb: "the same letters, 80 seconds each",
+  how: [
+    "you both get the same garden of letters",
+    "swipe through touching letters to make words, 3 or more",
+    "80 seconds each, whenever you like. longer words bloom bigger",
+  ],
+  options: [
+    {
+      id: "size",
+      label: "garden",
+      choices: [
+        { value: 4, label: "cosy 4×4" },
+        { value: 5, label: "big 5×5" },
+      ],
+      default: 4,
+    },
+  ],
+  status,
+  Icon,
+  load: () => import("./Game.jsx"),
+  credit: "words from the ENABLE2K list (public domain); offensive words kept out with LDNOOBW (CC BY 4.0); game and art original",
+};

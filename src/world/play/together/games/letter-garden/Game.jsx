@@ -1,0 +1,717 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GRACE_MS, MAX_LETTERS, MIN_LETTERS, ROUND_MS, findPath, points, scoreOf, touching, wordOf } from "../../../../../../shared/duo/_words/garden.js";
+import { haptic } from "../../../../../lib/native.js";
+import { Bloom, Growth } from "../_words/Bloom.jsx";
+import "./garden.css";
+
+// letter garden (docs/refactor/TOGETHER.md): the same garden of letters for you both, one 80-second
+// round each, whenever you like. Before your round the plots stay covered; press start and they
+// sprout. Swipe through touching plots to spell a word: the plots glow green while the word is a new
+// one, and it blooms when you let go. Words go to the server as you find them (and when the phone
+// hides), the server keeps the clock. When both have played: the gardens side by side.
+
+const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
+const OFFSET_KEY = "kiriya:duo:clock-offset";
+const queueKey = (id) => `kiriya:duo:letter-garden:${id}`;
+const store = {
+  read(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch {
+      return fallback;
+    }
+  },
+  write(key, value) {
+    try {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Private mode or full storage: words still go straight to the server.
+    }
+  },
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const shownTile = (tile) => (tile === "qu" ? "Qu" : tile);
+const byPoints = (a, b) => points(b) - points(a) || a.localeCompare(b);
+const longestOf = (words) => words.reduce((best, word) => (!best || word.length > best.length || (word.length === best.length && word < best) ? word : best), null);
+
+// The word list (~480 kB) loads only when a garden opens, and only once.
+let lexiconPromise = null;
+let lexiconLoaded = null;
+function loadLexicon() {
+  lexiconPromise ??= import("../../../../../../shared/duo/_words/lexicon.js")
+    .then((module) => (lexiconLoaded = module.lexicon()))
+    .catch((error) => {
+      lexiconPromise = null;
+      throw error;
+    });
+  return lexiconPromise;
+}
+function useLexicon() {
+  const [lex, setLex] = useState(lexiconLoaded);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (lex) return undefined;
+    let live = true;
+    setFailed(false);
+    loadLexicon()
+      .then((loaded) => live && setLex(loaded))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [lex, attempt]);
+  return { lex, failed, retry: () => setAttempt((n) => n + 1) };
+}
+
+export default function Game({ duo }) {
+  const lexicon = useLexicon();
+  const { view, me, match } = duo;
+  const mine = view?.rounds?.[me];
+  // Words this phone kept for a round that's now over: nothing more to send.
+  useEffect(() => {
+    if (match?.id && (duo.done || mine?.ended != null)) store.write(queueKey(match.id), null);
+  }, [match?.id, duo.done, mine?.ended]);
+  if (!view?.rounds || !me || !mine) return null;
+  if (duo.done) return <Reveal duo={duo} />;
+  if (mine.began == null) return <Seedbed duo={duo} lexicon={lexicon} />;
+  if (mine.ended == null && view.grid) return <Round key={match.id} duo={duo} lex={lexicon.lex} />;
+  return <Waiting duo={duo} />;
+}
+
+// ---------- the garden bed (every stage draws its plots with this) ----------
+
+function Bed({ size, grid, path = [], result = null, glow = null, growth = null, blooms = [], small = false, enter = false, bedRef, handlers, label }) {
+  const on = new Map(path.map((at, index) => [at, index]));
+  const centre = (at) => [(at % size) + 0.5, Math.floor(at / size) + 0.5];
+  return (
+    <div className="garden-bed" data-size={size} data-small={small || undefined} data-covered={!grid || undefined} role={grid ? "img" : undefined} aria-label={label}>
+      <div className="garden-bed__plots" ref={bedRef} {...handlers}>
+        {Array.from({ length: size * size }, (_, at) => {
+          const index = on.get(at);
+          return (
+            <span
+              key={at}
+              className="garden-plot"
+              data-on={index != null || undefined}
+              data-glow={(index != null && glow) || undefined}
+              data-result={(index != null && result) || undefined}
+              data-first={index === 0 || undefined}
+              style={enter ? { "--enter": `${(Math.abs((at % size) - (size - 1) / 2) + Math.abs(Math.floor(at / size) - (size - 1) / 2)) * 70}ms` } : undefined}
+            >
+              {grid ? (
+                <b data-enter={enter || undefined}>{shownTile(grid[at])}</b>
+              ) : (
+                <Growth level={1} tone={at} className="garden-plot__seed" />
+              )}
+              {growth?.[at] > 0 && <Growth level={growth[at]} tone={at} className="garden-plot__growth" />}
+            </span>
+          );
+        })}
+      </div>
+      {(path.length > 1 || blooms.length > 0) && (
+        <div className="garden-bed__over" aria-hidden="true">
+          {path.length > 1 && (
+            <svg className="garden-bed__vine" viewBox={`0 0 ${size} ${size}`} preserveAspectRatio="none" data-result={result || undefined} data-glow={glow || undefined}>
+              <polyline points={path.map((at) => centre(at).join(",")).join(" ")} />
+            </svg>
+          )}
+          {blooms.map((bloom) =>
+            bloom.tiles.map((at, index) => {
+              const [x, y] = centre(at);
+              return <Bloom key={`${bloom.id}-${at}`} tone={bloom.id + index} className="garden-bed__pop" style={{ left: `${(x / size) * 100}%`, top: `${(y / size) * 100}%`, animationDelay: `${index * 45}ms` }} />;
+            }),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** How many of these words grow through each plot (a sprout, a bud, a flower). */
+function growthOf(grid, size, words, known) {
+  const levels = Array(size * size).fill(0);
+  for (const word of words) for (const at of known?.get(word) ?? findPath(grid, size, word) ?? []) levels[at] += 1;
+  return levels;
+}
+
+function TheirLine({ duo, before }) {
+  const { view, me, names } = duo;
+  const them = other(me);
+  const theirs = view.rounds[them];
+  const name = (names[them] ?? "they").toLowerCase();
+  const pronoun = them === "kiriya" ? "she" : "he";
+  let text;
+  if (theirs.ended) text = before ? `${name} has played ♡ your turn` : `${name} has played ♡`;
+  else if (theirs.began != null) text = `${name} is in the garden right now ✿`;
+  else text = before ? `${name} hasn’t played yet` : `${name} hasn’t played yet. ${pronoun}’ll get a little note ♡`;
+  return (
+    <p className="garden__their" data-owner={them}>
+      <span className="garden__their-dot" aria-hidden="true" />
+      {text}
+    </p>
+  );
+}
+
+// ---------- before your round ----------
+
+function Seedbed({ duo, lexicon }) {
+  const { view, me } = duo;
+  const [starting, setStarting] = useState(false);
+  const { lex, failed, retry } = lexicon;
+  const begin = async () => {
+    if (starting || !lex) return;
+    setStarting(true);
+    haptic("medium");
+    const sent = Date.now();
+    const next = await duo.move({ type: "begin" });
+    const back = Date.now();
+    const began = next?.view?.rounds?.[me]?.began;
+    // How far this phone's clock is from the server's, so the 80 seconds match what it counts.
+    if (began && back - sent < 10_000) store.write(OFFSET_KEY, Math.round(began - (sent + back) / 2));
+    if (!next) setStarting(false);
+  };
+  return (
+    <div className="garden garden--seedbed" data-owner={me}>
+      <TheirLine duo={duo} before />
+      <Bed size={view.size} label="your garden, still covered" />
+      <p className="garden__tips">
+        same letters for you both · <strong>80 seconds</strong>
+        <br />
+        swipe across letters that touch ✿
+      </p>
+      {failed ? (
+        <button type="button" className="duo-button duo-button--big garden__go" onClick={retry}>
+          the seeds didn’t load, try again?
+        </button>
+      ) : (
+        <button type="button" className="duo-button duo-button--big garden__go" disabled={!lex || starting || duo.pending} onClick={begin}>
+          {!lex ? "getting the seeds ready…" : starting ? "planting…" : "start my 80 seconds"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---------- your round ----------
+
+function Round({ duo, lex }) {
+  const { view, me, match } = duo;
+  const { size, grid } = view;
+  const mine = view.rounds[me];
+  const duoRef = useRef(duo);
+  duoRef.current = duo;
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  // The clock: the server stamped `began`; this phone counts with its measured offset.
+  const offset = useMemo(() => Number(store.read(OFFSET_KEY, 0)) || 0, []);
+  const deadline = mine.began + ROUND_MS;
+  const leftMs = useCallback(() => deadline - (Date.now() + offset), [deadline, offset]);
+  const [remaining, setRemaining] = useState(() => Math.max(0, leftMs()));
+  const [over, setOver] = useState(() => leftMs() <= 0);
+  const [stuck, setStuck] = useState(false);
+  const enter = useRef(Date.now() + offset - mine.began < 1500).current;
+
+  // Words found on this phone that the server hasn't confirmed yet (kept across a reload).
+  const key = queueKey(match.id);
+  const queue = useRef(null);
+  if (queue.current === null) queue.current = (store.read(key, []) ?? []).filter((word) => typeof word === "string");
+  const [local, setLocal] = useState(() => [...queue.current]);
+  const paths = useRef(new Map());
+  const found = useMemo(() => {
+    const seen = new Set(mine.words);
+    const all = [...mine.words];
+    for (const word of local) if (!seen.has(word)) (seen.add(word), all.push(word));
+    return all;
+  }, [mine.words, local]);
+  const foundSet = useMemo(() => new Set(found), [found]);
+  const growth = useMemo(() => growthOf(grid, size, found, paths.current), [grid, size, found]);
+
+  const sending = useRef(null);
+  const flushTimer = useRef(0);
+  const flush = useCallback(async () => {
+    if (sending.current) return sending.current;
+    if (!queue.current.length) return true;
+    const batch = queue.current.slice(0, 60);
+    sending.current = (async () => {
+      const next = await duoRef.current.move({ type: "words", words: batch }, { quiet: true });
+      if (next) {
+        queue.current = queue.current.filter((word) => !batch.includes(word));
+        store.write(key, queue.current.length ? queue.current : null);
+      }
+      return Boolean(next);
+    })();
+    const ok = await sending.current;
+    sending.current = null;
+    if (ok && queue.current.length) return flush();
+    return ok;
+  }, [key]);
+  const scheduleFlush = useCallback(
+    (ms = 450) => {
+      clearTimeout(flushTimer.current);
+      flushTimer.current = setTimeout(async () => {
+        const ok = await flush();
+        // A dropped connection: try again shortly, while the server still takes words.
+        if (!ok && alive.current && leftMs() > -GRACE_MS + 1000) scheduleFlush(2000);
+      }, ms);
+    },
+    [flush, leftMs],
+  );
+  useEffect(() => () => clearTimeout(flushTimer.current), []);
+
+  // The phone hiding (app switch, lock): send what's found right away.
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && flush();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [flush]);
+
+  const trace = useRef(null);
+  const [path, setPath] = useState([]);
+  const [settled, setSettled] = useState(null);
+  const [flash, setFlash] = useState(null);
+  const [blooms, setBlooms] = useState([]);
+  const bloomId = useRef(0);
+  const timers = useRef([]);
+  const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  // Time's up: send the last words, then close the round (with a few patient retries).
+  const finishing = useRef(false);
+  const finish = useCallback(async () => {
+    if (finishing.current) return;
+    finishing.current = true;
+    trace.current = null;
+    setPath([]);
+    setOver(true);
+    haptic("medium");
+    for (let attempt = 0; attempt < 3 && queue.current.length && alive.current; attempt += 1) {
+      if (await flush()) break;
+      await sleep(1200);
+    }
+    for (let attempt = 0; attempt < 4 && alive.current; attempt += 1) {
+      const current = duoRef.current;
+      if (!current.active || current.view?.rounds?.[current.me]?.ended != null) return;
+      if (await current.move({ type: "done" }, { quiet: true })) return;
+      await sleep(1500 * (attempt + 1));
+    }
+    if (alive.current) {
+      finishing.current = false;
+      setStuck(true);
+    }
+  }, [flush]);
+
+  useEffect(() => {
+    if (over) {
+      finish();
+      return undefined;
+    }
+    let warned = leftMs() <= 10_000;
+    const timer = setInterval(() => {
+      const ms = leftMs();
+      setRemaining(Math.max(0, ms));
+      if (ms <= 10_000 && !warned) {
+        warned = true;
+        haptic("light");
+      }
+      if (ms <= 0) {
+        clearInterval(timer);
+        finish();
+      }
+    }, 200);
+    return () => clearInterval(timer);
+  }, [over, finish, leftMs]);
+
+  // ---------- tracing ----------
+  const bedRef = useRef(null);
+  const tileAt = (x, y, reach) => {
+    const t = trace.current;
+    if (!t) return -1;
+    const col = Math.round((x - t.x0) / t.pitch);
+    const row = Math.round((y - t.y0) / t.pitch);
+    if (col < 0 || row < 0 || col >= size || row >= size) return -1;
+    return Math.hypot(x - (t.x0 + col * t.pitch), y - (t.y0 + row * t.pitch)) <= t.pitch * reach ? row * size + col : -1;
+  };
+  const visit = (at) => {
+    const t = trace.current;
+    if (!t || at < 0) return false;
+    const p = t.path;
+    const last = p[p.length - 1];
+    if (at === last) return false;
+    if (p.length >= 2 && at === p[p.length - 2]) {
+      p.pop();
+      haptic("light");
+      return true;
+    }
+    if (p.includes(at) || (p.length && !touching(size, last, at)) || wordOf(grid, [...p, at]).length > MAX_LETTERS) return false;
+    p.push(at);
+    haptic("light");
+    return true;
+  };
+  const canTrace = !over && Boolean(lex);
+  const onPointerDown = (event) => {
+    if (!canTrace || trace.current) return;
+    const plots = bedRef.current?.children;
+    if (!plots?.length) return;
+    const a = plots[0].getBoundingClientRect();
+    const b = plots[1].getBoundingClientRect();
+    trace.current = { id: event.pointerId, x0: a.left + a.width / 2, y0: a.top + a.height / 2, pitch: b.left - a.left, path: [], last: [event.clientX, event.clientY] };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (visit(tileAt(event.clientX, event.clientY, 0.72))) setPath([...trace.current.path]);
+    else trace.current = null;
+  };
+  const onPointerMove = (event) => {
+    const t = trace.current;
+    if (!t || t.id !== event.pointerId) return;
+    const [px, py] = t.last;
+    const steps = Math.max(1, Math.ceil(Math.hypot(event.clientX - px, event.clientY - py) / (t.pitch * 0.2)));
+    let changed = false;
+    for (let step = 1; step <= steps; step += 1) changed = visit(tileAt(px + ((event.clientX - px) * step) / steps, py + ((event.clientY - py) * step) / steps, 0.43)) || changed;
+    t.last = [event.clientX, event.clientY];
+    if (changed) setPath([...t.path]);
+  };
+  const say = (next) => {
+    const id = Date.now();
+    setFlash({ ...next, id });
+    later(() => setFlash((now) => (now?.id === id ? null : now)), next.kind === "new" ? 1300 : 1100);
+  };
+  const settle = (tiles, kind) => {
+    const id = Date.now();
+    setSettled({ tiles, kind, id });
+    later(() => setSettled((now) => (now?.id === id ? null : now)), kind === "new" ? 520 : 420);
+  };
+  const onPointerUp = (event) => {
+    const t = trace.current;
+    if (!t || t.id !== event.pointerId) return;
+    trace.current = null;
+    setPath([]);
+    const tiles = t.path;
+    if (tiles.length < 2 || over) return;
+    const word = wordOf(grid, tiles);
+    if (word.length < MIN_LETTERS) {
+      settle(tiles, "nope");
+      say({ kind: "short", word });
+      return;
+    }
+    if (foundSet.has(word)) {
+      settle(tiles, "have");
+      say({ kind: "have", word });
+      haptic("light");
+      return;
+    }
+    if (!lex.has(word)) {
+      settle(tiles, "nope");
+      say({ kind: "nope", word });
+      haptic("warning");
+      return;
+    }
+    queue.current = [...queue.current, word];
+    store.write(key, queue.current);
+    paths.current.set(word, tiles);
+    setLocal((now) => [...now, word]);
+    settle(tiles, "new");
+    say({ kind: "new", word, points: points(word) });
+    haptic("success");
+    if (!reducedMotion()) {
+      const id = (bloomId.current += 1);
+      setBlooms((now) => [...now, { id, tiles }]);
+      later(() => setBlooms((now) => now.filter((bloom) => bloom.id !== id)), 900 + tiles.length * 45);
+    }
+    scheduleFlush();
+  };
+  const onPointerCancel = () => {
+    trace.current = null;
+    setPath([]);
+  };
+
+  const live = path.length ? wordOf(grid, path) : "";
+  const liveState = live.length >= MIN_LETTERS && lex ? (foundSet.has(live) ? "have" : lex.has(live) ? "new" : null) : null;
+  const shownPath = path.length ? path : (settled?.tiles ?? []);
+  const seconds = Math.ceil(remaining / 1000);
+  const score = scoreOf(found);
+  const newest = [...found].reverse();
+  const elapsed = Math.min(ROUND_MS, Math.max(0, ROUND_MS - remaining));
+
+  return (
+    <div className="garden garden--round" data-owner={me} data-over={over || undefined}>
+      <div className="garden__clock" data-low={seconds <= 10 || undefined} role="timer" aria-label={`${seconds} seconds left`}>
+        <span className="garden__bar" aria-hidden="true">
+          <i key={deadline} style={{ animationDelay: `-${elapsed}ms`, animationPlayState: over ? "paused" : "running" }} />
+        </span>
+        <span className="garden__seconds">{over ? "0" : seconds}</span>
+      </div>
+
+      <div className="garden__word" aria-live="polite" data-kind={path.length ? liveState || "tracing" : flash?.kind}>
+        {path.length ? (
+          <>
+            <span className="garden__letters">{live}</span>
+            {liveState === "new" && <span className="garden__points">+{points(live)}</span>}
+          </>
+        ) : flash ? (
+          <span key={flash.id} className="garden__said" data-kind={flash.kind}>
+            {flash.kind === "new" ? (
+              <>
+                <span className="garden__letters">{flash.word}</span>
+                <span className="garden__points">+{flash.points}</span>
+              </>
+            ) : flash.kind === "have" ? (
+              `you have “${flash.word}” ✿`
+            ) : flash.kind === "short" ? (
+              "3 letters or more ♡"
+            ) : (
+              `“${flash.word}” isn’t a word here`
+            )}
+          </span>
+        ) : (
+          <span className="garden__hint">{found.length ? "keep going ✿" : "swipe through touching letters"}</span>
+        )}
+      </div>
+
+      <div className="garden__stage">
+        <Bed
+          size={size}
+          grid={grid}
+          path={shownPath}
+          result={path.length ? null : settled?.kind}
+          glow={path.length ? liveState : null}
+          growth={growth}
+          blooms={blooms}
+          enter={enter}
+          bedRef={bedRef}
+          label={`your garden: ${grid.map(shownTile).join(" ")}`}
+          handlers={{ onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture: onPointerCancel }}
+        />
+        {(over || !lex) && (
+          <div className="garden__veil" role="status">
+            {over ? (
+              stuck ? (
+                <>
+                  <strong>time’s up ✿</strong>
+                  <span>couldn’t reach the garden</span>
+                  <button type="button" className="duo-button" onClick={() => (setStuck(false), finish())}>
+                    try again
+                  </button>
+                </>
+              ) : (
+                <>
+                  <strong>time’s up ✿</strong>
+                  <span>tucking your words in…</span>
+                </>
+              )
+            ) : (
+              <span>one moment…</span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="garden__found">
+        <p className="garden__tally">
+          <strong>{found.length}</strong> {found.length === 1 ? "word" : "words"} · <strong>{score}</strong> {score === 1 ? "point" : "points"}
+        </p>
+        <ul className="garden__chips" aria-label="words you found">
+          {newest.map((word) => (
+            <li key={word} className="garden-chip" data-owner={me}>
+              {word}
+              <small>{points(word)}</small>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+// ---------- after your round, waiting for theirs ----------
+
+function Waiting({ duo }) {
+  const { view, me } = duo;
+  const { size, grid } = view;
+  const mine = view.rounds[me];
+  const them = other(me);
+  const theirs = view.rounds[them];
+  const [picked, setPicked] = useState(null);
+  const words = useMemo(() => [...mine.words].sort(byPoints), [mine.words]);
+  const growth = useMemo(() => (grid ? growthOf(grid, size, mine.words) : null), [grid, size, mine.words]);
+  const path = picked && grid ? (findPath(grid, size, picked) ?? []) : [];
+
+  // Their round ran out with their phone away: tell the server, so the garden can be revealed.
+  const duoRef = useRef(duo);
+  duoRef.current = duo;
+  const theirDeadline = theirs.began != null && !theirs.ended ? theirs.began + ROUND_MS + GRACE_MS : null;
+  useEffect(() => {
+    if (theirDeadline == null) return undefined;
+    const offset = Number(store.read(OFFSET_KEY, 0)) || 0;
+    let tries = 0;
+    let timer = 0;
+    const attempt = async () => {
+      const current = duoRef.current;
+      if (!current.active) return;
+      if (!(await current.move({ type: "settle" }, { quiet: true })) && (tries += 1) < 6) timer = setTimeout(attempt, 10_000);
+    };
+    timer = setTimeout(attempt, Math.max(0, theirDeadline - (Date.now() + offset)) + 2500);
+    return () => clearTimeout(timer);
+  }, [theirDeadline]);
+
+  return (
+    <div className="garden garden--after" data-owner={me}>
+      <p className="garden__tally garden__tally--big">
+        your garden: <strong>{mine.words.length}</strong> {mine.words.length === 1 ? "word" : "words"} · <strong>{mine.score}</strong> {mine.score === 1 ? "point" : "points"}
+      </p>
+      {grid && <Bed size={size} grid={grid} path={path} result={path.length ? "pick" : null} growth={growth} small label="your garden" />}
+      <WordList words={words} owner={me} picked={picked} onPick={setPicked} empty="no words this time, that’s okay ♡" />
+      <TheirLine duo={duo} />
+    </div>
+  );
+}
+
+function WordList({ words, owner, picked, onPick, unique = null, empty, label }) {
+  if (!words.length) return <p className="garden__empty">{empty}</p>;
+  return (
+    <ul className="garden__chips garden__chips--list" aria-label={label}>
+      {words.map((word) => (
+        <li key={word}>
+          <button
+            type="button"
+            className="garden-chip"
+            data-owner={owner}
+            data-unique={unique ? unique.has(word) || undefined : undefined}
+            aria-pressed={picked === word}
+            onClick={() => onPick(picked === word ? null : word)}
+          >
+            {word}
+            <small>{points(word)}</small>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---------- the reveal ----------
+
+function useCountUp(target, delay = 0) {
+  const [value, setValue] = useState(() => (reducedMotion() ? target : 0));
+  useEffect(() => {
+    if (reducedMotion()) {
+      setValue(target);
+      return undefined;
+    }
+    let frame = 0;
+    const start = performance.now() + delay;
+    const run = (now) => {
+      const t = Math.min(1, Math.max(0, (now - start) / 900));
+      setValue(Math.round(target * (1 - (1 - t) ** 3)));
+      if (t < 1) frame = requestAnimationFrame(run);
+    };
+    frame = requestAnimationFrame(run);
+    return () => cancelAnimationFrame(frame);
+  }, [target, delay]);
+  return value;
+}
+
+function Reveal({ duo }) {
+  const { view, me, names, result } = duo;
+  const them = other(me);
+  const { size, grid } = view;
+  const rounds = view.rounds;
+  const [picked, setPicked] = useState(null);
+  const lists = useMemo(() => {
+    const sets = { [me]: new Set(rounds[me].words), [them]: new Set(rounds[them].words) };
+    const only = (role) => new Set(rounds[role].words.filter((word) => !sets[other(role)].has(word)));
+    return {
+      [me]: { words: [...rounds[me].words].sort(byPoints), unique: only(me), longest: longestOf(rounds[me].words) },
+      [them]: { words: [...rounds[them].words].sort(byPoints), unique: only(them), longest: longestOf(rounds[them].words) },
+      shared: rounds[me].words.filter((word) => sets[them].has(word)).length,
+    };
+  }, [rounds, me, them]);
+  const winner = result?.winner;
+  const path = picked ? (findPath(grid, size, picked) ?? []) : [];
+  const pickedBy = picked ? [me, them].filter((role) => lists[role].words.includes(picked)) : [];
+  const nameOf = (role) => (role === me ? "you" : (names[role] ?? "they").toLowerCase());
+
+  return (
+    <div className="garden garden--reveal" data-owner={me}>
+      <div className="reveal-scores" data-winner={winner}>
+        <RevealScore role={me} name="you" score={rounds[me].score} words={rounds[me].words.length} won={winner === me} delay={150} />
+        <span className="reveal-scores__vs" aria-hidden="true">
+          {winner === "draw" ? "♡" : "vs"}
+        </span>
+        <RevealScore role={them} name={nameOf(them)} score={rounds[them].score} words={rounds[them].words.length} won={winner === them} delay={350} />
+      </div>
+
+      <div className="reveal-garden">
+        <Bed size={size} grid={grid} path={path} result={path.length ? "pick" : null} small label="the garden" />
+        <p className="reveal-garden__note" aria-live="polite">
+          {picked ? (
+            <>
+              <strong>{picked}</strong> · {points(picked)} {points(picked) === 1 ? "point" : "points"}
+              <br />
+              {pickedBy.length === 2 ? "you both found it ♡" : pickedBy.length ? `found by ${nameOf(pickedBy[0])}` : "nobody found this one"}
+            </>
+          ) : (
+            <>
+              tap any word
+              <br />
+              to see it grow
+            </>
+          )}
+        </p>
+      </div>
+
+      <div className="reveal-columns">
+        {[me, them].map((role, index) => (
+          <section key={role} className="reveal-column" data-owner={role} style={{ "--delay": `${450 + index * 120}ms` }}>
+            <h4>{role === me ? "your words" : `${nameOf(role)}’s words`}</h4>
+            {lists[role].longest && (
+              <p className="reveal-column__longest">
+                longest <strong>{lists[role].longest}</strong> ✨
+              </p>
+            )}
+            <WordList words={lists[role].words} owner={role} unique={lists[role].unique} picked={picked} onPick={setPicked} empty={rounds[role].began == null ? "didn’t get to play ♡" : "no words this time ♡"} label={role === me ? "your words" : `${nameOf(role)}’s words`} />
+          </section>
+        ))}
+      </div>
+      {lists.shared > 0 && <p className="reveal-shared">♡ {lists.shared} {lists.shared === 1 ? "word" : "words"} you both found (points for both)</p>}
+
+      <section className="reveal-missed">
+        <h4>
+          the garden had <strong>{view.total}</strong> words ✿
+        </h4>
+        {view.missed?.length > 0 && (
+          <>
+            <p>a few hiding ones you both walked past:</p>
+            <WordList words={view.missed} owner={null} picked={picked} onPick={setPicked} label="words nobody found" />
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function RevealScore({ role, name, score, words, won, delay }) {
+  const shown = useCountUp(score, delay);
+  return (
+    <div className="reveal-score" data-owner={role} data-won={won || undefined}>
+      {won && <Bloom tone={role === "kiriya" ? 0 : 1} className="reveal-score__crown" />}
+      <span className="reveal-score__name">{name}</span>
+      <strong className="reveal-score__points">{shown}</strong>
+      <span className="reveal-score__words">
+        {words} {words === 1 ? "word" : "words"}
+      </span>
+    </div>
+  );
+}
