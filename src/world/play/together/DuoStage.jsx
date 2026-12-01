@@ -65,7 +65,12 @@ export default function DuoStage({ card, onClose }) {
 
 function DuoRoom({ card, Game, open, menu, onMenu }) {
   const duo = useDuo(card.id, { enabled: open });
-  const room = useReveal(duo, card);
+  const revealedRoom = useReveal(duo, card);
+  // A game may take the headline for a moment (a cheer, "unfolding… ✨"): duo.say(text), duo.say(null).
+  const [said, setSaid] = useState(null);
+  useEffect(() => setSaid(null), [duo.match?.id]);
+  const room = useMemo(() => ({ ...revealedRoom, say: setSaid }), [revealedRoom]);
+  const lastGame = useLastGame(room, card);
   let body;
   if (duo.loading) body = <PageLoader />;
   else if (duo.failed)
@@ -99,7 +104,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
       <Players duo={room} card={card} />
       {/* The headline and the game sit together as one block, centred in the room left. */}
       <div className="duo__board" data-playing={playing || undefined}>
-        {playing && card.headline !== false && <Headline duo={room} card={card} />}
+        {playing && card.headline !== false && <Headline duo={room} card={card} override={lastGame ?? (said ? { text: said } : null)} />}
         <div className="duo__game" style={playing && card.maxHeight ? { "--game-max": card.maxHeight } : undefined}>
           {body}
         </div>
@@ -110,7 +115,6 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
         )}
       </div>
       {duo.match && <Strip duo={room} card={card} />}
-      {playing && <LastGame duo={room} card={card} />}
       <Burst burst={room.burst} />
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
@@ -154,15 +158,19 @@ class GameGuard extends Component {
 /**
  * The finish, timed by the game: `revealed` (false while a `holdsReveal` game's last move is still
  * landing), `reveal(origin)`, and the celebration it sets off. A match that was already over when it
- * opened shows its result at once, quietly.
+ * opened shows its result at once, and is celebrated only if this phone hasn't seen that ending yet
+ * (whoever finished their part first and comes back later still gets their moment).
  */
 function useReveal(duo, card) {
   const { match, me, result } = duo;
   const firstSeen = useRef(new Map());
   const [revealedId, setRevealedId] = useState(null);
   const [burst, setBurst] = useState(null);
-  if (match && !firstSeen.current.has(match.id)) firstSeen.current.set(match.id, match.status);
-  const openedDone = match ? firstSeen.current.get(match.id) === "done" : false;
+  if (match && !firstSeen.current.has(match.id)) firstSeen.current.set(match.id, { status: match.status, seen: match.status === "done" && seenResults().has(match.id) });
+  const first = match ? firstSeen.current.get(match.id) : null;
+  const openedDone = first?.status === "done";
+  // Over before it opened, and this phone never saw how it ended: it still deserves its moment.
+  const unseenFinish = openedDone && !first.seen;
   // Ended early (given up, stopped): nothing is landing, so the result shows at once.
   const revealed = !duo.done || !card.holdsReveal || openedDone || Boolean(result?.ended) || revealedId === match?.id;
 
@@ -173,7 +181,7 @@ function useReveal(duo, card) {
   const celebrated = useRef(new Set());
   const celebrate = useCallback(
     (origin) => {
-      if (!match || celebrated.current.has(match.id) || openedDone || !result) return;
+      if (!match || celebrated.current.has(match.id) || (openedDone && !unseenFinish) || !result) return;
       celebrated.current.add(match.id);
       const coop = card.kind !== "versus";
       // Real wins only: a win handed over by giving up gets no fireworks.
@@ -189,7 +197,7 @@ function useReveal(duo, card) {
         if (!still) setBurst({ key: match.id, origin: origin ?? null, owners: ["kiriya", "admin"], count: 10 });
       } else haptic("light");
     },
-    [match, openedDone, result, card.kind, me],
+    [match, openedDone, unseenFinish, result, card.kind, me],
   );
   const reveal = useCallback(
     (origin) => {
@@ -201,14 +209,18 @@ function useReveal(duo, card) {
   );
   // Games without a held reveal (or a game that never calls back): celebrate as the result arrives.
   useEffect(() => {
-    if (!duo.done || openedDone) return undefined;
+    if (!duo.done) return undefined;
+    if (openedDone) {
+      if (unseenFinish && duo.fresh) celebrate(null);
+      return undefined;
+    }
     if (!card.holdsReveal) {
       celebrate(null);
       return undefined;
     }
     const timer = setTimeout(() => reveal(null), card.revealWithin ?? REVEAL_SAFETY_MS);
     return () => clearTimeout(timer);
-  }, [duo.done, match?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [duo.done, match?.id, duo.fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = revealed ? duo.stats : heldStats.current;
   return useMemo(() => ({ ...duo, stats, revealed, reveal, burst }), [duo, stats, revealed, reveal, burst]);
 }
@@ -237,7 +249,6 @@ function Players({ duo, card }) {
         {team ? (
           <span className="duo-players__team">
             {stats?.best != null ? `best ${stats.best} ♡` : "team us ♡"}
-            {stats?.streak > 1 ? ` · ${stats.streak} in a row` : ""}
           </span>
         ) : (
           <>
@@ -273,12 +284,20 @@ function playersLabel({ me, them, names, stats, here, match, myTurn, theirTurn }
 }
 
 /** The big line above the board: your turn, they're thinking, or how it ended. */
-function Headline({ duo, card }) {
+function Headline({ duo, card, override }) {
   const { names, them, me, match } = duo;
   const themName = names[them] ?? "them";
   const last = useRef({ text: "", owner: null });
   let text;
   let owner = null;
+  if (override && duo.fresh) {
+    return (
+      <p className="duo-headline" data-override aria-live="polite">
+        {override.label && <span className="duo-headline__label">{override.label}</span>}
+        {override.text}
+      </p>
+    );
+  }
   if (duo.done && !duo.revealed) {
     // The last piece is still landing: the line before it stays, faintly, until the result pops in.
     return (
@@ -400,7 +419,16 @@ function Strip({ duo, card }) {
     if (!duo.revealed) return <div className="duo-strip" aria-hidden="true" />;
     // Something the players bar doesn't already say: a run of wins, or who starts the next one.
     const nextFirst = match.first === me ? them : me;
-    const run = card.kind === "versus" && stats?.streak > 1 && stats?.streakBy ? (stats.streakBy === me ? `${stats.streak} wins in a row ✨` : `${themName} has won ${stats.streak} in a row`) : null;
+    const run =
+      card.kind === "versus"
+        ? stats?.streak > 1 && stats?.streakBy
+          ? stats.streakBy === me
+            ? `${stats.streak} wins in a row ✨`
+            : `${themName} has won ${stats.streak} in a row`
+          : null
+        : stats?.streak > 1
+          ? `${stats.streak} in a row together ✨`
+          : null;
     const line = run ?? (nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
@@ -467,8 +495,8 @@ function markSeen(id) {
     // Storage unavailable: it may show once more, that's all.
   }
 }
-function LastGame({ duo, card }) {
-  const { match, last, me } = duo;
+function useLastGame(duo, card) {
+  const { match, last } = duo;
   const [shown, setShown] = useState(null);
   // An ending seen on screen (revealed) counts as seen after a couple of seconds.
   useEffect(() => {
@@ -483,14 +511,9 @@ function LastGame({ duo, card }) {
     const timer = setTimeout(() => setShown(null), 4500);
     return () => clearTimeout(timer);
   }, [duo.active, duo.fresh, last?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!shown) return null;
+  if (!shown || !duo.active) return null;
   const line = card.result?.({ ...duo, result: shown.result }) ?? resultLine({ ...duo, result: shown.result }, card);
-  return (
-    <button type="button" className="duo-last" onClick={() => setShown(null)} role="status">
-      <span className="duo-last__label">last game</span>
-      <span className="duo-last__line">{line.replace(/\s\(.+$/, "")}</span>
-    </button>
-  );
+  return { label: "last game", text: line.replace(/\s\(.+$/, "") };
 }
 
 /** A little burst of hearts and/or stars from the middle of the board (or where the game says). */
