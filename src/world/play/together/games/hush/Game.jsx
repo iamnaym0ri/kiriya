@@ -106,11 +106,49 @@ export default function Game({ duo }) {
     }
   }, [view.event]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The headline follows the moment on the board (never runs ahead of it).
+  const { say } = duo;
+  useEffect(() => {
+    if (!say) return undefined;
+    if (!moment) {
+      say(null);
+      return undefined;
+    }
+    const text =
+      moment.kind === "shh"
+        ? "shh… ♡"
+        : moment.kind === "miss"
+          ? moment.hearts > 0
+            ? "a heart floats away ♡"
+            : "that was our last heart ♡"
+          : moment.final
+            ? "level 8 ✓ ✨"
+            : moment.bonus
+              ? "a heart came back ♡"
+              : `level ${moment.level} ✓`;
+    say(text);
+    return undefined;
+  }, [moment?.key, say]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => say?.(null), [say]);
+
   // The finish: the frame holds the result (holdsReveal) until the last moment has played.
   useEffect(() => {
     if (!duo.done || duo.revealed !== false || finals.current > 0) return;
     duo.reveal?.(null);
   }, [duo.done, duo.revealed, moments.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [landed, setLanded] = useState(null);
+  const lastBonus = useRef(null);
+  useEffect(() => {
+    if (moment?.kind === "clear" && moment.bonus) lastBonus.current = moment.key;
+    else if (lastBonus.current && !moment) {
+      setLanded(lastBonus.current);
+      lastBonus.current = null;
+      const timer = setTimeout(() => setLanded(null), 900);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [moment?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- their live touches (only over the live connection; purely for feel) ----------
   const [theirHold, setTheirHold] = useState(false);
@@ -164,6 +202,8 @@ export default function Game({ duo }) {
     );
   }
 
+  // The heart that came back drops into its slot as its moment ends.
+  const bonusLanded = landed;
   const pileTop = pending != null ? [...view.pile, { card: pending, by: me, pending: true }] : view.pile;
   return (
     <div className="hush" data-me={me} data-phase={view.phase}>
@@ -175,7 +215,7 @@ export default function Game({ duo }) {
       <TheirHand count={view.phase === "ready" && moment?.kind === "clear" ? 0 : view.theirs} owner={them} name={themName} reach={theirReach} />
       <div className="hush__middle">
         <div className="hush__status">
-          <Hearts hearts={moment?.kind === "miss" ? moment.hearts : view.hearts} />
+          <Hearts hearts={moment?.kind === "miss" ? moment.hearts : moment?.kind === "clear" && moment.bonus ? view.hearts - 1 : view.hearts} fresh={bonusLanded} />
           <span className="hush__level">
             level <b>{moment?.kind === "clear" ? moment.level : view.level}</b>
             <span>/{LEVELS}</span>
@@ -200,7 +240,7 @@ export default function Game({ duo }) {
         canPlay={canPlay}
         onPlay={play}
         onReach={(on) => duo.signal("reach", { on })}
-        hint={view.phase === "play" && !pausedForThem ? (mine.length ? (view.level === 1 && !view.pile.length ? "tap your card when it feels right ♡" : "") : `your hand is empty · ${themName} has ${view.theirs} left`) : ""}
+        hint={view.phase === "play" && !pausedForThem ? (mine.length ? (view.level === 1 && !view.pile.length ? "tap your card when it feels right ♡" : "") : view.theirs ? `your hand is empty · ${themName} has ${view.theirs} left` : "") : ""}
       />
       <p className="sr-only" aria-live="polite">
         {said}
@@ -222,12 +262,12 @@ const STARS = [
   [64, 70, 1],
 ];
 
-function Hearts({ hearts }) {
+function Hearts({ hearts, fresh }) {
   const shown = Math.max(HEARTS, hearts);
   return (
     <span className="hush-hearts" role="img" aria-label={`${hearts} heart${hearts === 1 ? "" : "s"} left`}>
       {Array.from({ length: shown }, (_, i) => (
-        <svg key={i} viewBox="0 0 24 24" data-full={i < hearts || undefined} aria-hidden="true">
+        <svg key={i} viewBox="0 0 24 24" data-full={i < hearts || undefined} data-fresh={(fresh && i === hearts - 1) || undefined} aria-hidden="true">
           <path d="M12 20.3C6.6 16.6 3.5 13.6 3.5 9.9 3.5 7.5 5.4 5.5 7.8 5.5c1.7 0 3.2.9 4.2 2.4 1-1.5 2.5-2.4 4.2-2.4 2.4 0 4.3 2 4.3 4.4 0 3.7-3.1 6.7-8.5 10.4z" />
         </svg>
       ))}
@@ -446,7 +486,7 @@ function ClearMoment({ moment }) {
       <div className="hush-moment hush-moment--clear" role="status" aria-live="assertive">
         <p className="hush-moment__big">level 8 ✓</p>
         <p className="hush-moment__words">every last card, in order</p>
-        {moment.pile.length > 0 && <p className="hush-moment__trail">{moment.pile.map((entry) => entry.card).join(" · ")}</p>}
+        <Trail pile={moment.pile} />
       </div>
     );
   const praise = ["so in sync ✨", "lovely, you two", "like one mind ✦", "beautifully done", "wow, you two ✨", "so calm, so close", "nearly there ✦"][(moment.level - 1) % 7];
@@ -454,12 +494,26 @@ function ClearMoment({ moment }) {
     <div className="hush-moment hush-moment--clear" role="status" aria-live="assertive">
       <p className="hush-moment__big">level {moment.level} ✓</p>
       <p className="hush-moment__words">{moment.bonus ? "a heart came back" : praise}</p>
-      {moment.pile.length > 0 && <p className="hush-moment__trail">{moment.pile.map((entry) => entry.card).join(" · ")}</p>}
+      <Trail pile={moment.pile} />
       {moment.bonus && (
         <svg className="hush-moment__gift" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 20.3C6.6 16.6 3.5 13.6 3.5 9.9 3.5 7.5 5.4 5.5 7.8 5.5c1.7 0 3.2.9 4.2 2.4 1-1.5 2.5-2.4 4.2-2.4 2.4 0 4.3 2 4.3 4.4 0 3.7-3.1 6.7-8.5 10.4z" />
         </svg>
       )}
+    </div>
+  );
+}
+
+/** A level's cards in the order they went down, hers pink and his blue, woven together. */
+function Trail({ pile }) {
+  if (!pile?.length) return null;
+  return (
+    <div className="hush-end__trail hush-moment__trail" aria-label={`in order: ${pile.map((entry) => entry.card).join(", ")}`}>
+      {pile.map((entry) => (
+        <span key={entry.card} data-owner={entry.by} data-kind="played">
+          {entry.card}
+        </span>
+      ))}
     </div>
   );
 }
@@ -511,19 +565,13 @@ function End({ duo, themName }) {
               </span>
             ))}
           </p>
-        ) : (
-          <p className="hush-end__title">
-            <Soft>{stopped ? `stopped at level ${reached}` : `level ${reached}, together`}</Soft>
-          </p>
-        )}
+        ) : null}
         <p className="hush-end__sub">
           {won
-            ? `with ${result.hearts ?? view.hearts} heart${(result.hearts ?? view.hearts) === 1 ? "" : "s"} to spare · perfectly quiet`
+            ? `with ${result.hearts ?? view.hearts} heart${(result.hearts ?? view.hearts) === 1 ? "" : "s"} to spare${view.slips === 0 ? " · perfectly quiet" : ""}`
             : stopped
-              ? `${view.cleared} level${view.cleared === 1 ? "" : "s"} cleared`
-              : view.cleared
-                ? `${view.cleared} level${view.cleared === 1 ? "" : "s"} cleared · so close ♡`
-                : `the very first level is the trickiest ♡`}
+              ? `stopped on level ${reached}`
+              : `we reached level ${reached} ♡`}
         </p>
         {!won && played && (
           <div className="hush-end__trail" aria-label={`level ${reached}, in order: ${trail.map((t) => t.card).join(", ")}`}>

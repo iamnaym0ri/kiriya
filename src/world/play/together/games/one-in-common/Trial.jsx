@@ -111,6 +111,12 @@ export default function Trial({ duo }) {
     flush();
   };
 
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!local.finishedAt) return undefined;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, local.finishedAt + 1250 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [local.finishedAt]);
   useEffect(() => {
     if (go && !finishedOnServer && local.step === 0) haptic("medium");
   }, [go]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,7 +134,7 @@ export default function Trial({ duo }) {
     ? `${themName} hasn’t played yet`
     : !theirs.finished
       ? `${themName} is playing right now · card ${Math.min(TRIAL_CARDS, theirs.step + 1)}`
-      : `${themName} has finished ✓ ${themName}’s time stays a secret until you finish`;
+      : `${themName} has played ✓ ${themName}’s time stays secret till you finish ♡`;
 
   if (!started) {
     return (
@@ -160,6 +166,18 @@ export default function Trial({ duo }) {
     );
   }
 
+  // The last card: the stopped clock stays big for a moment ("20/20 ✨"), then the waiting panel.
+  if (finishedHere && !finishedOnServer && local.finishedAt && Date.now() - local.finishedAt < 1200) {
+    return (
+      <div className="oic-finish" role="status">
+        <span className="oic-finish__count">
+          {TRIAL_CARDS}/{TRIAL_CARDS} ✨
+        </span>
+        <Clock from={startsAt} misses={local.misses} stop={local.finishedAt} />
+        <span className="oic-finish__line">done! ♡</span>
+      </div>
+    );
+  }
   if (finishedHere || finishedOnServer) {
     const time = finishedOnServer ? run.time : null;
     return (

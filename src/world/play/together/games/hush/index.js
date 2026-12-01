@@ -24,13 +24,17 @@ export default {
     if (view.phase === "ready") return view.ready[duo.me] ? "you’re ready ♡" : "hold to begin ♡";
     return view.mine?.length ? "shh… lowest first ♡" : `${them} has ${view.theirs} left ♡`;
   },
-  // The end headline and the tile's label once played.
+  // The end headline and the tile's label once played: both count levels cleared (the score), so
+  // they always agree ("2 cleared ♡" on the tile, "2 levels cleared ♡" at the end).
   result: (duo) => {
     const result = duo.result;
     if (!result || result.ended === "stopped") return null;
-    return result.won ? "all 8 levels together ✨" : `you reached level ${result.level ?? duo.view?.level} ♡`;
+    if (result.won) return "all 8 levels together ✨";
+    const cleared = result.score ?? 0;
+    return cleared ? `${cleared} level${cleared === 1 ? "" : "s"} cleared ♡` : "so close ♡ again?";
   },
-  chip: (stats) => (stats.best != null ? `best: level ${stats.best} ♡` : null),
+  chip: (stats) => (stats.best ? `best: ${stats.best} cleared ♡` : `played ${stats.played} ♡`),
+  againLine: () => "another hush together? ♡",
   // The result waits for the last moment (level 8 cleared, or the last heart) — Game.jsx calls duo.reveal.
   holdsReveal: true,
   Icon,

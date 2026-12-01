@@ -32,11 +32,11 @@ export const SYMBOLS = [
   ["🐸", "frog"], ["🐥", "chick"], ["🐧", "penguin"], ["🦊", "fox"], ["🐷", "piggy"], ["🐹", "hamster"],
   ["🦄", "unicorn"], ["🐙", "octopus"], ["🐳", "whale"], ["🦋", "butterfly"], ["🐝", "bee"], ["🐞", "ladybug"],
   ["🐢", "turtle"], ["🦔", "hedgehog"], ["🌸", "blossom"], ["🌷", "tulip"], ["🌻", "sunflower"], ["🍀", "clover"],
-  ["🌈", "rainbow"], ["⭐", "star"], ["🌙", "moon"], ["🌞", "sun"], ["⛄", "snowman"], ["🍄", "mushroom"],
+  ["🌈", "rainbow"], ["🧸", "teddy"], ["🌙", "moon"], ["🌞", "sun"], ["⛄", "snowman"], ["🍄", "mushroom"],
   ["🍓", "strawberry"], ["🍒", "cherries"], ["🍑", "peach"], ["🍋", "lemon"], ["🍉", "watermelon"], ["🍇", "grapes"],
   ["🥑", "avocado"], ["🍩", "donut"], ["🍪", "cookie"], ["🧁", "cupcake"], ["🍦", "ice cream"], ["🍭", "lollipop"],
   ["🍡", "dango"], ["🍙", "rice ball"], ["🍯", "honey"], ["☕", "cocoa"], ["🎀", "ribbon"], ["🎈", "balloon"],
-  ["🔔", "bell"], ["💎", "gem"], ["👑", "crown"], ["🔑", "key"], ["🎵", "music note"], ["💌", "love letter"],
+  ["🔔", "bell"], ["💎", "gem"], ["👑", "crown"], ["🔑", "key"], ["🍰", "cake"], ["💌", "love letter"],
   ["🎨", "paints"], ["🐚", "seashell"], ["🪐", "planet"],
 ].map(([emoji, name]) => ({ emoji, name }));
 

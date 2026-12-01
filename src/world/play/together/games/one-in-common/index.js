@@ -45,13 +45,46 @@ export default {
     const won = result.winner === me;
     if (result.ended === "unfinished") return won ? "you win! ✨" : `${them} wins this one ♡`;
     if (result.times) {
-      const gap = Math.abs(result.times.kiriya - result.times.admin) / 1000;
-      return won ? `you were ${gap.toFixed(1)} s faster! ✨` : `${them} was ${gap.toFixed(1)} s faster ♡`;
+      const gap = Math.abs(result.times.kiriya - result.times.admin);
+      if (gap < 100) return won ? "you won by a hair! ✨" : `${them}, by a hair ♡`;
+      return won ? `you were ${(gap / 1000).toFixed(1)} s faster! ✨` : `${them} was ${(gap / 1000).toFixed(1)} s faster ♡`;
     }
     if (!result.taken) return null;
     const mine = result.taken[me] ?? 0;
     const theirs = result.taken[duo.them] ?? 0;
     return won ? `you won ${mine}–${theirs}! ✨` : `${them} got this one, ${theirs}–${mine} ♡`;
+  },
+  // "again ♡" plays the same way again, with its own line; the strip steps aside during a live race
+  // (more room for the cards).
+  again: (duo) => ({ mode: duo.view?.mode === "trial" ? "trial" : "race" }),
+  againLine: (duo) => (duo.view?.mode === "trial" ? "another run? ⏱" : "another race? ⚡"),
+  hideStrip: (duo) => {
+    const view = duo.view;
+    if (!view || duo.done) return false;
+    if (view.mode === "race") return view.phase === "play" && duo.here;
+    return view.me.startsAt != null && view.me.doneAt == null;
+  },
+  // What ending early means right now: the same cases as the rules' end() (shared/duo/one-in-common.js).
+  // "Here" is the frame's view of their heartbeat (30 s), the same window end() judges "gone" by.
+  endText: (duo) => {
+    const view = duo.view;
+    const them = nameOf(duo);
+    if (view?.mode === "race") {
+      if (view.phase === "waiting") return { label: "cancel the race", confirm: "nobody has raced yet, so it just goes away. sure?" };
+      if (view.phase === "final") return { label: "finish the race", confirm: "the last card is taken, this just finishes it. sure?" };
+      if (duo.here) return { label: `let ${them} have this one`, confirm: `${them} is still here, so ending gives ${them} the win. sure?` };
+      const mine = view.taken[duo.me];
+      const theirs = view.taken[duo.them];
+      if (mine === theirs) return { label: "end the race here", confirm: `${them} has gone and it’s ${mine}–${theirs}, so it won’t count. end it?` };
+      return { label: "end the race here", confirm: mine > theirs ? `${them} has gone and you lead ${mine}–${theirs}, so it’s your win. end it?` : `${them} has gone and leads ${theirs}–${mine}, so it’s ${them}’s win. end it?` };
+    }
+    if (view?.mode === "trial") {
+      if (!view.them.started) return { label: "cancel this time trial", confirm: `${them} hasn’t played yet, so it just goes away. sure?` };
+      const stale = view.them.startedAt != null && (duo.serverNow?.() ?? Date.now()) - view.them.startedAt > 10 * 60_000;
+      if (view.me.doneAt != null && !view.them.finished && (!duo.here || stale)) return { label: "end it here", confirm: `${them} started but didn’t finish, so it’s your win. end it?` };
+      return { label: `let ${them} have this one`, confirm: `ending gives ${them} the win. sure?` };
+    }
+    return null;
   },
   // The headline above the board (short: about 26 characters at most).
   status: (duo) => {

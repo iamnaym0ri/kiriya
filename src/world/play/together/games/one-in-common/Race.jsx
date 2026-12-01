@@ -155,6 +155,16 @@ export default function Race({ duo }) {
     if (tapped && tapped.round !== view.round) setTapped(null);
   }, [view.round]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Where their card flies to: their avatar in the players bar.
+  const middleSlot = useRef(null);
+  const [flight, setFlight] = useState(undefined);
+  useLayoutEffect(() => {
+    if (moment?.stage !== "glow" || moment.by === me) return;
+    const from = middleSlot.current?.getBoundingClientRect();
+    const to = middleSlot.current?.closest(".duo")?.querySelector('.duo-seat[data-side="them"] .duo-seat__dot')?.getBoundingClientRect();
+    if (!from || !to) return setFlight(undefined);
+    setFlight({ "--fx": `${Math.round(to.left + to.width / 2 - (from.left + from.width / 2))}px`, "--fy": `${Math.round(to.top + to.height / 2 - (from.top + from.height / 2))}px` });
+  }, [moment?.stage, moment?.round]); // eslint-disable-line react-hooks/exhaustive-deps
   const middle = view.centre;
   const inMoment = moment && (moment.stage === "glow" || moment.stage === "fly");
   const showing = open && middle && !inMoment;
@@ -224,7 +234,16 @@ export default function Race({ duo }) {
     centre = (
       <>
         {middle && <Card card={null} label="the next card, face down" state="under" />}
-        <Card key={`m${moment.round}${moment.by}`} card={moment.card} seed={view.seed} label="the card that was in the middle" glow={moment.symbol} glowBy={moment.by} state={moment.stage === "fly" ? `fly-${moment.by === me ? "me" : "them"}` : "won"} />
+        <Card
+          key={`m${moment.round}${moment.by}`}
+          card={moment.card}
+          seed={view.seed}
+          label="the card that was in the middle"
+          glow={moment.symbol}
+          glowBy={moment.by}
+          state={moment.stage === "fly" ? `fly-${moment.by === me ? "me" : "them"}` : "won"}
+          style={moment.by !== me ? flight : undefined}
+        />
       </>
     );
   } else if (!open || !middle) {
@@ -260,7 +279,7 @@ export default function Race({ duo }) {
   return (
     <div className="oic" data-me={me} data-mode="race">
       <div className="oic__table">
-        <div className="oic__slot" data-slot="middle">
+        <div className="oic__slot" data-slot="middle" ref={middleSlot}>
           {centre}
         </div>
         <p className="oic__banner" data-tone={tone} aria-hidden="true" key={banner}>

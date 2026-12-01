@@ -57,6 +57,10 @@ function RaceColumns({ duo, themName }) {
 
 function TrialRows({ duo, themName }) {
   const { view, me, result } = duo;
+  // Two decimals when one would show the same time for both (10.55 and 10.65 are not a tie).
+  const pair = [view.me.time, view.them.time];
+  const precise = pair.every((t) => t != null) && (pair[0] / 1000).toFixed(1) === (pair[1] / 1000).toFixed(1);
+  const show = (ms) => `${(ms / 1000).toFixed(precise ? 2 : 1)} s`;
   const rows = [
     { role: me, name: "you", time: view.me.time, misses: view.me.misses },
     { role: duo.them, name: themName, time: view.them.time ?? null, misses: view.them.misses ?? 0 },
@@ -73,7 +77,7 @@ function TrialRows({ duo, themName }) {
             <span className="oic-end__bar">
               <span style={{ width: `${row.time == null ? 0 : Math.max(8, (row.time / longest) * 100)}%` }} />
             </span>
-            <span className="oic-end__time">{row.time == null ? "didn’t finish" : secs(row.time)}</span>
+            <span className="oic-end__time">{row.time == null ? "didn’t finish" : show(row.time)}</span>
             <span className="oic-end__slips">{row.time == null ? "" : row.misses ? `${row.misses} slip${row.misses === 1 ? "" : "s"} · +${row.misses * 2} s` : "no slips ✦"}</span>
           </div>
         ))}

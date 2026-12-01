@@ -48,7 +48,7 @@ export default {
   best: "high",
   setup({ rng }) {
     // `event` counts what happened (plays, misses, levels), so both screens can animate each once.
-    return levelState({ hearts: HEARTS, cleared: 0, event: 0, last: null }, 1, rng);
+    return levelState({ hearts: HEARTS, cleared: 0, slips: 0, event: 0, last: null }, 1, rng);
   },
   turn(state) {
     if (state.phase === "ready") return ROLES.filter((r) => !state.ready[r]);
@@ -84,7 +84,7 @@ export default {
     const missed = [...state.missed, ...lower.map((n) => ({ card: n, by: partner, under: card }))];
     const hearts = lower.length ? state.hearts - 1 : state.hearts;
     const last = { type: lower.length ? "miss" : "play", level, card, by: role, lower, event, at: now };
-    let next = { ...state, private: hands, pile, missed, hearts, event, last, lockUntil: lower.length ? now + MISS_LOCK_MS : (state.lockUntil ?? null) };
+    let next = { ...state, private: hands, pile, missed, hearts, event, last, slips: (state.slips ?? 0) + (lower.length ? 1 : 0), lockUntil: lower.length ? now + MISS_LOCK_MS : (state.lockUntil ?? null) };
     if (hearts <= 0) {
       next = { ...next, phase: "over" };
       return { state: next, done: { won: false, score: state.cleared, level, hearts: 0 } };
