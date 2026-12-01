@@ -220,7 +220,13 @@ async function hold(p, ms = 1750) {
   // phone that just opened look away until its next heartbeat, up to 12 s: wait that out.)
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const stone = p.page.locator('.hush-stone:not([disabled])[aria-pressed="false"]');
-    if (!(await stone.waitFor({ timeout: 30000 }).then(() => true, () => false))) return;
+    const t0 = Date.now();
+    if (!(await stone.waitFor({ timeout: 30000 }).then(() => true, () => false))) {
+      log(p.role, "hold: no stone to press", await p.page.evaluate(() => ({ table: document.querySelector(".hush__table")?.innerHTML.slice(0, 300), headline: document.querySelector(".duo-headline")?.textContent })));
+      await p.page.screenshot({ path: `${OUT}stuck-${p.role}.png` });
+      return;
+    }
+    if (Date.now() - t0 > 6000) log(p.role, `hold: waited ${Date.now() - t0} ms for the stone`);
     const box = await stone.boundingBox();
     await p.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await p.page.mouse.down();
