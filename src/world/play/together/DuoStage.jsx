@@ -113,7 +113,12 @@ function playersLabel({ me, them, names, stats, here }, team) {
 
 /** Before the first match: what it is, how to play, any options, and the start button. */
 function Lobby({ duo, card }) {
-  const [options, setOptions] = useState(() => Object.fromEntries((card.options ?? []).map((option) => [option.id, option.default ?? option.choices[0]?.value])));
+  // An option's default may follow the moment (`default: (duo) => …`, e.g. "race" while they're
+  // here) until this person picks one themselves.
+  const [picked, setPicked] = useState({});
+  const options = Object.fromEntries(
+    (card.options ?? []).map((option) => [option.id, Object.hasOwn(picked, option.id) ? picked[option.id] : typeof option.default === "function" ? option.default(duo) : (option.default ?? option.choices[0]?.value)]),
+  );
   const Icon = card.Icon;
   const themName = duo.names[duo.them] ?? "them";
   const label = card.kind === "versus" ? `challenge ${themName}` : card.kind === "team" ? "start together ♡" : "let’s play ♡";
@@ -143,7 +148,7 @@ function Lobby({ duo, card }) {
                 role="radio"
                 aria-checked={options[option.id] === choice.value}
                 className="duo-choice__pill"
-                onClick={() => setOptions((now) => ({ ...now, [option.id]: choice.value }))}
+                onClick={() => setPicked((now) => ({ ...now, [option.id]: choice.value }))}
               >
                 {choice.label}
               </button>
@@ -155,7 +160,7 @@ function Lobby({ duo, card }) {
         {label}
       </button>
       <p className="duo-lobby__note">
-        {card.mode === "live" ? `best when you’re both here · ${themName} gets a notification` : `play whenever you like · ${themName} gets a notification`}
+        {card.note?.(duo, options) ?? (card.mode === "live" ? `best when you’re both here · ${themName} gets a notification` : `play whenever you like · ${themName} gets a notification`)}
       </p>
       {duo.error && <p className="duo-lobby__error" role="alert">{duo.error}</p>}
     </div>
@@ -178,7 +183,7 @@ function Strip({ duo, card }) {
     return (
       <div className="duo-strip" data-tone="done" role="status">
         <span className="duo-strip__line">{custom ?? resultLine(duo, card)}</span>
-        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start()}>
+        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start(card.again?.(duo))}>
           again ♡
         </button>
       </div>
@@ -226,7 +231,9 @@ function resultLine({ result, me, them, names }, card) {
 function Menu({ duo, card, onClose }) {
   const [confirming, setConfirming] = useState(false);
   const themName = duo.names[duo.them] ?? "them";
-  const endLabel = card.kind === "versus" ? `give up (${themName} wins)` : "end this round";
+  // A game may say what ending means right now (`endText: (duo) => ({ label, confirm })`).
+  const custom = duo.active ? card.endText?.(duo) : null;
+  const endLabel = custom?.label ?? (card.kind === "versus" ? `give up (${themName} wins)` : "end this round");
   useEffect(() => {
     const onKey = (event) => event.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
@@ -246,7 +253,7 @@ function Menu({ duo, card, onClose }) {
         {duo.active &&
           (confirming ? (
             <div className="duo-menu__confirm">
-              <span>{card.kind === "versus" ? `${themName} gets the win. sure?` : "end it for both of you?"}</span>
+              <span>{custom?.confirm ?? (card.kind === "versus" ? `${themName} gets the win. sure?` : "end it for both of you?")}</span>
               <button
                 type="button"
                 className="duo-button duo-button--danger"

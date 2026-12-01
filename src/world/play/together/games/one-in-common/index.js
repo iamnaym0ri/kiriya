@@ -1,0 +1,69 @@
+import Icon from "./Icon.jsx";
+
+const nameOf = (duo) => (duo.names?.[duo.them] ?? "them").toLowerCase();
+const secs = (ms) => (ms == null ? "?" : `${(ms / 1000).toFixed(1)} s`);
+
+export default {
+  id: "one-in-common",
+  kind: "versus",
+  mode: "live",
+  order: 30,
+  title: "one in common",
+  blurb: "spot the match before they do",
+  how: [
+    "any two cards share exactly one picture",
+    "race: tap it first and the middle card is yours",
+    "time trial: the same 20 cards each, whenever you like",
+    "a slip freezes you for a second (race) or adds 2 s (trial)",
+  ],
+  // Race while they're here, a time trial otherwise (until you pick one yourself).
+  options: [
+    {
+      id: "mode",
+      label: "how to play",
+      choices: [
+        { value: "race", label: "race ⚡" },
+        { value: "trial", label: "time trial ⏱" },
+      ],
+      default: (duo) => (duo.here ? "race" : "trial"),
+    },
+  ],
+  note: (duo, options) => {
+    const them = nameOf(duo);
+    if (options.mode === "trial") return `play your run now, ${them} plays theirs whenever · they get a notification`;
+    return duo.here ? `${them} is here ♡ the race starts right away` : `${them} gets a notification · the race starts when you’re both here`;
+  },
+  again: (duo) => ({ mode: duo.view?.mode === "trial" ? "trial" : "race" }),
+  endText: (duo) => {
+    const view = duo.view;
+    const them = nameOf(duo);
+    if (view?.mode === "race" && view.phase === "waiting") return { label: "cancel the race", confirm: "nobody has raced yet, so it just goes away. sure?" };
+    if (view?.mode === "trial" && !view.them.started) return { label: "cancel this time trial", confirm: `${them} hasn’t played yet, so it just goes away. sure?` };
+    return null;
+  },
+  status: (duo) => {
+    const view = duo.view;
+    if (!view) return null;
+    const them = nameOf(duo);
+    if (duo.done) {
+      const result = duo.result;
+      if (!result || result.ended === "resigned") return null;
+      if (view.mode === "trial") return `you ${secs(view.me.time)} · ${them} ${secs(view.them.time)}`;
+      const mine = view.taken[duo.me];
+      const theirs = view.taken[duo.them];
+      if (result.winner === duo.me) return `you won ${mine}–${theirs} ✨`;
+      if (result.winner === "draw") return `a draw, ${mine}–${theirs} ♡`;
+      return `${them} won ${theirs}–${mine} ♡`;
+    }
+    if (view.mode === "race") {
+      if (view.phase === "waiting") return duo.here ? "you’re both here ♡" : `waiting for ${them}…`;
+      return duo.here ? "first right tap takes it ⚡" : `${them} stepped away`;
+    }
+    if (view.me.startsAt == null) return view.them.started ? (view.them.finished ? `${them} has played · your turn ♡` : `${them} is playing now`) : "your run is ready ♡";
+    if (view.me.doneAt == null) return "go go go ✨";
+    return view.them.started ? `${them} is playing their run…` : `waiting for ${them}’s run`;
+  },
+  Icon,
+  load: () => import("./Game.jsx"),
+  credit: "rules written for this app after the classic finite-geometry picture deck (a projective plane of order 7); pictures are the phone's own emoji; art original",
+};

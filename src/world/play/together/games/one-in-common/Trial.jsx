@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { TRIAL_CARDS } from "../../../../../../shared/duo/one-in-common.js";
+import { haptic } from "../../../../../lib/native.js";
+import Waiting from "../_live/Waiting.jsx";
+import { toLocal, useMoment, useReached, useTimedMove } from "../_live/live.js";
+import { Clock, Countdown } from "./Bits.jsx";
+import Card from "./Card.jsx";
+import Results from "./Results.jsx";
+
+// The time trial (async): the same 20 cards for each of you, played alone whenever you like. "start
+// my run" asks the server for a start 3 s ahead (its clock), the cards turn over then, and every tap
+// moves on at once on this phone while the taps follow to the server in order (batched while one is
+// on its way). The server times the run: from its start to the last right tap, +2 s per slip.
+
+const secs = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
+
+export default function Trial({ duo }) {
+  const { view, me, them, names, here } = duo;
+  const move = useTimedMove(duo);
+  const themName = (names[them] ?? "them").toLowerCase();
+  const run = view.me;
+  const started = run.startsAt != null;
+  const startsAt = toLocal(run.startsAt);
+  const go = useReached(startsAt) && started;
+  const finishedOnServer = run.doneAt != null;
+
+  // This phone runs ahead of the server: its own step and slips, and the taps still to send.
+  const [local, setLocal] = useState(() => ({ step: run.step, misses: run.misses, finishedAt: null }));
+  const localRef = useRef(local);
+  localRef.current = local;
+  const queue = useRef([]);
+  const inflight = useRef(false);
+  const failures = useRef(0);
+  const nextN = useRef(run.taps);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    // The server is ahead (a reload, a resent batch): follow it.
+    setLocal((now) => (run.step > now.step ? { step: run.step, misses: Math.max(now.misses, run.misses), finishedAt: now.finishedAt } : now));
+    if (run.taps > nextN.current) nextN.current = run.taps;
+  }, [run.step, run.misses, run.taps]);
+
+  const flush = useCallback(async () => {
+    if (inflight.current || !queue.current.length) return;
+    inflight.current = true;
+    const batch = queue.current.slice(0, 40);
+    const next = await move({ type: "taps", taps: batch }, { quiet: true });
+    inflight.current = false;
+    if (next) {
+      failures.current = 0;
+      const confirmed = next.view?.me?.taps ?? 0;
+      queue.current = queue.current.filter((tap) => tap.n >= confirmed);
+      flush();
+      return;
+    }
+    // Turned away: drop what the server already has; resend the rest in a moment, or after a few
+    // tries start again from where the server is.
+    failures.current += 1;
+    setTimeout(() => {
+      const server = viewRef.current?.me;
+      if (!server) return;
+      queue.current = queue.current.filter((tap) => tap.n >= server.taps);
+      if (failures.current >= 4) {
+        queue.current = [];
+        nextN.current = server.taps;
+        failures.current = 0;
+        setLocal({ step: server.step, misses: server.misses, finishedAt: null });
+        duo.showError("we lost a tap or two, carry on from here ♡");
+        return;
+      }
+      flush();
+    }, 400);
+  }, [move, duo]);
+  // Leaving mid-run: send what's waiting.
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && flush();
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [flush]);
+
+  const [slip, showSlip] = useMoment();
+  const [found, showFound] = useMoment();
+  const finishedHere = local.step >= TRIAL_CARDS;
+
+  const tap = (symbol) => {
+    const current = localRef.current;
+    if (!go || current.step >= TRIAL_CARDS || duo.done) return;
+    const mine = run.run[current.step];
+    const middle = run.run[current.step + 1];
+    const right = mine.symbols.includes(symbol) && middle.symbols.includes(symbol);
+    queue.current.push({ n: nextN.current, step: current.step, symbol });
+    nextN.current += 1;
+    if (right) {
+      const step = current.step + 1;
+      const next = { ...current, step, finishedAt: step >= TRIAL_CARDS ? Date.now() : null };
+      localRef.current = next;
+      setLocal(next);
+      showFound({ symbol, step }, 700);
+      haptic(step >= TRIAL_CARDS ? "success" : "light");
+    } else {
+      const next = { ...current, misses: current.misses + 1 };
+      localRef.current = next;
+      setLocal(next);
+      showSlip({ symbol, at: Date.now() }, 900);
+      haptic("warning");
+    }
+    flush();
+  };
+
+  useEffect(() => {
+    if (go && !finishedOnServer && local.step === 0) haptic("medium");
+  }, [go]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (duo.done) return <Results duo={duo} />;
+
+  const theirs = view.them;
+  const theirLine = !theirs.started
+    ? `${themName} hasn’t played yet`
+    : !theirs.finished
+      ? `${themName} is playing right now · card ${Math.min(TRIAL_CARDS, theirs.step + 1)}`
+      : `${themName} has finished ✓ their time stays a secret until you finish`;
+
+  if (!started) {
+    return (
+      <div className="oic-intro">
+        <span className="oic-intro__art" aria-hidden="true">
+          ⏱
+        </span>
+        <p className="oic-intro__title">your run</p>
+        <ul className="oic-intro__how">
+          <li>{TRIAL_CARDS} cards, as fast as you can</li>
+          <li>tap the picture your card shares with the next one</li>
+          <li>each slip adds 2 s</li>
+        </ul>
+        <button
+          type="button"
+          className="duo-button duo-button--big"
+          disabled={duo.pending}
+          onClick={async () => {
+            haptic("light");
+            await move({ type: "begin" }, { quiet: false });
+          }}
+        >
+          start my run
+        </button>
+        <p className="oic-intro__them" data-live={(theirs.started && !theirs.finished) || undefined}>
+          {theirLine}
+        </p>
+      </div>
+    );
+  }
+
+  if (finishedHere || finishedOnServer) {
+    const time = finishedOnServer ? run.time : null;
+    return (
+      <Waiting
+        duo={duo}
+        title={time != null ? `your time: ${secs(time)} ✨` : "done! sending your time…"}
+        line={
+          time != null
+            ? `${run.misses ? `${run.misses} slip${run.misses === 1 ? "" : "s"} (+${run.misses * 2} s) · ` : "no slips ✦ · "}${theirs.started ? (theirs.finished ? "" : `${themName} is playing now…`) : `${themName} hasn’t played yet`}`
+            : null
+        }
+      />
+    );
+  }
+
+  const step = Math.min(local.step, TRIAL_CARDS - 1);
+  const mine = run.run[step];
+  const middle = run.run[step + 1];
+  return (
+    <div className="oic" data-me={me} data-mode="trial">
+      <div className="oic__score oic__score--trial">
+        {go ? <Clock from={startsAt} misses={local.misses} slipKey={slip?.at ?? null} /> : <span className="oic__clock">0.0 s</span>}
+        <span className="oic__progress" aria-label={`card ${local.step + 1} of ${TRIAL_CARDS}`}>
+          <span className="oic__bar">
+            <span style={{ width: `${(local.step / TRIAL_CARDS) * 100}%` }} />
+            {theirs.started && !theirs.finished && here && <span className="oic__ghost" data-owner={them} style={{ left: `${(theirs.step / TRIAL_CARDS) * 100}%` }} title={themName} />}
+          </span>
+          <b>
+            {local.step + 1}/{TRIAL_CARDS}
+          </b>
+        </span>
+      </div>
+      <div className="oic__table">
+        <div className="oic__slot" data-slot="middle">
+          {go ? (
+            <Card key={middle.id} card={middle} seed={view.seed} label="the next card" onTap={tap} wrong={slip?.symbol ?? null} state="in" />
+          ) : (
+            <div className="oic__deal">
+              <Card card={null} label="the first card, face down" state="waiting" />
+              <Countdown at={startsAt} />
+            </div>
+          )}
+        </div>
+        <p className="oic__banner" data-tone={slip ? "cold" : found ? "me" : "plain"} aria-live="polite">
+          {!go ? "get ready…" : slip ? "oops, +2 s" : found ? "✨" : local.step === 0 ? "tap the one in common ♡" : `${TRIAL_CARDS - local.step} to go`}
+        </p>
+        <div className="oic__slot" data-slot="mine">
+          {go ? (
+            <Card key={mine.id} card={mine} seed={view.seed} owner={me} label="your card" onTap={tap} wrong={slip?.symbol ?? null} state={local.step > 0 ? "down" : undefined} />
+          ) : (
+            <Card card={null} owner={me} label="your card, face down" state="waiting" />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
