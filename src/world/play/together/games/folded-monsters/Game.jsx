@@ -267,6 +267,14 @@ function Reveal({ duo, onBook }) {
   const parts = view.order;
   const namesRef = useRef(null);
   const reveal = duo.reveal;
+  // While the paper opens, the frame's headline says so (then "give it a name ♡" takes over).
+  const say = duo.say;
+  const unfolding = play && !ready;
+  useEffect(() => {
+    if (!unfolding) return undefined;
+    say?.("unfolding… ✨");
+    return () => say?.(null);
+  }, [unfolding, say]);
   // Both names are in: let them land, then the frame celebrates from there.
   useEffect(() => {
     if (!done || duo.revealed !== false || !ready) return undefined;

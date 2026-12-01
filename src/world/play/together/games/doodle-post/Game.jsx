@@ -510,6 +510,13 @@ function Cheer({ duo }) {
     const timer = setTimeout(() => setCheer(null), reducedMotion() ? 1800 : 2600);
     return () => clearTimeout(timer);
   }, [cheer]);
+  // The frame's headline holds the cheer too (it would say "pick a word" underneath otherwise).
+  const say = duo.say;
+  useEffect(() => {
+    if (!cheer) return undefined;
+    say?.(cheer.mine ? "you got it! ♡" : `${names[cheer.guessedBy]} got it! ♡`);
+    return () => say?.(null);
+  }, [cheer, say]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!cheer) return null;
   return (
     <button type="button" className="doodle__cheer" key={cheer.key} onClick={() => setCheer(null)} aria-live="polite">

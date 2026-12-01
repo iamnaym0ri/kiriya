@@ -67,7 +67,10 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
   const duo = useDuo(card.id, { enabled: open });
   const revealedRoom = useReveal(duo, card);
   // A game may take the headline for a moment (a cheer, "unfolding… ✨"): duo.say(text), duo.say(null).
+  // What's happening now outranks "last game", which then stays away for this match.
   const [said, setSaid] = useState(null);
+  const spoke = useRef(null);
+  if (said) spoke.current = duo.match?.id ?? null;
   useEffect(() => setSaid(null), [duo.match?.id]);
   const room = useMemo(() => ({ ...revealedRoom, say: setSaid }), [revealedRoom]);
   const lastGame = useLastGame(room, card);
@@ -104,7 +107,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
       <Players duo={room} card={card} />
       {/* The headline and the game sit together as one block, centred in the room left. */}
       <div className="duo__board" data-playing={playing || undefined}>
-        {playing && card.headline !== false && <Headline duo={room} card={card} override={lastGame ?? (said ? { text: said } : null)} />}
+        {playing && card.headline !== false && <Headline duo={room} card={card} override={said ? { text: said } : spoke.current === duo.match?.id ? null : lastGame} />}
         <div className="duo__game" style={playing && card.maxHeight ? { "--game-max": card.maxHeight } : undefined}>
           {body}
         </div>
