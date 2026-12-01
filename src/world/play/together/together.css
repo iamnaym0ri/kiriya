@@ -159,9 +159,10 @@
   --shelf-ink: #3f6f9e;
 }
 .duo-tile__chip {
+  /* Top-right, so it never covers the game's picture. */
   position: absolute;
+  top: 8px;
   right: 8px;
-  bottom: 8px;
   max-width: calc(100% - 16px);
   padding: 3px 9px;
   border-radius: 99px;
@@ -173,12 +174,24 @@
   text-overflow: ellipsis;
   box-shadow: 0 1px 3px rgb(84 56 95 / 0.16);
 }
+/* With a label up top, the picture sits a touch lower and smaller, so the two never overlap. */
+.duo-tile .play-tile__art:has(.duo-tile__chip) > svg {
+  width: 64px;
+  height: 64px;
+  translate: 0 10px;
+}
 .duo-tile__chip[data-tone="you"] {
   background: var(--duo-kiriya);
   color: #fff;
 }
 /* On his phone, "your turn" wears his colour. */
-.duo-section[data-me="admin"] .duo-tile__chip[data-tone="you"] {
+.duo-section[data-me="admin"] /* With a label up top, the picture sits a touch lower and smaller, so the two never overlap. */
+.duo-tile .play-tile__art:has(.duo-tile__chip) > svg {
+  width: 64px;
+  height: 64px;
+  translate: 0 10px;
+}
+.duo-tile__chip[data-tone="you"] {
   background: var(--duo-admin);
 }
 
@@ -371,6 +384,17 @@
   opacity: 0.35;
   transition: opacity 200ms ease;
 }
+/* A moment the game or the frame asked for ("last game · …", a cheer). */
+.duo-headline[data-override] {
+  animation: duo-pop 320ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.duo-headline__label {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--theme-muted, #7a6583);
+  font: 600 12px/1.2 var(--font-ui);
+  letter-spacing: 0.02em;
+}
 .duo-headline__face {
   font: 500 0.62em/1 var(--font-ui);
   white-space: nowrap;
@@ -405,59 +429,6 @@
 @keyframes duo-toast {
   from {
     transform: translate(-50%, 8px) scale(0.96);
-    opacity: 0;
-  }
-}
-
-/* "last game · Josh got this one ♡": a quick rematch doesn't swallow how the last one ended. */
-.duo-last {
-  position: absolute;
-  top: 64px;
-  left: 50%;
-  z-index: 12;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: max-content;
-  max-width: calc(100% - 32px);
-  min-height: 40px;
-  padding: 6px 16px;
-  box-sizing: border-box;
-  border: 0;
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--theme-paper, #fff9fd) 96%, transparent);
-  color: var(--theme-ink, #54385f);
-  box-shadow: 0 6px 20px rgb(84 56 95 / 0.18);
-  transform: translateX(-50%);
-  animation: duo-last 4.5s ease both;
-  cursor: pointer;
-}
-.duo-last__label {
-  flex: none;
-  white-space: nowrap;
-  color: var(--theme-muted, #7a6583);
-  font: 600 11px/1 var(--font-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.duo-last__line {
-  min-width: 0;
-  overflow: hidden;
-  font: 700 15px/1.2 var(--font-hand);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-@keyframes duo-last {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -8px);
-  }
-  8%,
-  88% {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-  100% {
     opacity: 0;
   }
 }
@@ -519,6 +490,10 @@
 }
 .duo-strip__line {
   min-width: 0;
+}
+/* Typing in a game (a name, a clue, a word): the keyboard needs the room, so the strip steps aside. */
+.duo:has(.duo__board :is(input, textarea):focus) .duo-strip {
+  display: none;
 }
 .duo-strip__line--quiet {
   color: var(--theme-muted, #7a6583);
@@ -759,11 +734,11 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .duo-last,
   .duo-waiting-wrap,
   .duo-seat[data-turn] .duo-seat__dot,
   .duo-seat__score[data-bump],
   .duo-headline[data-done],
+  .duo-headline[data-override],
   .duo-toast,
   .duo-menu,
   .duo-menu__panel {

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageLoader from "../../../shared/PageLoader.jsx";
 import { haptic } from "../../../lib/native.js";
 import GameSheet from "../games/GameSheet.jsx";
@@ -18,6 +18,17 @@ import "./together.css";
 const NUDGE_AGAIN_MS = 10 * 60_000;
 const REVEAL_SAFETY_MS = 2500;
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A card's own words (status, result, chip, note…): if one throws, the frame's default is used. */
+export function cardSays(fn, ...args) {
+  if (typeof fn !== "function") return undefined;
+  try {
+    return fn(...args) ?? undefined;
+  } catch (error) {
+    console.error("duo card hook broke:", error);
+    return undefined;
+  }
+}
 
 /** Her mark (a heart) and his (a star): on their avatars, and in games that want them. */
 export function Mark({ owner }) {
@@ -39,7 +50,9 @@ export default function DuoStage({ card, onClose }) {
     if (card) setShown(card);
     else setMenu(false);
   }, [card]);
-  const Game = useMemo(() => (shown ? lazy(shown.load) : null), [shown]);
+  // A board that failed to load its code gets a fresh attempt ("try again" bumps this).
+  const [attempt, setAttempt] = useState(0);
+  const Game = useMemo(() => (shown ? lazy(shown.load) : null), [shown, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <GameSheet
       open={Boolean(card)}
@@ -58,14 +71,22 @@ export default function DuoStage({ card, onClose }) {
         )
       }
     >
-      {shown && <DuoRoom key={shown.id} card={shown} Game={Game} open={Boolean(card)} menu={menu} onMenu={setMenu} />}
+      {shown && <DuoRoom key={shown.id} card={shown} Game={Game} open={Boolean(card)} menu={menu} onMenu={setMenu} onReload={() => setAttempt((n) => n + 1)} />}
     </GameSheet>
   );
 }
 
-function DuoRoom({ card, Game, open, menu, onMenu }) {
+function DuoRoom({ card, Game, open, menu, onMenu, onReload }) {
   const duo = useDuo(card.id, { enabled: open });
-  const room = useReveal(duo, card);
+  const revealedRoom = useReveal(duo, card);
+  // A game may take the headline for a moment (a cheer, "unfolding… ✨"): duo.say(text), duo.say(null).
+  // What's happening now outranks "last game", which then stays away for this match.
+  const [said, setSaid] = useState(null);
+  const spoke = useRef(null);
+  if (said) spoke.current = duo.match?.id ?? null;
+  useEffect(() => setSaid(null), [duo.match?.id]);
+  const room = useMemo(() => ({ ...revealedRoom, say: setSaid }), [revealedRoom]);
+  const lastGame = useLastGame(room, card);
   let body;
   if (duo.loading) body = <PageLoader />;
   else if (duo.failed)
@@ -86,10 +107,12 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
     );
   else
     body = (
-      <Suspense fallback={<PageLoader />}>
-        {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
-        <Game key={duo.match.id} duo={room} card={card} />
-      </Suspense>
+      <GameGuard key={duo.match.id} game={card.id} matchId={duo.match.id} version={duo.match.version} onRetry={duo.retry} onReload={onReload}>
+        <Suspense fallback={<PageLoader />}>
+          {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
+          <Game duo={room} card={card} />
+        </Suspense>
+      </GameGuard>
     );
   const playing = Boolean(duo.match) && !duo.preview && !duo.loading && !duo.failed;
   return (
@@ -97,7 +120,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
       <Players duo={room} card={card} />
       {/* The headline and the game sit together as one block, centred in the room left. */}
       <div className="duo__board" data-playing={playing || undefined}>
-        {playing && card.headline !== false && <Headline duo={room} card={card} />}
+        {playing && card.headline !== false && <Headline duo={room} card={card} override={said ? { text: said } : spoke.current === duo.match?.id ? null : lastGame} />}
         <div className="duo__game" style={playing && card.maxHeight ? { "--game-max": card.maxHeight } : undefined}>
           {body}
         </div>
@@ -107,8 +130,8 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
           </p>
         )}
       </div>
-      {duo.match && <Strip duo={room} card={card} />}
-      {playing && <LastGame duo={room} card={card} />}
+      {/* A live game may want every pixel mid-race: card.hideStrip(duo) → true. */}
+      {duo.match && !cardSays(card.hideStrip, room) && <Strip duo={room} card={card} />}
       <Burst burst={room.burst} />
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
@@ -116,18 +139,80 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
 }
 
 /**
+ * A game that breaks (a bad saved draft, an unexpected board) only breaks its own board, never the
+ * whole app: a gentle note and "try again", which remounts it.
+ */
+class GameGuard extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { broken: false };
+  }
+  static getDerivedStateFromError(error) {
+    // Its code couldn't be downloaded (the website just after an update): only a reload helps.
+    const missingCode = /Importing a module script failed|dynamically imported module|Loading chunk|error loading dynamically/i.test(String(error?.message ?? error));
+    return { broken: true, missingCode };
+  }
+  componentDidCatch(error) {
+    console.error(`duo game ${this.props.game} broke:`, error);
+    // Whatever this game kept on the phone for this match may be what broke it (others' drafts stay).
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if ((key.startsWith("kiriya-duo-draft:") && key.includes(this.props.matchId)) || key.startsWith(`kiriya-duo:${this.props.game}:`)) localStorage.removeItem(key);
+      }
+    } catch {
+      // Storage unavailable.
+    }
+  }
+  componentDidUpdate(previous) {
+    // A newer board arrived: give it a fresh chance.
+    if (this.state.broken && previous.version !== this.props.version) this.setState({ broken: false });
+  }
+  render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <div className="duo-lobby">
+        <p className="duo-lobby__note">something went wobbly on this board ♡</p>
+        <button
+          type="button"
+          className="duo-button"
+          onClick={async () => {
+            if (this.state.missingCode && typeof location !== "undefined" && location.protocol !== "capacitor:") {
+              location.reload();
+              return;
+            }
+            await this.props.onRetry?.();
+            this.props.onReload?.();
+            this.setState({ broken: false });
+          }}
+        >
+          try again
+        </button>
+      </div>
+    );
+  }
+}
+
+/**
  * The finish, timed by the game: `revealed` (false while a `holdsReveal` game's last move is still
  * landing), `reveal(origin)`, and the celebration it sets off. A match that was already over when it
- * opened shows its result at once, quietly.
+ * opened shows its result at once, and is celebrated only if this phone hasn't seen that ending yet
+ * (whoever finished their part first and comes back later still gets their moment).
  */
 function useReveal(duo, card) {
   const { match, me, result } = duo;
   const firstSeen = useRef(new Map());
   const [revealedId, setRevealedId] = useState(null);
   const [burst, setBurst] = useState(null);
-  if (match && !firstSeen.current.has(match.id)) firstSeen.current.set(match.id, match.status);
-  const openedDone = match ? firstSeen.current.get(match.id) === "done" : false;
-  const revealed = !duo.done || !card.holdsReveal || openedDone || revealedId === match?.id;
+  if (match && !firstSeen.current.has(match.id)) firstSeen.current.set(match.id, { status: match.status, seen: match.status === "done" && seenResults().has(match.id) });
+  const first = match ? firstSeen.current.get(match.id) : null;
+  const openedDone = first?.status === "done";
+  // Over before it opened, and this phone never saw how it ended: it still deserves its moment.
+  const unseenFinish = openedDone && !first.seen;
+  // Over and already seen here: shown quietly at once. Over but unseen: a game that holds its reveal
+  // replays its last moment and reveals when it lands (with the safety timer behind it).
+  const quietlyDone = openedDone && !unseenFinish;
+  // Ended early (given up, stopped): nothing is landing, so the result shows at once.
+  const revealed = !duo.done || !card.holdsReveal || quietlyDone || Boolean(result?.ended) || revealedId === match?.id;
 
   // The scores keep their old numbers until the result shows (they'd give the ending away).
   const heldStats = useRef(duo.stats);
@@ -136,7 +221,7 @@ function useReveal(duo, card) {
   const celebrated = useRef(new Set());
   const celebrate = useCallback(
     (origin) => {
-      if (!match || celebrated.current.has(match.id) || openedDone || !result) return;
+      if (!match || celebrated.current.has(match.id) || quietlyDone || !result) return;
       celebrated.current.add(match.id);
       const coop = card.kind !== "versus";
       // Real wins only: a win handed over by giving up gets no fireworks.
@@ -152,7 +237,7 @@ function useReveal(duo, card) {
         if (!still) setBurst({ key: match.id, origin: origin ?? null, owners: ["kiriya", "admin"], count: 10 });
       } else haptic("light");
     },
-    [match, openedDone, result, card.kind, me],
+    [match, quietlyDone, result, card.kind, me],
   );
   const reveal = useCallback(
     (origin) => {
@@ -164,14 +249,16 @@ function useReveal(duo, card) {
   );
   // Games without a held reveal (or a game that never calls back): celebrate as the result arrives.
   useEffect(() => {
-    if (!duo.done || openedDone) return undefined;
-    if (!card.holdsReveal) {
+    if (!duo.done) return undefined;
+    if (quietlyDone) return undefined;
+    if (openedDone && !duo.fresh) return undefined;
+    if (!card.holdsReveal || result?.ended) {
       celebrate(null);
       return undefined;
     }
     const timer = setTimeout(() => reveal(null), card.revealWithin ?? REVEAL_SAFETY_MS);
     return () => clearTimeout(timer);
-  }, [duo.done, match?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [duo.done, match?.id, duo.fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = revealed ? duo.stats : heldStats.current;
   return useMemo(() => ({ ...duo, stats, revealed, reveal, burst }), [duo, stats, revealed, reveal, burst]);
 }
@@ -199,8 +286,7 @@ function Players({ duo, card }) {
       <div className="duo-players__middle" aria-hidden="true">
         {team ? (
           <span className="duo-players__team">
-            {stats?.best != null ? `best ${stats.best}` : "team us ♡"}
-            {stats?.streak > 1 ? ` · ${stats.streak} in a row` : ""}
+            {stats?.best != null ? `best ${stats.best} ♡` : card.kind === "fun" ? "just us ♡" : "team us ♡"}
           </span>
         ) : (
           <>
@@ -236,12 +322,20 @@ function playersLabel({ me, them, names, stats, here, match, myTurn, theirTurn }
 }
 
 /** The big line above the board: your turn, they're thinking, or how it ended. */
-function Headline({ duo, card }) {
+function Headline({ duo, card, override }) {
   const { names, them, me, match } = duo;
   const themName = names[them] ?? "them";
   const last = useRef({ text: "", owner: null });
   let text;
   let owner = null;
+  if (override && duo.fresh) {
+    return (
+      <p className="duo-headline" data-override aria-live="polite">
+        {override.label && <span className="duo-headline__label">{override.label}</span>}
+        {override.text}
+      </p>
+    );
+  }
   if (duo.done && !duo.revealed) {
     // The last piece is still landing: the line before it stays, faintly, until the result pops in.
     return (
@@ -255,15 +349,15 @@ function Headline({ duo, card }) {
     return <p className="duo-headline" aria-hidden="true" />;
   }
   if (duo.done) {
-    text = card.result?.(duo) ?? resultLine(duo, card);
+    text = cardSays(card.result, duo) ?? resultLine(duo, card);
     owner = card.kind === "versus" && (duo.result?.winner === "kiriya" || duo.result?.winner === "admin") ? duo.result.winner : null;
   } else if (duo.myTurn) {
-    text = card.status?.(duo) ?? (match.turn === "both" ? "your move ♡" : "your turn ♡");
+    text = cardSays(card.status, duo) ?? (match.turn === "both" ? "your move ♡" : "your turn ♡");
     owner = me;
   } else if (duo.theirTurn) {
-    text = card.status?.(duo) ?? (duo.here ? `${themName}’s thinking… (˘･_･˘)` : `waiting for ${themName} ♡`);
+    text = cardSays(card.status, duo) ?? (duo.here ? `${themName}’s thinking… (˘･_･˘)` : `waiting for ${themName} ♡`);
     owner = them;
-  } else text = card.status?.(duo) ?? "";
+  } else text = cardSays(card.status, duo) ?? "";
   if (!duo.done) last.current = { text, owner };
   // A kaomoji at the end reads better smaller, in the plain font.
   const face = /\s(\(.+)$/.exec(text);
@@ -282,7 +376,12 @@ function Headline({ duo, card }) {
 
 /** Before the first match: what it is, how to play, any options, and the start button. */
 function Lobby({ duo, card }) {
-  const [options, setOptions] = useState(() => Object.fromEntries((card.options ?? []).map((option) => [option.id, option.default ?? option.choices[0]?.value])));
+  // An option's default may follow the moment (`default: (duo) => …`, e.g. "race" while they're
+  // here) until this person picks one themselves.
+  const [picked, setPicked] = useState({});
+  const options = Object.fromEntries(
+    (card.options ?? []).map((option) => [option.id, Object.hasOwn(picked, option.id) ? picked[option.id] : typeof option.default === "function" ? (cardSays(option.default, duo) ?? option.choices[0]?.value) : (option.default ?? option.choices[0]?.value)]),
+  );
   const Icon = card.Icon;
   const themName = duo.names[duo.them] ?? "them";
   const label = card.kind === "versus" ? `challenge ${themName}` : card.kind === "team" ? "start together ♡" : "let’s play ♡";
@@ -312,7 +411,7 @@ function Lobby({ duo, card }) {
                 role="radio"
                 aria-checked={options[option.id] === choice.value}
                 className="duo-choice__pill"
-                onClick={() => setOptions((now) => ({ ...now, [option.id]: choice.value }))}
+                onClick={() => setPicked((now) => ({ ...now, [option.id]: choice.value }))}
               >
                 {choice.label}
               </button>
@@ -323,7 +422,7 @@ function Lobby({ duo, card }) {
       <button type="button" className="duo-button duo-button--big" disabled={duo.pending} onClick={() => duo.start(card.options?.length ? options : undefined)}>
         {label}
       </button>
-      <p className="duo-lobby__note">{card.mode === "live" ? `best when you’re both here ♡ ${themName} gets a little ping` : `no rush ♡ ${themName} gets a little ping`}</p>
+      <p className="duo-lobby__note">{cardSays(card.lobbyNote, duo, options) ?? (card.mode === "live" ? `best when you’re both here ♡ ${themName} gets a little ping` : `no rush ♡ ${themName} gets a little ping`)}</p>
       {duo.error && (
         <p className="duo-lobby__error" role="alert">
           {duo.error}
@@ -362,21 +461,35 @@ function Strip({ duo, card }) {
   if (duo.done) {
     if (!duo.revealed) return <div className="duo-strip" aria-hidden="true" />;
     // Something the players bar doesn't already say: a run of wins, or who starts the next one.
-    const nextFirst = match.first === me ? them : me;
-    const run = card.kind === "versus" && stats?.streak > 1 && stats?.streakBy ? (stats.streakBy === me ? `${stats.streak} wins in a row ✨` : `${themName} has won ${stats.streak} in a row`) : null;
-    const line = run ?? (nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
+    const nextFirst = match.nextFirst ?? (match.first === me ? them : me);
+    const run =
+      card.kind === "versus"
+        ? stats?.streak > 1 && stats?.streakBy
+          ? stats.streakBy === me
+            ? `${stats.streak} wins in a row ✨`
+            : `${themName} has won ${stats.streak} in a row`
+          : null
+        : stats?.streak > 1
+          ? card.kind === "team"
+            ? `${stats.streak} wins in a row, together ✨`
+            : `${stats.streak} good ones in a row ✨`
+          : null;
+    // Live games have no turns: no "who goes first", just an invitation.
+    const together = card.mode === "live" || card.mode === "rounds";
+    const line = run ?? cardSays(card.againLine, duo) ?? (together ? "one more? ♡" : nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
         <span className="duo-strip__line duo-strip__line--quiet">{line}</span>
-        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start(card.again?.(duo))}>
+        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start(cardSays(card.again, duo))}>
           again ♡
         </button>
       </div>
     );
   }
   if (duo.myTurn) {
-    // A card may say something else while a clock runs (letter garden's 80 seconds aren't "no rush").
-    return <div className="duo-strip">{duo.here ? here : <span className="duo-strip__line duo-strip__line--quiet">{card.note?.(duo) ?? "no rush ♡ take your time"}</span>}</div>;
+    // A game may put its own quiet tip here (letter garden, during its 80 seconds).
+    const note = cardSays(card.note, duo);
+    return <div className="duo-strip">{duo.here && !note ? here : <span className="duo-strip__line duo-strip__line--quiet">{note ?? "no rush ♡ take your time"}</span>}</div>;
   }
   const nudgedRecently = match.nudgedAt && Date.now() - Date.parse(match.nudgedAt) < NUDGE_AGAIN_MS;
   return (
@@ -429,14 +542,12 @@ function markSeen(id) {
     // Storage unavailable: it may show once more, that's all.
   }
 }
-function LastGame({ duo, card }) {
-  const { match, last, me } = duo;
+function useLastGame(duo, card) {
+  const { match, last } = duo;
   const [shown, setShown] = useState(null);
   // An ending seen on screen (revealed) counts as seen after a couple of seconds.
   useEffect(() => {
-    if (!match || !duo.done || !duo.revealed) return undefined;
-    const timer = setTimeout(() => markSeen(match.id), 2500);
-    return () => clearTimeout(timer);
+    if (match && duo.done && duo.revealed) markSeen(match.id);
   }, [match?.id, duo.done, duo.revealed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!duo.active || !duo.fresh || !last?.id || !last.result || seenResults().has(last.id)) return undefined;
@@ -445,14 +556,9 @@ function LastGame({ duo, card }) {
     const timer = setTimeout(() => setShown(null), 4500);
     return () => clearTimeout(timer);
   }, [duo.active, duo.fresh, last?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!shown) return null;
-  const line = card.result?.({ ...duo, result: shown.result }) ?? resultLine({ ...duo, result: shown.result }, card);
-  return (
-    <button type="button" className="duo-last" onClick={() => setShown(null)} role="status">
-      <span className="duo-last__label">last game</span>
-      <span className="duo-last__line">{line.replace(/\s\(.+$/, "")}</span>
-    </button>
-  );
+  if (!shown || !duo.active) return null;
+  const line = cardSays(card.result, { ...duo, result: shown.result }) ?? resultLine({ ...duo, result: shown.result }, card);
+  return { label: "last game", text: line.replace(/\s\(.+$/, "") };
 }
 
 /** A little burst of hearts and/or stars from the middle of the board (or where the game says). */
@@ -516,6 +622,8 @@ function Menu({ duo, card, onClose }) {
   }, []);
   const themName = duo.names[duo.them] ?? "them";
   const versus = card.kind === "versus";
+  // A game may say what ending means right now (`endText: (duo) => ({ label, confirm })`).
+  const custom = duo.active ? cardSays(card.endText, duo) : null;
   useEffect(() => {
     // Escape closes the menu only, not the game behind it (GameSheet listens on the document too).
     const onKey = (event) => {
@@ -539,7 +647,7 @@ function Menu({ duo, card, onClose }) {
         )}
         {confirming ? (
           <div className="duo-menu__confirm">
-            <span>{duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "end this round for both of you?"}</span>
+            <span>{custom?.confirm ?? (duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "end this round for both of you?")}</span>
             <button type="button" className="duo-button" onClick={onClose}>
               no, keep playing ♡
             </button>
@@ -551,7 +659,7 @@ function Menu({ duo, card, onClose }) {
                 onClose();
               }}
             >
-              {duo.match?.version === 0 ? "yes, cancel it" : versus ? `yes, ${themName} wins this one` : "yes, end it"}
+              {custom ? "yes, end it" : duo.match?.version === 0 ? "yes, cancel it" : versus ? `yes, ${themName} wins this one` : "yes, end it"}
             </button>
           </div>
         ) : (
@@ -561,7 +669,7 @@ function Menu({ duo, card, onClose }) {
             </button>
             {duo.active && (
               <button type="button" className="duo-text-button" onClick={() => setConfirming(true)}>
-                {duo.match?.version === 0 ? "cancel this game" : versus ? `let ${themName} have this one` : "end this round"}
+                {custom?.label ?? (duo.match?.version === 0 ? "cancel this game" : versus ? `let ${themName} have this one` : "end this round")}
               </button>
             )}
           </>

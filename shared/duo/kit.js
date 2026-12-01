@@ -36,3 +36,17 @@ export function plainView(state, role) {
   const { secret, private: mine, ...rest } = state;
   return mine ? { ...rest, mine: mine[role] ?? null } : rest;
 }
+
+/**
+ * Live games (`presence: true` in the rules) get `presence` in move/end: when each one last said
+ * "I'm here" in this game (ms, or null). Here = a heartbeat within `ms` (the phones beat every 12 s).
+ */
+export const isHere = (presence, role, now, ms = 20_000) => Boolean(presence && presence[role] != null && now - presence[role] < ms);
+/**
+ * Whether `role` has really gone from this game: not seen in it (even before stepping away to
+ * another app) for `ms`. A glance at another app isn't gone; a dead phone is, after a while.
+ */
+export const isGone = (presence, role, now, ms = 30_000) => {
+  const seen = presence?.seen?.[role] ?? presence?.[role] ?? null;
+  return seen == null || now - seen > ms;
+};

@@ -1,4 +1,4 @@
-import { Mark } from "./DuoStage.jsx";
+import { Mark, cardSays } from "./DuoStage.jsx";
 import { DUO_GAMES, KINDS } from "./registry.js";
 import { useDuoSummary } from "./useDuo.js";
 import "./together.css";
@@ -25,7 +25,7 @@ export default function TogetherSection({ onOpen, seen, ready }) {
         <h2 className="duo-section__title" id="duo-section-title">
           play together
         </h2>
-        <span className="duo-section__blurb">{themName ? `games for you and ${themName}, take turns whenever you like ♡` : "take turns whenever you like ♡"}</span>
+        <span className="duo-section__blurb">{themName ? `games for you and ${themName} · play live, or take turns whenever you like ♡` : "play live, or take turns whenever you like ♡"}</span>
       </header>
 
       {rows.map((row) => (
@@ -78,6 +78,9 @@ function chipFor(game, entry, { me, them, themName }) {
   if (live) return { tone: "them", text: `${themName}’s turn`, label: `${themName}’s turn` };
   const stats = entry.stats;
   if (!stats?.played) return null;
+  // A game may say it its own way ("3 monsters ♡").
+  const own = cardSays(game.chip, stats);
+  if (own) return { tone: "score", text: own, label: own };
   if (game.kind === "versus") {
     return {
       tone: "score",
@@ -94,7 +97,7 @@ function chipFor(game, entry, { me, them, themName }) {
       label: `you ${stats[me]}, ${themName} ${stats[them]}`,
     };
   }
-  if (stats.best != null) return { tone: "score", text: `best ${stats.best}`, label: `best together ${stats.best}` };
+  if (stats.best != null) return { tone: "score", text: `best ${stats.best} ♡`, label: `best together ${stats.best}` };
   return { tone: "score", text: `played ${stats.played}`, label: `played ${stats.played} times` };
 }
 
