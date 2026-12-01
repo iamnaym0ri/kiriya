@@ -46,6 +46,11 @@ export default {
     },
   ],
   status,
+  // The strip's quiet line on your turn: during your 80 seconds, a tip instead of "no rush".
+  note: (duo) => {
+    const mine = duo.view?.rounds?.[duo.me];
+    return mine?.began != null && mine.ended == null ? "longer words bloom bigger ✿" : undefined;
+  },
   // The result waits for the gardens to be laid side by side (Game.jsx calls duo.reveal).
   holdsReveal: true,
   // "again ♡" plants the same size of garden (DuoStage asks the card for the rematch's options).

@@ -338,7 +338,8 @@ function Strip({ duo, card }) {
     );
   }
   if (duo.myTurn) {
-    return <div className="duo-strip">{duo.here ? here : <span className="duo-strip__line duo-strip__line--quiet">no rush ♡ take your time</span>}</div>;
+    // A card may say something else while a clock runs (letter garden's 80 seconds aren't "no rush").
+    return <div className="duo-strip">{duo.here ? here : <span className="duo-strip__line duo-strip__line--quiet">{card.note?.(duo) ?? "no rush ♡ take your time"}</span>}</div>;
   }
   const nudgedRecently = match.nudgedAt && Date.now() - Date.parse(match.nudgedAt) < NUDGE_AGAIN_MS;
   return (
