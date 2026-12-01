@@ -399,3 +399,13 @@ and the fonts `--font-hand` (titles, big words) and `--font-ui`.
   - one invite per 10 min per game.
 
   `scripts/test-duo.mjs` 15/15.
+- 2026-12-01/02: all ten games built by four builders, each through an independent logic review and
+  an independent UX review, fixes, and re-checks. Then a final integration review (logic and UX)
+  of all games together, and its fixes. Merged on `together` (76ccdb0):
+  - 147 play-together tests pass;
+  - full suite 739 pass (4 known events-API date failures);
+  - the full build and leak check pass;
+  - all ten games open cleanly on both phones.
+
+  Migrations 0014 (`duo_matches`) and 0015 (`last_by`). No native change: an OTA update is enough.
+
