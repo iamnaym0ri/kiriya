@@ -1,3 +1,4 @@
+import Soft from "./Heart.jsx";
 import "./live.css";
 
 const NUDGE_AGAIN_MS = 10 * 60_000;
@@ -25,7 +26,9 @@ export default function Waiting({ duo, title, line, overlay = false, children })
             {(names[them] ?? "?").slice(0, 1).toUpperCase()}
           </span>
         </div>
-        <p className="live-wait__title">{title}</p>
+        <p className="live-wait__title">
+          <Soft>{title}</Soft>
+        </p>
         {line && <p className="live-wait__line">{line}</p>}
         {children}
         {canNudge && (

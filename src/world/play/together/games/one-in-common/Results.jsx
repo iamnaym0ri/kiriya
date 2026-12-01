@@ -1,4 +1,5 @@
 import { SYMBOLS } from "../../../../../../shared/duo/one-in-common.js";
+import Soft from "../_live/Heart.jsx";
 
 // The end of a match, drawn in the board: who won and how. Race: how many cards each took and the
 // pictures each found, plus the quickest find. Time trial: both times side by side, slips included.
@@ -31,7 +32,9 @@ export default function Results({ duo }) {
           ))}
         </span>
       )}
-      <p className="oic-end__title">{headline(duo, themName, trial)}</p>
+      <p className="oic-end__title">
+        <Soft>{headline(duo, themName, trial)}</Soft>
+      </p>
       {result?.ended === "called" && <p className="oic-end__note">the race was called early</p>}
       {result?.ended === "unfinished" && <p className="oic-end__note">{result.winner === me ? `${themName} didn’t finish their run` : "your run wasn’t finished"}</p>}
       {trial ? <TrialRows duo={duo} themName={themName} /> : <RaceColumns duo={duo} themName={themName} />}

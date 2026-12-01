@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { HEARTS, LEVELS } from "../../../../../../shared/duo/hush.js";
 import { haptic } from "../../../../../lib/native.js";
 import { useDuoSignal } from "../../useDuo.js";
+import Soft from "../_live/Heart.jsx";
 import Waiting from "../_live/Waiting.jsx";
 import { reducedMotion, useQuickPoll, useTimedMove } from "../_live/live.js";
 import "./hush.css";
@@ -123,7 +124,7 @@ export default function Game({ duo }) {
   if (!here && fresh) {
     return (
       <div className="hush hush--waiting" data-me={me}>
-        <Waiting duo={duo} title={`waiting for ${themName} to come in…`} line="hush is for when you’re both here ♡ the cards wait" />
+        <Waiting duo={duo} title={`waiting for ${themName} to come in…`} line="hush is for when you’re both here · the cards will wait ♡" />
       </div>
     );
   }
@@ -466,7 +467,9 @@ function End({ duo, themName }) {
         </div>
       )}
       <div className="hush-end">
-        <p className="hush-end__title">{won ? "all 8 levels, together ✨" : stopped ? `stopped at level ${reached}` : `you reached level ${reached} together ♡`}</p>
+        <p className="hush-end__title">
+          <Soft>{won ? "all 8 levels, together ✨" : stopped ? `stopped at level ${reached}` : `you reached level ${reached} together ♡`}</Soft>
+        </p>
         <p className="hush-end__sub">
           {won
             ? `with ${result.hearts ?? view.hearts} heart${(result.hearts ?? view.hearts) === 1 ? "" : "s"} to spare · perfectly quiet`

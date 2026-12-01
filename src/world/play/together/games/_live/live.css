@@ -88,6 +88,13 @@
   margin-top: 4px;
 }
 
+.live-heart {
+  font-family: var(--font-ui);
+  font-size: 0.66em;
+  font-weight: 700;
+  vertical-align: 0.12em;
+}
+
 @keyframes live-fade {
   from {
     opacity: 0;
