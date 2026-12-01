@@ -23,16 +23,20 @@ export const STRIP_CHARS = 8_000;
 
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+/** Letters that draw nothing (Hangul fillers, the braille blank): treated as spaces. */
+const BLANKS = /[\u115f\u1160\u3164\uffa0\u2800]/g;
 
 /**
  * A name as kept: well-formed text (a lone surrogate can't go in the database), no invisible
- * characters (zero-width spaces, direction overrides, soft hyphens; a joiner inside an emoji stays),
+ * characters (zero-width spaces, direction overrides, soft hyphens, Hangul fillers, the braille blank;
+ * a joiner inside an emoji stays),
  * spaces tidied, at most NAME_MAX characters (emoji count as one). "" if nothing visible is left.
  */
 export function cleanName(value) {
   if (typeof value !== "string") return "";
   const whole = (typeof value.toWellFormed === "function" ? value.toWellFormed() : value.replace(LONE_SURROGATE, "\ufffd")).replace(/\ufffd/g, "");
   const shown = whole
+    .replace(BLANKS, " ")
     .replace(/\p{Cc}/gu, " ")
     .replace(/\p{Cf}/gu, (ch, at, text) => (ch === "\u200d" && /\p{Extended_Pictographic}\ufe0f?$/u.test(text.slice(0, at)) && /^\p{Extended_Pictographic}/u.test(text.slice(at + 1)) ? ch : ""))
     .replace(/\s+/g, " ")

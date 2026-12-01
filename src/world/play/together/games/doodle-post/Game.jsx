@@ -229,8 +229,11 @@ function Opening() {
   return (
     <span className="doodle__opening" aria-hidden="true">
       <svg viewBox="0 0 120 96">
+        {/* the flap folds up and lies open behind the paper slip, which rises out */}
+        <path className="doodle__flap doodle__flap--back" d="M12 24 60 60 108 24Z" fill="#fde9d4" stroke="#e9c9a8" strokeWidth="2.5" strokeLinejoin="round" />
+        <rect className="doodle__slip" x="22" y="28" width="76" height="52" rx="4" fill="#fffdf8" stroke="#e9c9a8" strokeWidth="1.5" />
         <rect x="10" y="22" width="100" height="66" rx="10" fill="#fff4e6" stroke="#e9c9a8" strokeWidth="2.5" />
-        <path className="doodle__flap" d="M12 24 60 60 108 24Z" fill="#fde9d4" stroke="#e9c9a8" strokeWidth="2.5" strokeLinejoin="round" />
+        <path className="doodle__flap doodle__flap--front" d="M12 24 60 60 108 24Z" fill="#fde9d4" stroke="#e9c9a8" strokeWidth="2.5" strokeLinejoin="round" />
         <path d="M60 58c-6-4.2-9.5-7.6-9.5-11.6 0-2.7 2.1-4.9 4.8-4.9 1.9 0 3.6 1 4.7 2.7 1.1-1.7 2.8-2.7 4.7-2.7 2.7 0 4.8 2.2 4.8 4.9 0 4-3.5 7.4-9.5 11.6z" fill="#f0649a" />
       </svg>
     </span>
@@ -510,11 +513,11 @@ function Cheer({ duo }) {
     const timer = setTimeout(() => setCheer(null), reducedMotion() ? 1800 : 2600);
     return () => clearTimeout(timer);
   }, [cheer]);
-  // The frame's headline holds the cheer too (it would say "pick a word" underneath otherwise).
+  // The frame's headline holds the moment too (the card says who got it; the headline, what it's worth).
   const say = duo.say;
   useEffect(() => {
     if (!cheer) return undefined;
-    say?.(cheer.mine ? "you got it! ♡" : `${names[cheer.guessedBy]} got it! ♡`);
+    say?.(`+${cheer.points} ♡ together`);
     return () => say?.(null);
   }, [cheer, say]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!cheer) return null;

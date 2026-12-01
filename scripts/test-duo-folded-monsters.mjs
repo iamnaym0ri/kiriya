@@ -94,6 +94,9 @@ test("Names are tidied, kept short, well-formed and visible", () => {
   // A joiner inside an emoji stays (a family emoji is still one creature-namer's choice).
   assert.equal(cleanName("👩\u200d🍳 chef"), "👩\u200d🍳 chef");
   assert.equal(cleanName("a\u200db"), "ab");
+  assert.equal(cleanName("\u3164\u3164"), "", "Hangul fillers draw nothing");
+  assert.equal(cleanName("\u2800 \u2800"), "", "nor does the braille blank");
+  assert.equal(cleanName("mo\u3164chi"), "mo chi");
   for (const name of ["\ud83d", "🐙".repeat(30), "\u202e\u200dok"]) assert.doesNotThrow(() => JSON.parse(JSON.stringify(cleanName(name))));
 });
 

@@ -21,6 +21,7 @@ export const historyKey = ["me", "duo", "folded-monsters", "history"];
 const opened = new Set();
 const FOLD_AT = ((PANEL - STRIP) / PANEL) * 100;
 const UNFOLD_MS = 2600;
+const SETTLED_MS = 3600;
 
 export default function Game({ duo }) {
   const { view, me, match, done } = duo;
@@ -109,8 +110,8 @@ function Names({ given, me, them, names }) {
 
 const HINTS = [
   (them) => `anything goes! let the neck cross the dotted line so ${them} can join on`,
-  () => "the strip on top is the end of the head, join its lines at the ticks",
-  () => "join the lines at the ticks: legs, feet, tails, wheels… ♡",
+  (them, empty) => (empty ? "start anywhere: a tummy, arms, wings… ♡" : "the strip on top is the end of the head, join its lines at the ticks"),
+  (them, empty) => (empty ? "start anywhere: legs, feet, tails, wheels… ♡" : "join the lines at the ticks: legs, feet, tails, wheels… ♡"),
 ];
 
 function DrawPart({ duo }) {
@@ -133,14 +134,14 @@ function DrawPart({ duo }) {
       label={`paper for the ${PARTS[part]}`}
       header={
         <div className="fold__head">
-          <p>{HINTS[part](names[them])}</p>
+          <p>{HINTS[part](names[them], strip ? !strip.length : false)}</p>
         </div>
       }
       above={
         strip && (
           <div className="fold__strip" aria-label={`the bottom of the ${PARTS[part - 1]}, peeking past the fold`}>
             <Sketch className="fold__strip-page" strokes={strip} height={STRIP} label={`the bottom edge of the ${PARTS[part - 1]}`} />
-            {!strip.length && <span className="fold__strip-empty">nothing to join, start anywhere: legs, tails, wheels… ♡</span>}
+            {!strip.length && <span className="fold__strip-empty">nothing peeks through ♡</span>}
             {marks.map((mark) => (
               <span key={mark.x} className="fold__tick" style={{ left: `${mark.x / 10}%`, "--ink": INKS[mark.ink] }} aria-hidden="true" />
             ))}
@@ -212,13 +213,21 @@ function Unfinished({ duo, onBook }) {
 // ---------- the unfold ----------
 
 /** The three parts, folded up, unfolding one fold at a time (or flat, when `play` is false). */
-export function Unfold({ parts, play, playKey = 0, onDone, className = "" }) {
+export function Unfold({ parts, play, playKey = 0, onDone, onSettled, className = "" }) {
   const done = useRef(onDone);
   done.current = onDone;
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
+  // onDone: the paper lies open (names can come). onSettled: the sparkles are over too, so the
+  // paper can stop "playing" (otherwise WebKit replays it all when it's shown again after typing).
   useEffect(() => {
     if (!play) return undefined;
-    const timer = setTimeout(() => done.current?.(), UNFOLD_MS);
-    return () => clearTimeout(timer);
+    const open = setTimeout(() => done.current?.(), UNFOLD_MS);
+    const still = setTimeout(() => settled.current?.(), SETTLED_MS);
+    return () => {
+      clearTimeout(open);
+      clearTimeout(still);
+    };
   }, [play, playKey]);
   return (
     <div className={`unfold ${className}`.trim()} data-play={play || undefined} key={playKey}>
@@ -386,6 +395,7 @@ function Reveal({ duo, onBook }) {
             setReady(true);
             haptic("success");
           }}
+          onSettled={() => setPlay(false)}
         />
         {(!play || ready) && !reducedMotion() ? (
           <button
@@ -493,7 +503,7 @@ function BookPage({ match, me, them, names, onClose }) {
     <div className="fold__page" role="dialog" aria-modal="true" aria-label="a monster" onClick={(event) => event.target === event.currentTarget && onClose()}>
       <div className="fold__page-card">
         <div className="fold__paper-wrap">
-          <Unfold parts={match.view.parts} play={play} playKey={playKey} onDone={() => setPlay(false)} />
+          <Unfold parts={match.view.parts} play={play} playKey={playKey} onSettled={() => setPlay(false)} />
           {!play && !reducedMotion() && (
             <button
               type="button"

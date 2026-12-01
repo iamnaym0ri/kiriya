@@ -205,14 +205,11 @@ export default {
   kind: "fun",
   title: "doodle post",
   best: "high",
-  // The one who didn't draw the last doodle of the last run starts this one (so a give-up hands
-  // the pencil over); the very first run starts with the engine's `first`.
-  setup({ first, starter = first, rng, previous = null }) {
-    const lastDrawer = previous?.state?.drawer;
+  setup({ first, starter = first, rng }) {
     return {
       starter,
       moves: 0,
-      drawer: lastDrawer === "kiriya" || lastDrawer === "admin" ? other(lastDrawer) : first,
+      drawer: first,
       phase: "pick",
       round: 1,
       points: 0,
@@ -230,6 +227,13 @@ export default {
     };
   },
   turn: (state) => (state.phase === "guess" ? guesserOf(state) : state.phase === "over" ? null : state.drawer),
+  // The next run starts with whoever didn't draw last (a give-up hands the pencil over; a run
+  // stopped while picking starts with the one who was about to draw). The engine passes it as `first`.
+  nextFirst(state, row) {
+    const last = state.phase === "pick" ? state.rounds?.at(-1)?.by : state.drawer;
+    if (last === "kiriya" || last === "admin") return other(last);
+    return row?.first ?? state.drawer;
+  },
   move(state, context) {
     const outcome = step(state, context);
     // Counted so the very first move (which carries the "wants to play" invite) can be told apart.

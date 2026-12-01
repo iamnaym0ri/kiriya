@@ -299,13 +299,23 @@ test("Giving up ends the run: the word is shown, the points stay", () => {
 });
 
 test("The next run starts with the one who didn't draw last", () => {
-  for (const lastDrawer of ["kiriya", "admin"]) {
-    const previous = { first: "kiriya", state: { drawer: lastDrawer }, result: { won: true, score: 2 } };
-    const state = rules.setup({ first: lastDrawer, starter: "kiriya", rng: seeded(3), previous });
-    assert.equal(state.drawer, lastDrawer === "kiriya" ? "admin" : "kiriya");
-  }
-  assert.equal(rules.setup({ first: "admin", rng: seeded(3), previous: null }).drawer, "admin");
-  assert.equal(rules.setup({ first: "admin", rng: seeded(3), previous: { state: {} } }).drawer, "admin");
+  const row = { first: "kiriya" };
+  let state = rules.setup({ first: "kiriya", rng: seeded(3) });
+  assert.equal(rules.nextFirst(state, row), "kiriya", "stopped before anything was drawn: the same one starts");
+  state = play(state, "kiriya", { type: "pick", choice: 0 }).state;
+  assert.equal(rules.nextFirst(state, row), "admin", "she's drawing: he starts next");
+  const word = state.secret.word;
+  state = play(state, "kiriya", { type: "draw", strokes: doodle() }).state;
+  assert.equal(rules.nextFirst(state, row), "admin");
+  state = play(state, "admin", { type: "guess", guess: word }).state;
+  // Stopped right after the right guess (he's picking, hasn't drawn): he starts the next run.
+  assert.equal(state.phase, "pick");
+  assert.equal(rules.nextFirst(state, row), "admin", "the one about to draw, not the one who just drew");
+  state = play(state, "admin", { type: "pick", choice: 0 }).state;
+  state = play(state, "admin", { type: "draw", strokes: doodle() }).state;
+  const { state: over } = play(state, "kiriya", { type: "pass" });
+  assert.equal(rules.nextFirst(over, row), "kiriya", "a give-up hands the pencil over");
+  assert.equal(rules.setup({ first: "admin", rng: seeded(4) }).drawer, "admin", "setup draws with the engine's first");
 });
 
 test("Ending from the menu keeps the run's points", () => {

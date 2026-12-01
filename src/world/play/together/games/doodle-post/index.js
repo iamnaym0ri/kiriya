@@ -21,9 +21,8 @@ function ending(duo) {
   const result = duo.result;
   if (!result) return null;
   const score = result.score ?? 0;
-  const doodles = result.rounds ?? 0;
-  if (!score) return "a little run ♡";
-  return `${score} ♡ together · ${doodles} ${doodles === 1 ? "doodle" : "doodles"}`;
+  // How many were guessed is on the board below; the headline keeps to the hearts.
+  return score ? `${score} ♡ together` : "a little run ♡";
 }
 
 export default {
@@ -32,7 +31,7 @@ export default {
   mode: "turns",
   order: 10,
   title: "doodle post",
-  blurb: "you draw, they guess ✎",
+  blurb: "you draw, they guess\u00a0✎",
   how: [
     "pick a word and draw it with a tiny kit",
     "they watch it replay, stroke by stroke, then spell it from the letters",

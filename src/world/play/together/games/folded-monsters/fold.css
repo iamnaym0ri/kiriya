@@ -272,6 +272,10 @@
   font-size: 14px;
   font-weight: 500;
 }
+.fold__wait {
+  justify-content: flex-start;
+  padding-top: clamp(8px, 5cqh, 32px);
+}
 .fold__wait .fold__book-button {
   margin-top: 6px;
 }
@@ -292,7 +296,10 @@
   justify-content: flex-end;
 }
 .fold__reveal:has(.fold__name input:focus) .fold__paper-wrap {
-  display: none;
+  /* out of the way but still there: hiding it outright would restart its animations */
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
 }
 .fold__reveal:has(.fold__name input:focus) .fold__name {
   grid-template-columns: 76px minmax(0, 1fr);
