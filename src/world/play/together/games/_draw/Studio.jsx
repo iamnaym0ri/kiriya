@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { inkUsed } from "../../../../../../shared/duo/drawing.js";
 import { haptic } from "../../../../../lib/native.js";
-import Kit from "./Kit.jsx";
+import Kit, { InkLevel } from "./Kit.jsx";
 import Pad from "./Pad.jsx";
 import { dropDraft, loadDraft, saveDraft } from "./draft.js";
 
@@ -58,13 +58,13 @@ export default function Studio({ draftKey, height, limits, header = null, above 
           label={label}
         >
           {overlay}
+          <InkLevel level={level} />
         </Pad>
       </div>
       <Kit
         ink={ink}
         size={size}
         eraser={eraser}
-        level={level}
         canUndo={strokes.length > 0}
         disabled={sending}
         onInk={(value) => {

@@ -14,7 +14,12 @@ import "./doodle.css";
 // the run and shows the little gallery of everything you drew together.
 
 const pointsOf = (tier) => TIERS.find((each) => each.id === tier)?.points ?? 1;
-const ordinal = (n) => (n === 1 ? "first" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`);
+/** "an easy", "a medium", "a hard". */
+const aTier = (tier) => TIERS.find((each) => each.id === tier)?.a ?? "a";
+const ordinal = (n) => {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  return `${n}${teen ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+};
 /** Replays this phone has already played (so reopening the game doesn't replay it again). */
 const watched = new Set();
 
@@ -60,7 +65,7 @@ function useAnnouncements({ view, me, names, them, done, result }) {
       const got = last?.guessedBy ? `${last.guessedBy === me ? "you" : name} got ${last.word}, plus ${last.points}. ` : "";
       line = got + (drawer ? "your turn to draw: pick one of three words" : `${name} is picking a word`);
     } else if (view.phase === "draw") {
-      line = drawer ? `draw ${view.word}, then send it` : `${name} is drawing a ${view.tier} word`;
+      line = drawer ? `draw ${view.word}, then send it` : `${name} is drawing ${aTier(view.tier)} word`;
     } else if (view.triesCount > 0) {
       const guess = view.tries?.at(-1);
       line = drawer ? `${name} guessed ${guess}, not quite` : `not ${guess}, try again`;
@@ -199,7 +204,7 @@ function DrawTurn({ duo }) {
         send("ink", inkMessage(r, after));
       }}
       onLive={({ stroke }) => send("ink", inkMessage(r, strokes.current, stroke))}
-      onFull={() => duo.showError("this page is full of ink ♡ undo a little, or send it")}
+      onFull={() => duo.showError("out of ink ♡ undo a little, or send it")}
     />
   );
 }
@@ -251,7 +256,7 @@ function Waiting({ duo }) {
       ) : (
         <Envelope />
       )}
-      <p className="doodle__wait-line">{view.phase === "pick" ? `${name} is picking a word…` : `${name} is drawing a ${view.tier} word ✎`}</p>
+      <p className="doodle__wait-line">{view.phase === "pick" ? `${name} is picking a word…` : `${name} is drawing ${aTier(view.tier)} word ✎`}</p>
       <p className="doodle__wait-sub">{here ? "you’ll see it the moment it’s posted ♡" : "you’ll get a notification when it’s posted ♡"}</p>
     </div>
   );
@@ -343,7 +348,7 @@ function Guess({ duo }) {
           </button>
         )}
       </Sketch>
-      <div className="doodle__blanks" data-shake={shake || undefined} aria-label={`${total} letters`} data-size={total > 8 ? "small" : undefined}>
+      <div className="doodle__blanks" role="group" data-shake={shake || undefined} aria-label={`${total} letters: ${filled.map((index) => bank[index]).join(" ") || "empty"}`} data-size={total > 8 ? "small" : undefined}>
         {groups.map((group, g) => (
           <span className="doodle__word" key={g}>
             {group.map((slot) => (
@@ -550,7 +555,7 @@ function Viewer({ round, names, me, onClose }) {
           <strong>“{round.word}”</strong> by {round.by === me ? "you" : names[round.by]}
           {round.guessed ? ` · guessed ${round.tries > 1 ? `on the ${ordinal(round.tries)} try` : "first try"}` : " · the one that got away"}
         </p>
-        <button type="button" className="duo-button" onClick={onClose}>
+        <button type="button" className="duo-button doodle__ask-button" onClick={onClose}>
           close
         </button>
       </div>

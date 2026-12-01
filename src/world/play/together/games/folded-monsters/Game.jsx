@@ -119,18 +119,15 @@ function DrawPart({ duo }) {
       }
       overlay={
         !last && (
-          <>
-            <span className="fold__band" style={{ top: `${FOLD_AT}%` }} aria-hidden="true" />
-            <span className="fold__line" style={{ top: `${FOLD_AT}%` }} aria-hidden="true">
-              <span>{names[them]} sees below here ✂</span>
-            </span>
-          </>
+          <span className="fold__line" style={{ top: `${FOLD_AT}%` }} aria-hidden="true">
+            <span>{names[them]} sees below here ✂</span>
+          </span>
         )
       }
       sendLabel={last ? "unfold ✨" : "fold & pass ✂"}
       sending={pending}
       onSend={onSend}
-      onFull={() => duo.showError("this part is full of ink ♡ undo a little, or send it")}
+      onFull={() => duo.showError(`out of ink ♡ undo a little, or ${last ? "unfold it" : "fold it over"}`)}
     />
   );
 }
@@ -345,7 +342,7 @@ function Reveal({ duo, onBook }) {
             haptic("success");
           }}
         />
-        {!play || ready ? (
+        {(!play || ready) && !reducedMotion() ? (
           <button
             type="button"
             className="fold__refold"
@@ -477,7 +474,7 @@ function BookPage({ match, me, them, names, onClose }) {
           {PARTS.map((part, index) => `${part} by ${whoLabel(order[index], me, names)}`).join(" · ")}
           {match.finishedAt ? ` · ${day.format(new Date(match.finishedAt))}` : ""}
         </p>
-        <button type="button" className="duo-button" onClick={onClose}>
+        <button type="button" className="duo-button fold__close" onClick={onClose}>
           close
         </button>
       </div>

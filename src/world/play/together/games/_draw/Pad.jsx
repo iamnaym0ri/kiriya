@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
-import { MARGIN, WIDTH, decodeStroke, encodeStroke, inkUsed, simplify } from "../../../../../../shared/duo/drawing.js";
+import { MARGIN, WIDTH, decodeStroke, encodeStroke, inkUsed, isEraser, simplify, widthOf } from "../../../../../../shared/duo/drawing.js";
 import { fitCanvas, paintAll, paintStroke } from "./ink.js";
 import "./draw.css";
 
@@ -13,15 +13,18 @@ const LIVE_MS = 100;
 /**
  * The drawing surface for the play-together drawing games. One finger draws (a second is ignored);
  * strokes are recorded straight into the compact form the server keeps (shared/duo/drawing.js), so
- * what you see is exactly what the other phone replays. Finished strokes live on an offscreen layer:
- * each frame copies it and paints only the stroke in progress, so a full page draws as smoothly as an
- * empty one. `ref` gets { undo(), strokes() }.
+ * what you see is exactly what the other phone replays. Two canvases: the dry page holds finished
+ * strokes (painted once each), and a wet layer on top holds only the stroke in progress, cleared and
+ * repainted each frame, so a full page draws as smoothly as an empty one. The eraser rubs the dry
+ * page directly as the finger moves. `ref` gets { undo(), strokes() }.
  */
 export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, disabled = false, initial = null, limits, onChange, onLive, onFull, label = "drawing paper", above = null, children, ref }) {
   const wrap = useRef(null);
   const canvas = useRef(null);
+  const wet = useRef(null);
   const strokes = useRef(initial ? [...initial] : []);
-  const layer = useRef({ canvas: null, count: -1 });
+  /** How many strokes the dry page shows (-1: paint it all again). */
+  const dry = useRef(-1);
   const scale = useRef(1);
   const active = useRef(null);
   const frame = useRef(0);
@@ -34,32 +37,39 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
   const paint = useCallback(() => {
     frame.current = 0;
     const node = canvas.current;
-    if (!node?.width) return;
-    const done = layer.current;
-    if (!done.canvas) done.canvas = document.createElement("canvas");
-    const back = done.canvas;
-    if (back.width !== node.width || back.height !== node.height) {
-      back.width = node.width;
-      back.height = node.height;
-      done.count = -1;
-    }
+    const top = wet.current;
+    if (!node?.width || !top?.width) return;
+    const s = scale.current;
     const all = strokes.current;
-    const bctx = back.getContext("2d");
-    if (done.count < 0 || done.count > all.length) paintAll(bctx, all, scale.current);
-    else if (done.count < all.length) {
-      bctx.setTransform(scale.current, 0, 0, scale.current, 0, 0);
-      for (let i = done.count; i < all.length; i += 1) paintStroke(bctx, decodeStroke(all[i]));
-    }
-    done.count = all.length;
     const ctx = node.getContext("2d");
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, node.width, node.height);
-    ctx.drawImage(back, 0, 0);
     const now = active.current;
-    if (now) {
-      ctx.setTransform(scale.current, 0, 0, scale.current, 0, 0);
-      paintStroke(ctx, { kit: now.kit, points: now.points });
+    if (dry.current < 0 || dry.current > all.length) {
+      paintAll(ctx, all, s);
+      // A rubbing-out in progress is part of the page too: it's applied again below.
+      if (now) now.erased = 0;
+    } else if (dry.current < all.length) {
+      ctx.setTransform(s, 0, 0, s, 0, 0);
+      for (let i = dry.current; i < all.length; i += 1) paintStroke(ctx, decodeStroke(all[i]));
     }
+    dry.current = all.length;
+    const tctx = top.getContext("2d");
+    tctx.setTransform(1, 0, 0, 1, 0, 0);
+    tctx.clearRect(0, 0, top.width, top.height);
+    if (!now) return;
+    tctx.setTransform(s, 0, 0, s, 0, 0);
+    if (isEraser(now.kit)) {
+      // Rubbing out the same spot twice changes nothing, so the new bit goes straight on the page.
+      ctx.setTransform(s, 0, 0, s, 0, 0);
+      paintStroke(ctx, { kit: now.kit, points: now.points.slice(Math.max(0, now.erased - 1)) });
+      now.erased = now.points.length;
+      // A soft ring shows the eraser's size under the finger.
+      const [x, y] = now.tip ?? now.points.at(-1);
+      tctx.beginPath();
+      tctx.arc(x, y, widthOf(now.kit) / 2, 0, Math.PI * 2);
+      tctx.lineWidth = 3;
+      tctx.strokeStyle = "rgb(84 56 95 / 0.35)";
+      tctx.stroke();
+    } else paintStroke(tctx, { kit: now.kit, points: now.points });
   }, []);
   const schedule = useCallback(() => {
     if (!frame.current) frame.current = requestAnimationFrame(paint);
@@ -69,9 +79,10 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
     const node = wrap.current;
     const fit = () => {
       const width = node.getBoundingClientRect().width;
-      if (!width || !canvas.current) return;
+      if (!width || !canvas.current || !wet.current) return;
       scale.current = fitCanvas(canvas.current, width, height);
-      layer.current.count = -1;
+      fitCanvas(wet.current, width, height);
+      dry.current = -1;
       paint();
     };
     fit();
@@ -83,12 +94,6 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
       frame.current = 0;
     };
   }, [height, paint]);
-  useEffect(
-    () => () => {
-      if (layer.current.canvas) layer.current.canvas.width = layer.current.canvas.height = 0;
-    },
-    [],
-  );
 
   const changed = () => {
     schedule();
@@ -100,7 +105,7 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
     undo() {
       if (active.current || !strokes.current.length) return;
       strokes.current = strokes.current.slice(0, -1);
-      layer.current.count = -1;
+      dry.current = -1;
       changed();
     },
   }));
@@ -117,14 +122,25 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
     const { ink: colour, size: thick, eraser: rubbing } = tool.current;
     return (rubbing ? 6 : colour) * 2 + (thick ? 1 : 0);
   };
+  // The stroke in progress, to a watching phone: at most every LIVE_MS, always ending with the latest.
+  const liveTimer = useRef(0);
   const live = (force = false) => {
     const now = active.current;
     if (!now || !handlers.current.onLive) return;
-    const t = performance.now();
-    if (!force && t - now.sent < LIVE_MS) return;
-    now.sent = t;
+    const wait = LIVE_MS - (performance.now() - now.sent);
+    if (!force && wait > 0) {
+      if (!liveTimer.current) liveTimer.current = setTimeout(() => {
+        liveTimer.current = 0;
+        live(true);
+      }, wait);
+      return;
+    }
+    clearTimeout(liveTimer.current);
+    liveTimer.current = 0;
+    now.sent = performance.now();
     handlers.current.onLive({ index: strokes.current.length, stroke: encodeStroke({ ink: now.kit >> 1, size: now.kit & 1, gapMs: now.gapMs, points: now.points }) });
   };
+  useEffect(() => () => clearTimeout(liveTimer.current), []);
 
   function down(event) {
     if (disabled || active.current || (event.pointerType === "mouse" && event.button !== 0)) return;
@@ -144,6 +160,7 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
       points: [[point[0], point[1], 0]],
       tip: null,
       sent: 0,
+      erased: 0,
     };
     schedule();
     live(true);
@@ -169,6 +186,8 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
     const now = active.current;
     if (!now || event.pointerId !== now.id) return;
     active.current = null;
+    clearTimeout(liveTimer.current);
+    liveTimer.current = 0;
     // Keep where the finger actually lifted, then drop the points a straight line already covers.
     if (now.tip) {
       const [lx, ly] = now.points.at(-1);
@@ -177,6 +196,8 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
     const stroke = encodeStroke({ ink: now.kit >> 1, size: now.kit & 1, gapMs: now.gapMs, points: simplify(now.points, TOLERANCE) });
     const next = [...strokes.current, stroke];
     if (inkUsed(next, limits) > 1) {
+      // Not kept: the page goes back to how it was (an eraser may already have rubbed it).
+      dry.current = -1;
       schedule();
       handlers.current.onLive?.({ index: strokes.current.length, stroke: null });
       handlers.current.onFull?.();
@@ -202,6 +223,7 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
       {above}
       <div ref={wrap} className="ink-page ink-pad" data-disabled={disabled || undefined} style={{ aspectRatio: `1000 / ${height}`, "--dots-h": `${5000 / height}%` }}>
         <canvas ref={canvas} className="ink-page__canvas" role="img" aria-label={label} />
+        <canvas ref={wet} className="ink-page__canvas ink-page__wet" aria-hidden="true" />
         {children}
       </div>
     </div>

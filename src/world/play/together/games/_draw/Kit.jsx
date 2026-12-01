@@ -3,7 +3,7 @@ import "./draw.css";
 
 // The small drawing kit both drawing games share (a small kit evens out skill): six inks, an
 // eraser, thin or thick, undo, and the game's own send button at the end of the row. Every button
-// is at least 44 pt.
+// is at least 44 pt. (How much ink is left shows on the paper itself: InkLevel.)
 
 function EraserIcon() {
   return (
@@ -27,7 +27,7 @@ function UndoIcon() {
   );
 }
 
-export default function Kit({ ink, size, eraser, onInk, onSize, onEraser, onUndo, canUndo, level = 0, action = null, disabled = false }) {
+export default function Kit({ ink, size, eraser, onInk, onSize, onEraser, onUndo, canUndo, action = null, disabled = false }) {
   const colour = INKS[ink];
   return (
     <div className="ink-kit" data-disabled={disabled || undefined}>
@@ -63,14 +63,21 @@ export default function Kit({ ink, size, eraser, onInk, onSize, onEraser, onUndo
           <UndoIcon />
           undo
         </button>
-        {level >= 0.6 && (
-          <span className="ink-kit__level" role="meter" aria-label="ink left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((1 - Math.min(1, level)) * 100)} data-low={level >= 0.9 || undefined}>
-            <span style={{ "--left": `${Math.max(0, 1 - level) * 100}%` }} />
-          </span>
-        )}
         <span className="ink-kit__spacer" />
         {action}
       </div>
     </div>
+  );
+}
+
+/** A slim gauge along the bottom of the paper once a drawing is getting big (from 60% of the limit). */
+export function InkLevel({ level }) {
+  if (level < 0.6) return null;
+  const left = Math.max(0, 1 - level);
+  return (
+    <span className="ink-level" data-low={level >= 0.9 || undefined} role="meter" aria-label="ink left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(left * 100)}>
+      {level >= 0.9 && <span className="ink-level__note">{left >= 0.04 ? "almost out of ink ♡" : "out of ink ♡"}</span>}
+      <span className="ink-level__bar" style={{ "--left": `${left * 100}%` }} />
+    </span>
   );
 }

@@ -285,6 +285,8 @@
 .unfold .ink-page {
   border-radius: 0;
   box-shadow: none;
+  /* 15 dots across: the whole creature is small, so a sparser grid */
+  background-size: 6.667% calc(var(--dots-h, 5%) * 1.3333);
 }
 .unfold__flat,
 .unfold__face,
@@ -674,6 +676,9 @@
   border-radius: 24px;
   background: var(--theme-paper, #fff9fd);
   box-shadow: 0 12px 40px rgb(40 24 50 / 0.25);
+}
+.fold__close {
+  min-height: 44px;
 }
 .fold__page-card .unfold {
   --w: min(100cqw - 140px, (100cqh - 250px) / 2.25, 240px);

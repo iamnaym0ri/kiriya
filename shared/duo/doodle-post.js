@@ -16,9 +16,9 @@ const TRIES_KEPT = 24;
 const LONGEST_DRAW_MS = 60 * 60_000;
 
 export const TIERS = [
-  { id: "easy", points: 1 },
-  { id: "medium", points: 2 },
-  { id: "hard", points: 3 },
+  { id: "easy", points: 1, a: "an easy" },
+  { id: "medium", points: 2, a: "a medium" },
+  { id: "hard", points: 3, a: "a hard" },
 ];
 
 // Our own list, written for the two of them: things you can draw in a minute, cute where possible.
@@ -264,7 +264,7 @@ export default {
     // Just posted (not a wrong guess, not a new round): the one push that matters.
     if (state.phase === "guess" && by === state.drawer && to === guesserOf(state) && state.triesCount === 0) {
       const tier = tierOf(state.tier);
-      return { title: `${from} sent you a doodle ✎`, body: `a ${tier.id} one (${tier.points} ♡), can you guess it?` };
+      return { title: `${from} sent you a doodle ✎`, body: `${tier.a} one (${tier.points} ♡), can you guess it?` };
     }
     return undefined;
   },

@@ -26,6 +26,9 @@
   height: 100%;
   touch-action: none;
 }
+.ink-page__wet {
+  pointer-events: none;
+}
 .ink-zone {
   touch-action: none;
   -webkit-user-select: none;
@@ -213,24 +216,45 @@
 .ink-kit__ink:active > span {
   transform: scale(0.92);
 }
-.ink-kit__level {
-  flex: none;
-  position: relative;
-  width: 34px;
-  height: 8px;
+.ink-level {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  pointer-events: none;
+}
+.ink-level__note {
+  padding: 3px 9px;
   border-radius: 99px;
-  background: color-mix(in srgb, var(--theme-soft, #e4d5ec) 80%, transparent);
+  background: rgb(255 255 255 / 0.9);
+  color: #b23a58;
+  font: 600 11.5px/1.3 var(--font-ui);
+  box-shadow: 0 1px 4px rgb(84 56 95 / 0.14);
+}
+.ink-level__bar {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  background: rgb(84 56 95 / 0.1);
   overflow: hidden;
 }
-.ink-kit__level > span {
+.ink-level__bar::after {
+  content: "";
   position: absolute;
   inset: 0 auto 0 0;
   width: var(--left);
   border-radius: inherit;
   background: var(--theme-accent, #785383);
+  opacity: 0.7;
+  transition: width 200ms ease;
 }
-.ink-kit__level[data-low] > span {
+.ink-level[data-low] .ink-level__bar::after {
   background: #ec5f95;
+  opacity: 1;
 }
 .ink-kit__spacer {
   flex: 1;

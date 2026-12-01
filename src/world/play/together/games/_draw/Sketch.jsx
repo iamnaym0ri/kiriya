@@ -46,11 +46,16 @@ export default function Sketch({ strokes, height = 1000, mode = "still", live = 
   );
 }
 
-/** The replay's clock and its tap-to-skip layer, painting onto the Sketch's canvas. */
+/**
+ * The replay's clock, its wet layer and its tap-to-skip button. Finished strokes go onto the
+ * Sketch's own canvas once each; the stroke being drawn (and the pen) on a wet layer on top, cleared
+ * each frame. An eraser being drawn rubs the page itself (rubbing a spot twice changes nothing).
+ */
 function Replay({ canvas, strokes, size, height, playKey, onEnd }) {
   const plan = useMemo(() => timeline(strokes), [strokes]);
   const bar = useRef(null);
-  const state = useRef({ started: 0, cache: null, count: 0, done: false, frame: 0, skip: false });
+  const wet = useRef(null);
+  const state = useRef({ started: 0, count: 0, width: 0, done: false, frame: 0 });
   const endRef = useRef(onEnd);
   endRef.current = onEnd;
   const [finished, setFinished] = useState(false);
@@ -58,52 +63,51 @@ function Replay({ canvas, strokes, size, height, playKey, onEnd }) {
   const paintAt = useCallback(
     (t) => {
       const node = canvas.current;
+      const top = wet.current;
       if (!node) return;
       const run = state.current;
       const scale = fitCanvas(node, size, height);
-      if (!run.cache) run.cache = document.createElement("canvas");
-      const cache = run.cache;
-      if (cache.width !== node.width || cache.height !== node.height) {
-        cache.width = node.width;
-        cache.height = node.height;
+      const ctx = node.getContext("2d");
+      if (run.width !== node.width) {
+        // A new size (or a fresh start) clears the page: paint what's finished again.
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, node.width, node.height);
+        run.width = node.width;
         run.count = 0;
       }
       const { items } = plan;
       let done = 0;
       while (done < items.length && items[done].end <= t) done += 1;
-      const cctx = cache.getContext("2d");
       if (run.count > done) {
-        cctx.setTransform(1, 0, 0, 1, 0, 0);
-        cctx.clearRect(0, 0, cache.width, cache.height);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, node.width, node.height);
         run.count = 0;
       }
-      if (run.count < done) {
-        cctx.setTransform(scale, 0, 0, scale, 0, 0);
-        for (let i = run.count; i < done; i += 1) paintStroke(cctx, items[i].stroke);
-        run.count = done;
-      }
-      const ctx = node.getContext("2d");
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, node.width, node.height);
-      ctx.drawImage(cache, 0, 0);
-      const item = items[done];
-      if (item && item.start <= t) {
-        const { count, tail, tip } = strokeAt(item, t);
-        ctx.setTransform(scale, 0, 0, scale, 0, 0);
-        paintStroke(ctx, item.stroke, count, tail);
-        // The pen: a soft glow in the ink's colour at the tip, so it feels like someone is drawing now.
-        const eraser = item.stroke.eraser;
-        const r = eraser ? 38 : 20;
-        ctx.globalCompositeOperation = "source-over";
-        ctx.beginPath();
-        ctx.arc(tip[0], tip[1], r, 0, Math.PI * 2);
-        ctx.globalAlpha = eraser ? 0.5 : 0.24;
-        ctx.fillStyle = eraser ? "#ffffff" : INKS[item.stroke.ink];
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = 3.5;
-        ctx.strokeStyle = eraser ? "rgb(84 56 95 / 0.4)" : "rgb(255 255 255 / 0.95)";
-        ctx.stroke();
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      for (let i = run.count; i < done; i += 1) paintStroke(ctx, items[i].stroke);
+      run.count = done;
+      if (top) {
+        fitCanvas(top, size, height);
+        const tctx = top.getContext("2d");
+        tctx.setTransform(1, 0, 0, 1, 0, 0);
+        tctx.clearRect(0, 0, top.width, top.height);
+        const item = items[done];
+        if (item && item.start <= t) {
+          const { count, tail, tip } = strokeAt(item, t);
+          const eraser = item.stroke.eraser;
+          tctx.setTransform(scale, 0, 0, scale, 0, 0);
+          paintStroke(eraser ? ctx : tctx, item.stroke, count, tail);
+          // The pen: a soft glow in the ink's colour at the tip, so it feels like someone is drawing now.
+          tctx.beginPath();
+          tctx.arc(tip[0], tip[1], eraser ? 38 : 20, 0, Math.PI * 2);
+          tctx.globalAlpha = eraser ? 0.5 : 0.24;
+          tctx.fillStyle = eraser ? "#ffffff" : INKS[item.stroke.ink];
+          tctx.fill();
+          tctx.globalAlpha = 1;
+          tctx.lineWidth = 3.5;
+          tctx.strokeStyle = eraser ? "rgb(84 56 95 / 0.4)" : "rgb(255 255 255 / 0.95)";
+          tctx.stroke();
+        }
       }
       if (bar.current) bar.current.style.transform = `scaleX(${plan.total ? Math.min(1, t / plan.total) : 1})`;
     },
@@ -125,9 +129,9 @@ function Replay({ canvas, strokes, size, height, playKey, onEnd }) {
     const run = state.current;
     run.done = false;
     run.count = 0;
+    run.width = 0;
     run.started = performance.now();
     setFinished(false);
-    if (run.cache) run.cache.getContext("2d").clearRect(0, 0, run.cache.width, run.cache.height);
     const tick = (now) => {
       const t = now - run.started;
       if (t >= plan.total) {
@@ -146,21 +150,19 @@ function Replay({ canvas, strokes, size, height, playKey, onEnd }) {
     if (state.current.done) paintAt(Infinity);
   }, [size, paintAt]);
 
-  useEffect(() => () => {
-    const cache = state.current.cache;
-    if (cache) cache.width = cache.height = 0;
-  }, []);
-
   if (finished) return null;
   return (
-    <button type="button" className="ink-page__skip" onClick={finish} aria-label="skip to the finished drawing">
-      <span className="ink-page__bar" aria-hidden="true">
-        <span ref={bar} />
-      </span>
-      <span className="ink-page__hint" aria-hidden="true">
-        tap to skip ⏭
-      </span>
-    </button>
+    <>
+      <canvas ref={wet} className="ink-page__canvas ink-page__wet" aria-hidden="true" />
+      <button type="button" className="ink-page__skip" onClick={finish} aria-label="skip to the finished drawing">
+        <span className="ink-page__bar" aria-hidden="true">
+          <span ref={bar} />
+        </span>
+        <span className="ink-page__hint" aria-hidden="true">
+          tap to skip ⏭
+        </span>
+      </button>
+    </>
   );
 }
 
