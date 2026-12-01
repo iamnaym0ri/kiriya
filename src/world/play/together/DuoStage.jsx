@@ -50,7 +50,9 @@ export default function DuoStage({ card, onClose }) {
     if (card) setShown(card);
     else setMenu(false);
   }, [card]);
-  const Game = useMemo(() => (shown ? lazy(shown.load) : null), [shown]);
+  // A board that failed to load its code gets a fresh attempt ("try again" bumps this).
+  const [attempt, setAttempt] = useState(0);
+  const Game = useMemo(() => (shown ? lazy(shown.load) : null), [shown, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <GameSheet
       open={Boolean(card)}
@@ -69,12 +71,12 @@ export default function DuoStage({ card, onClose }) {
         )
       }
     >
-      {shown && <DuoRoom key={shown.id} card={shown} Game={Game} open={Boolean(card)} menu={menu} onMenu={setMenu} />}
+      {shown && <DuoRoom key={shown.id} card={shown} Game={Game} open={Boolean(card)} menu={menu} onMenu={setMenu} onReload={() => setAttempt((n) => n + 1)} />}
     </GameSheet>
   );
 }
 
-function DuoRoom({ card, Game, open, menu, onMenu }) {
+function DuoRoom({ card, Game, open, menu, onMenu, onReload }) {
   const duo = useDuo(card.id, { enabled: open });
   const revealedRoom = useReveal(duo, card);
   // A game may take the headline for a moment (a cheer, "unfolding… ✨"): duo.say(text), duo.say(null).
@@ -102,7 +104,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
     );
   else
     body = (
-      <GameGuard key={duo.match.id} game={card.id} matchId={duo.match.id} version={duo.match.version} onRetry={duo.retry}>
+      <GameGuard key={duo.match.id} game={card.id} matchId={duo.match.id} version={duo.match.version} onRetry={duo.retry} onReload={onReload}>
         <Suspense fallback={<PageLoader />}>
           {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
           <Game duo={room} card={card} />
@@ -125,7 +127,8 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
           </p>
         )}
       </div>
-      {duo.match && <Strip duo={room} card={card} />}
+      {/* A live game may want every pixel mid-race: card.hideStrip(duo) → true. */}
+      {duo.match && !cardSays(card.hideStrip, room) && <Strip duo={room} card={card} />}
       <Burst burst={room.burst} />
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
@@ -141,8 +144,10 @@ class GameGuard extends Component {
     super(props);
     this.state = { broken: false };
   }
-  static getDerivedStateFromError() {
-    return { broken: true };
+  static getDerivedStateFromError(error) {
+    // Its code couldn't be downloaded (the website just after an update): only a reload helps.
+    const missingCode = /Importing a module script failed|dynamically imported module|Loading chunk|error loading dynamically/i.test(String(error?.message ?? error));
+    return { broken: true, missingCode };
   }
   componentDidCatch(error) {
     console.error(`duo game ${this.props.game} broke:`, error);
@@ -168,7 +173,12 @@ class GameGuard extends Component {
           type="button"
           className="duo-button"
           onClick={async () => {
+            if (this.state.missingCode && typeof location !== "undefined" && location.protocol !== "capacitor:") {
+              location.reload();
+              return;
+            }
             await this.props.onRetry?.();
+            this.props.onReload?.();
             this.setState({ broken: false });
           }}
         >
@@ -195,8 +205,11 @@ function useReveal(duo, card) {
   const openedDone = first?.status === "done";
   // Over before it opened, and this phone never saw how it ended: it still deserves its moment.
   const unseenFinish = openedDone && !first.seen;
+  // Over and already seen here: shown quietly at once. Over but unseen: a game that holds its reveal
+  // replays its last moment and reveals when it lands (with the safety timer behind it).
+  const quietlyDone = openedDone && !unseenFinish;
   // Ended early (given up, stopped): nothing is landing, so the result shows at once.
-  const revealed = !duo.done || !card.holdsReveal || openedDone || Boolean(result?.ended) || revealedId === match?.id;
+  const revealed = !duo.done || !card.holdsReveal || quietlyDone || Boolean(result?.ended) || revealedId === match?.id;
 
   // The scores keep their old numbers until the result shows (they'd give the ending away).
   const heldStats = useRef(duo.stats);
@@ -205,7 +218,7 @@ function useReveal(duo, card) {
   const celebrated = useRef(new Set());
   const celebrate = useCallback(
     (origin) => {
-      if (!match || celebrated.current.has(match.id) || (openedDone && !unseenFinish) || !result) return;
+      if (!match || celebrated.current.has(match.id) || quietlyDone || !result) return;
       celebrated.current.add(match.id);
       const coop = card.kind !== "versus";
       // Real wins only: a win handed over by giving up gets no fireworks.
@@ -221,7 +234,7 @@ function useReveal(duo, card) {
         if (!still) setBurst({ key: match.id, origin: origin ?? null, owners: ["kiriya", "admin"], count: 10 });
       } else haptic("light");
     },
-    [match, openedDone, unseenFinish, result, card.kind, me],
+    [match, quietlyDone, result, card.kind, me],
   );
   const reveal = useCallback(
     (origin) => {
@@ -234,11 +247,9 @@ function useReveal(duo, card) {
   // Games without a held reveal (or a game that never calls back): celebrate as the result arrives.
   useEffect(() => {
     if (!duo.done) return undefined;
-    if (openedDone) {
-      if (unseenFinish && duo.fresh) celebrate(null);
-      return undefined;
-    }
-    if (!card.holdsReveal) {
+    if (quietlyDone) return undefined;
+    if (openedDone && !duo.fresh) return undefined;
+    if (!card.holdsReveal || result?.ended) {
       celebrate(null);
       return undefined;
     }
@@ -272,7 +283,7 @@ function Players({ duo, card }) {
       <div className="duo-players__middle" aria-hidden="true">
         {team ? (
           <span className="duo-players__team">
-            {stats?.best != null ? `best ${stats.best} ♡` : "team us ♡"}
+            {stats?.best != null ? `best ${stats.best} ♡` : card.kind === "fun" ? "just us ♡" : "team us ♡"}
           </span>
         ) : (
           <>
@@ -451,9 +462,13 @@ function Strip({ duo, card }) {
             : `${themName} has won ${stats.streak} in a row`
           : null
         : stats?.streak > 1
-          ? `${stats.streak} in a row together ✨`
+          ? card.kind === "team"
+            ? `${stats.streak} wins in a row, together ✨`
+            : `${stats.streak} good ones in a row ✨`
           : null;
-    const line = run ?? (nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
+    // Live games have no turns: no "who goes first", just an invitation.
+    const together = card.mode === "live" || card.mode === "rounds";
+    const line = run ?? cardSays(card.againLine, duo) ?? (together ? "one more? ♡" : nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
         <span className="duo-strip__line duo-strip__line--quiet">{line}</span>
@@ -524,9 +539,7 @@ function useLastGame(duo, card) {
   const [shown, setShown] = useState(null);
   // An ending seen on screen (revealed) counts as seen after a couple of seconds.
   useEffect(() => {
-    if (!match || !duo.done || !duo.revealed) return undefined;
-    const timer = setTimeout(() => markSeen(match.id), 2500);
-    return () => clearTimeout(timer);
+    if (match && duo.done && duo.revealed) markSeen(match.id);
   }, [match?.id, duo.done, duo.revealed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!duo.active || !duo.fresh || !last?.id || !last.result || seenResults().has(last.id)) return undefined;

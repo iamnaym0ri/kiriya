@@ -144,10 +144,23 @@ The frame (`DuoStage.jsx`) already draws:
   - `card.chip(stats)` sets the tile's label once played ("3 monsters ♡").
   - `card.again(duo)` passes options to "again ♡".
   - `card.note(duo)` sets the strip's quiet line on your turn (a tip instead of "no rush ♡").
+  - `card.againLine(duo)` sets the strip's line after a live game ends (default "one more? ♡";
+    live games never say who goes first).
+  - `card.hideStrip(duo)` → true hides the bottom strip (a live race needing every pixel).
   - `duo.say(text)` takes the headline for a moment (a cheer, "unfolding… ✨"). `duo.say(null)`
     gives it back. It resets on every new match.
   - `card.revealWithin` (ms) changes the reveal safety timer.
 - **Typing.** While an input or textarea in the board has focus, the bottom strip hides, so the keyboard has room.
+- **Live games.** These tools are for games played with both of you there:
+  - `presence: true` in the rules gives `move()` and `end()` a `presence` argument: when each of you
+    last said "I'm here" in this game, in ms. Check it with `isHere(presence, role, now)` from kit.js.
+    Use it to refuse live taps or plays while the other one has dropped away, and to judge an early
+    end fairly.
+  - `duo.serverNow()` is the server's clock as this phone estimates it. It's learned from every
+    answer (reads, heartbeats, moves and refusals carry `serverNow`), keeping the shortest round trip.
+  - `duo.pulse()` is a cheap "anything new?" (`GET /me/duo/games/:game/pulse`). It never stacks up
+    on a slow network and fetches the whole game only when the version moved. Use it for quicker
+    polling during live moments, never `retry()`.
 - **Safety net.** A board that throws is caught by `GameGuard`: "something went wobbly on this board
   ♡" with "try again". It also clears `kiriya-duo-draft:*` and `kiriya-duo:<game>:*` from
   localStorage, so keep anything a game saves on the phone under those prefixes.

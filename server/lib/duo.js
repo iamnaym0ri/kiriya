@@ -114,7 +114,30 @@ export async function setHere(db, role, game, { now = new Date() } = {}) {
     const [row] = await db.select({ id: schema.duoMatches.id, version: schema.duoMatches.version }).from(schema.duoMatches).where(and(eq(schema.duoMatches.game, game), eq(schema.duoMatches.status, "active")));
     live = row ?? null;
   }
-  return { them: theirPresence(all, role, game, now.getTime()), live };
+  return { them: theirPresence(all, role, game, now.getTime()), live, serverNow: now.getTime() };
+}
+
+/**
+ * A cheap "has anything changed?" for an open game: the live match's id and version, the other
+ * one's presence and the server's clock. The phone fetches the whole game only when the version moves.
+ */
+export async function duoPulse(db, role, game, { now = new Date() } = {}) {
+  mustRules(game);
+  const m = schema.duoMatches;
+  const [row] = await db.select({ id: m.id, version: m.version, status: m.status }).from(m).where(and(eq(m.game, game), eq(m.status, "active")));
+  return { live: row ? { id: row.id, version: row.version } : null, them: theirPresence(await readHere(db), role, game, now.getTime()), serverNow: now.getTime() };
+}
+
+/**
+ * For live games (`rules.presence: true`): when each of them last said "I'm here" in this game, in
+ * ms (null if not here in it). Rules can refuse a tap while the other one has dropped away, or
+ * judge an early end fairly.
+ */
+async function presenceFor(db, rules, game) {
+  if (!rules.presence) return undefined;
+  const all = await readHere(db);
+  const at = (entry) => (entry?.game === game ? Date.parse(entry.at) : null);
+  return { kiriya: at(all.kiriya), admin: at(all.admin) };
 }
 
 // ---------- scores ----------
@@ -223,6 +246,7 @@ export async function duoGame(db, role, game, { now = new Date(), preview = fals
     them: theirPresence(await readHere(db), role, game, now.getTime()),
     names: await names(db),
     live: ablyConfigured(),
+    serverNow: now.getTime(),
   };
 }
 
@@ -370,7 +394,7 @@ export async function moveDuo(db, role, id, input = {}, { now = new Date(), rng 
     if (input?.version !== row.version && !rules.concurrent) throw fail("the board changed, have a look ♡", 409, { match: await latest() });
     let outcome;
     try {
-      outcome = rules.move(row.state, { role, move: input?.move ?? null, rng, now: now.getTime() });
+      outcome = rules.move(row.state, { role, move: input?.move ?? null, rng, now: now.getTime(), presence: await presenceFor(db, rules, row.game) });
     } catch (error) {
       if (error instanceof DuoMoveError) throw fail(error.message, error.status ?? 400, { match: shape(row, role, rules) });
       throw error;
@@ -429,7 +453,7 @@ export async function endDuo(db, role, id, { now = new Date(), send = sendToSubs
     const rules = mustRules(row.game);
     if (row.status !== "active") return shape(row, role, rules);
     const untouched = row.version === 0;
-    const scored = rules.end?.(row.state, { role }) ?? {};
+    const scored = rules.end?.(row.state, { role, now: now.getTime(), presence: await presenceFor(db, rules, row.game) }) ?? {};
     const result = untouched
       ? { winner: null, ended: "abandoned", coop: rules.kind !== "versus" }
       : rules.kind === "versus"

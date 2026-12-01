@@ -159,9 +159,10 @@
   --shelf-ink: #3f6f9e;
 }
 .duo-tile__chip {
+  /* Top-right, so it never covers the game's picture. */
   position: absolute;
+  top: 8px;
   right: 8px;
-  bottom: 8px;
   max-width: calc(100% - 16px);
   padding: 3px 9px;
   border-radius: 99px;
