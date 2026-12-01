@@ -85,12 +85,21 @@ async function readHere(db) {
   for (const row of rows) for (const role of ROLES) if (row.key === HERE_KEY[role]) out[role] = row.value;
   return out;
 }
-const hereIn = (entry, game, now) => Boolean(entry?.game && entry.game === game && now - Date.parse(entry.at) < HERE_MS);
-/** Where the other one is in play together right now: { game, here } (game null when away). */
+const hereIn = (entry, game, now, window = HERE_MS) => Boolean(entry?.game && entry.game === game && now - Date.parse(entry.at) < window);
+/** Live games (`rules.presence`) count "here" over the same window their rules do (kit.js isHere). */
+const LIVE_HERE_MS = 20_000;
+/**
+ * Where the other one is in play together right now: { game, here } (game null when away). For a
+ * live game, `here` uses the rules' window, and `seenAt` says when they were last in it at all
+ * (across a step away), so the screen judges "gone" the way the rules' end() does.
+ */
 function theirPresence(all, role, game, now) {
   const entry = all[other(role)];
   const fresh = Boolean(entry?.game) && now - Date.parse(entry.at) < HERE_MS;
-  return { game: fresh ? entry.game : null, here: hereIn(entry, game, now) };
+  const live = Boolean(game && DUO_RULES[game]?.presence);
+  if (!live) return { game: fresh ? entry.game : null, here: hereIn(entry, game, now) };
+  const seenAt = entry?.game === game ? Date.parse(entry.at) : entry?.was === game && entry.wasAt ? Date.parse(entry.wasAt) : null;
+  return { game: fresh ? entry.game : null, here: hereIn(entry, game, now, LIVE_HERE_MS), seenAt };
 }
 
 /**
@@ -488,7 +497,8 @@ export async function endDuo(db, role, id, { now = new Date(), send = sendToSubs
     if (!saved) continue;
     await after(async () => {
       await publish("duo", { game: row.game, id, version: saved.version, turn: null, status: "done", by: role, what: "end" }, DUO_CHANNEL);
-      if (untouched) return;
+      // (Nor does one the rules call abandoned: nobody really played yet.)
+      if (untouched || result.ended === "abandoned") return;
       const who = await names(db);
       const to = other(role);
       await tell(db, { to, row: saved, gap: 0, title: rules.title, body: endingLine(result, to, who[role], who[to]), send, now });

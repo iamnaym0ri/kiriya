@@ -376,7 +376,12 @@ function Headline({ duo, card, override }) {
 
 /** Before the first match: what it is, how to play, any options, and the start button. */
 function Lobby({ duo, card }) {
-  const [options, setOptions] = useState(() => Object.fromEntries((card.options ?? []).map((option) => [option.id, option.default ?? option.choices[0]?.value])));
+  // An option's default may follow the moment (`default: (duo) => …`, e.g. "race" while they're
+  // here) until this person picks one themselves.
+  const [picked, setPicked] = useState({});
+  const options = Object.fromEntries(
+    (card.options ?? []).map((option) => [option.id, Object.hasOwn(picked, option.id) ? picked[option.id] : typeof option.default === "function" ? option.default(duo) : (option.default ?? option.choices[0]?.value)]),
+  );
   const Icon = card.Icon;
   const themName = duo.names[duo.them] ?? "them";
   const label = card.kind === "versus" ? `challenge ${themName}` : card.kind === "team" ? "start together ♡" : "let’s play ♡";
@@ -406,7 +411,7 @@ function Lobby({ duo, card }) {
                 role="radio"
                 aria-checked={options[option.id] === choice.value}
                 className="duo-choice__pill"
-                onClick={() => setOptions((now) => ({ ...now, [option.id]: choice.value }))}
+                onClick={() => setPicked((now) => ({ ...now, [option.id]: choice.value }))}
               >
                 {choice.label}
               </button>
@@ -417,7 +422,7 @@ function Lobby({ duo, card }) {
       <button type="button" className="duo-button duo-button--big" disabled={duo.pending} onClick={() => duo.start(card.options?.length ? options : undefined)}>
         {label}
       </button>
-      <p className="duo-lobby__note">{card.mode === "live" ? `best when you’re both here ♡ ${themName} gets a little ping` : `no rush ♡ ${themName} gets a little ping`}</p>
+      <p className="duo-lobby__note">{card.lobbyNote?.(duo, options) ?? (card.mode === "live" ? `best when you’re both here ♡ ${themName} gets a little ping` : `no rush ♡ ${themName} gets a little ping`)}</p>
       {duo.error && (
         <p className="duo-lobby__error" role="alert">
           {duo.error}
@@ -617,6 +622,8 @@ function Menu({ duo, card, onClose }) {
   }, []);
   const themName = duo.names[duo.them] ?? "them";
   const versus = card.kind === "versus";
+  // A game may say what ending means right now (`endText: (duo) => ({ label, confirm })`).
+  const custom = duo.active ? card.endText?.(duo) : null;
   useEffect(() => {
     // Escape closes the menu only, not the game behind it (GameSheet listens on the document too).
     const onKey = (event) => {
@@ -640,7 +647,7 @@ function Menu({ duo, card, onClose }) {
         )}
         {confirming ? (
           <div className="duo-menu__confirm">
-            <span>{duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "end this round for both of you?"}</span>
+            <span>{custom?.confirm ?? (duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "end this round for both of you?")}</span>
             <button type="button" className="duo-button" onClick={onClose}>
               no, keep playing ♡
             </button>
@@ -652,7 +659,7 @@ function Menu({ duo, card, onClose }) {
                 onClose();
               }}
             >
-              {duo.match?.version === 0 ? "yes, cancel it" : versus ? `yes, ${themName} wins this one` : "yes, end it"}
+              {custom ? "yes, end it" : duo.match?.version === 0 ? "yes, cancel it" : versus ? `yes, ${themName} wins this one` : "yes, end it"}
             </button>
           </div>
         ) : (
@@ -662,7 +669,7 @@ function Menu({ duo, card, onClose }) {
             </button>
             {duo.active && (
               <button type="button" className="duo-text-button" onClick={() => setConfirming(true)}>
-                {duo.match?.version === 0 ? "cancel this game" : versus ? `let ${themName} have this one` : "end this round"}
+                {custom?.label ?? (duo.match?.version === 0 ? "cancel this game" : versus ? `let ${themName} have this one` : "end this round")}
               </button>
             )}
           </>
