@@ -6,7 +6,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomBytes } from "node:crypto";
 import rules, {
+  CLAIM_SLACK_MS,
   COUNTDOWN_MS,
+  GRACE_MS,
+  STALE_RUN_MS,
+  claimFor,
   DECK,
   DECK_SIZE,
   FREEZE_MS,
@@ -25,8 +29,10 @@ import { DuoMoveError } from "../shared/duo/kit.js";
 const T0 = 1_800_000_000_000;
 const names = { kiriya: "Kiriya", admin: "Josh" };
 const start = (mode = "race", seed = 7) => rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(seed), now: T0, options: { mode } });
-const play = (state, role, move, now) => rules.move(state, { role, move, rng: seeded(1), now });
-const refused = (fn, pattern) =>
+const play = (state, role, move, now, presence) => rules.move(state, { role, move, rng: seeded(1), now, presence });
+/** Both phones' heartbeats `ago` ms before `now` (live checks). */
+const hereAt = (now, { kiriya = 0, admin = 0 } = {}) => ({ kiriya: kiriya == null ? null : now - kiriya, admin: admin == null ? null : now - admin });
+const refused = (fn, pattern, _why) =>
   assert.throws(fn, (error) => {
     assert.ok(error instanceof DuoMoveError, `expected a refusal, got ${error}`);
     if (pattern) assert.match(error.message, pattern);
@@ -89,7 +95,7 @@ test("Race setup: three different cards out, 14 more face down, nothing secret i
   const state = start("race");
   assert.equal(state.mode, "race");
   assert.equal(state.phase, "waiting");
-  assert.equal(rules.turn(state), "both");
+  assert.equal(rules.turn(state), "admin", "it's on the one who was invited to come in");
   const out = [state.hands.kiriya, state.hands.admin, state.centre];
   assert.equal(new Set(out).size, 3);
   assert.equal(state.secret.pile.length, RACE_CARDS - 1);
@@ -167,7 +173,7 @@ test("Race ties: two right taps for the same card, the first the server sees tak
   assert.equal(after.round, 2);
   assert.equal(after.centre, state.secret.pile[0]);
   assert.equal(after.goAt, go + 400 + NEXT_CARD_MS, "the next card opens for both at once, a moment later");
-  assert.deepEqual(after.last, { round: 1, by: "admin", symbol: his, card: state.centre, ms: 400 });
+  assert.deepEqual(after.last, { round: 1, by: "admin", symbol: his, card: state.centre, ms: 400, measured: 400, at: go + 400, openedAt: go, prev: state.hands.admin });
   assert.equal(rules.view(after, "kiriya", { done: false }).left, RACE_CARDS - 1);
   // Her stale tap from round 1 is too slow even after round 2 opens.
   refused(() => play(after, "kiriya", { round: 1, symbol: hers }, after.goAt + 10), /too slow/);
@@ -181,9 +187,16 @@ test("Race: a full game of 15 cards; most taken wins; the view and turn close", 
     const role = round % 3 === 0 ? "admin" : "kiriya";
     const outcome = play(state, role, { round, symbol: answers(state, role).right }, state.goAt + 250);
     state = outcome.state;
-    done = outcome.done ?? null;
-    if (round < RACE_CARDS) assert.equal(done, null);
+    assert.equal(outcome.done, undefined);
   }
+  // The last card waits out the grace window, then settles.
+  assert.equal(state.phase, "final");
+  assert.equal(rules.view(state, "admin", { done: false }).centre, null);
+  refused(() => play(state, "admin", { type: "settle" }, state.settleAt - 1), /moment/);
+  const settled = play(state, "admin", { type: "settle" }, state.settleAt);
+  state = settled.state;
+  done = settled.done;
+  refused(() => play(state, "kiriya", { type: "settle" }, state.settleAt ?? 0), /not yet/);
   assert.deepEqual(done, { winner: "kiriya", taken: { kiriya: 10, admin: 5 }, mode: "race" });
   assert.equal(state.log.length, RACE_CARDS);
   assert.equal(state.phase, "over");
@@ -242,7 +255,7 @@ test("Time trial: the run stays hidden until you begin; begin stamps a 3-second 
   // Josh still sees no cards, and that she has started.
   const his = rules.view(begun, "admin", { done: false });
   assert.ok(!JSON.stringify(his).includes("symbols"));
-  assert.deepEqual(his.them, { started: true, finished: false, step: 0 });
+  assert.deepEqual(his.them, { started: true, startedAt: T0 + COUNTDOWN_MS, finished: false, step: 0 });
   // Taps during the countdown are turned away.
   const right = common(begun.seed, begun.secret.run[0], begun.secret.run[1]);
   refused(() => play(begun, "kiriya", { type: "taps", taps: [{ n: 0, step: 0, symbol: right }] }, T0 + COUNTDOWN_MS - 1), /wait for it/);
@@ -288,7 +301,7 @@ test("Time trial: the server's clock decides the time; the lower time wins; thei
   assert.match(notice.body, /finished the run/);
   // Josh can't see her time yet.
   const his = rules.view(state, "admin", { done: false });
-  assert.deepEqual(his.them, { started: true, finished: true, step: TRIAL_CARDS });
+  assert.deepEqual(his.them, { started: true, startedAt: hers.startsAt, finished: true, step: TRIAL_CARDS });
   refused(() => play(state, "kiriya", { type: "taps", taps: [{ n: 99, step: 20, symbol: 0 }] }, T0 + 99_000), /finished/);
   // He plays an hour later, a little faster per card but with three mistakes.
   const later = T0 + 3_600_000;
@@ -319,22 +332,133 @@ test("Time trial: both playing at once, she sees his progress but not his time; 
   assert.equal(b.done.winner, "draw");
 });
 
-test("Ending early: races are called where they stand; trials go to whoever finished, or away", () => {
+test("Ending early is fair: a give-up while they're still here; called or awarded only once they've gone", () => {
+  const T = T0 + 600_000;
+  const here = hereAt(T);
+  const gone = hereAt(T, { admin: 40_000, kiriya: 40_000 });
+  // Trials.
   const state = play(start("trial"), "kiriya", { type: "begin" }, T0).state;
-  assert.deepEqual(rules.end(state, { role: "kiriya" }), { winner: null, ended: "abandoned" }, "he hasn't started: it just goes away");
-  assert.deepEqual(rules.end(state, { role: "admin" }), {}, "she has started, he hasn't: if he stops, she wins");
-  // She finished; he started and walked away: if she ends it, it's hers.
+  assert.deepEqual(rules.end(state, { role: "kiriya", now: T, presence: here }), { winner: null, ended: "abandoned" }, "he hasn't started: it just goes away");
+  assert.deepEqual(rules.end(state, { role: "admin", now: T, presence: here }), {}, "she has started, he hasn't: if he stops, she wins");
   const finished = runTrial(start("trial", 8), "kiriya", { at: T0 }).state;
-  const walkedAway = play(finished, "admin", { type: "begin" }, T0 + 60_000).state;
-  assert.deepEqual(rules.end(walkedAway, { role: "kiriya" }), { winner: "kiriya", ended: "unfinished", mode: "trial" });
-  assert.deepEqual(rules.end(walkedAway, { role: "admin" }), {}, "if he stops, she wins as usual");
-  // Races: nothing raced yet, level, or someone ahead.
-  assert.deepEqual(rules.end(start("race"), { role: "admin" }), { winner: null, ended: "abandoned" });
+  const running = play(finished, "admin", { type: "begin" }, T - 60_000).state;
+  assert.deepEqual(rules.end(running, { role: "kiriya", now: T, presence: here }), {}, "he's mid-run and here: ending gives him the win");
+  assert.deepEqual(rules.end(running, { role: "kiriya", now: T, presence: gone }), { winner: "kiriya", ended: "unfinished", mode: "trial" }, "he walked away");
+  const stale = play(finished, "admin", { type: "begin" }, T - STALE_RUN_MS - 5000).state;
+  assert.deepEqual(rules.end(stale, { role: "kiriya", now: T, presence: here }), { winner: "kiriya", ended: "unfinished", mode: "trial" }, "a run started long ago and never finished");
+  assert.deepEqual(rules.end(running, { role: "admin", now: T, presence: here }), {}, "if he stops, she wins as usual");
+  // Races.
+  assert.deepEqual(rules.end(start("race"), { role: "admin", now: T, presence: here }), { winner: null, ended: "abandoned" });
   const level = racing();
-  assert.deepEqual(rules.end(level, { role: "admin" }), { winner: null, ended: "abandoned" });
   const ahead = play(level, "admin", { round: 1, symbol: answers(level, "admin").right }, level.goAt + 300).state;
-  assert.deepEqual(rules.end(ahead, { role: "kiriya" }), { winner: "admin", ended: "called", taken: { kiriya: 0, admin: 1 }, mode: "race" });
-  assert.deepEqual(rules.end(ahead, { role: "admin" }).winner, "admin", "calling it while ahead keeps the lead");
+  assert.deepEqual(rules.end(ahead, { role: "admin", now: T, presence: here }), {}, "leading 1-0 while she's here: ending is a give-up, she wins");
+  assert.deepEqual(rules.end(ahead, { role: "admin", now: T, presence: gone }), { winner: "admin", ended: "called", taken: { kiriya: 0, admin: 1 }, mode: "race" });
+  assert.deepEqual(rules.end(ahead, { role: "kiriya", now: T, presence: gone }).winner, "admin", "called where it stands either way");
+  assert.deepEqual(rules.end(level, { role: "admin", now: T, presence: gone }), { winner: null, ended: "abandoned" }, "level and she's gone: it doesn't count");
+  assert.deepEqual(rules.end(level, { role: "admin", now: T }), { winner: null, ended: "abandoned" }, "no presence known counts as gone");
+});
+
+test("Live races: go, taps, pause and resume follow who's really here", () => {
+  const T = T0 + 50_000;
+  const state = start("race");
+  refused(() => play(state, "kiriya", { type: "go" }, T, hereAt(T, { admin: 20_000 })), /both/);
+  const going = play(state, "kiriya", { type: "go" }, T, hereAt(T)).state;
+  const go = going.goAt;
+  const right = answers(going, "kiriya").right;
+  // He hasn't beaten for 15 s: her taps don't count, and she can say the race is paused.
+  const gone = hereAt(go + 100, { admin: 16_000 });
+  refused(() => play(going, "kiriya", { round: 1, symbol: right }, go + 100, gone), /paused/);
+  refused(() => play(going, "kiriya", { type: "pause" }, go + 100, hereAt(go + 100)), /here/);
+  const paused = play(going, "kiriya", { type: "pause" }, go + 100, gone).state;
+  assert.equal(paused.pausedAt, go + 100);
+  refused(() => play(paused, "kiriya", { round: 1, symbol: right }, go + 5000, hereAt(go + 5000)), /paused/);
+  refused(() => play(paused, "kiriya", { type: "resume" }, go + 5000, gone), /both/);
+  // He's back: the card turns over again for both, a little later (the first card: a full count).
+  const back = play(paused, "admin", { type: "resume" }, go + 9000, hereAt(go + 9000)).state;
+  assert.equal(back.pausedAt, null);
+  assert.equal(back.goAt, go + 9000 + COUNTDOWN_MS);
+  refused(() => play(back, "kiriya", { type: "resume" }, go + 9001, hereAt(go + 9001)), /nothing/);
+  refused(() => play(back, "kiriya", { round: 1, symbol: right }, go + 9100, hereAt(go + 9100)), /wait for it/);
+  const took = play(back, "kiriya", { round: 1, symbol: right }, back.goAt + 500, hereAt(back.goAt + 500)).state;
+  assert.equal(took.last.by, "kiriya");
+  // Later cards come back after the short gap.
+  const paused2 = play(took, "admin", { type: "pause" }, took.goAt + 100, hereAt(took.goAt + 100, { kiriya: 20_000 })).state;
+  const back2 = play(paused2, "kiriya", { type: "resume" }, took.goAt + 4000, hereAt(took.goAt + 4000)).state;
+  assert.equal(back2.goAt, took.goAt + 4000 + NEXT_CARD_MS);
+});
+
+test("Close calls: a quicker claim within the grace window swaps the take; claims stay within the server's measure", () => {
+  assert.equal(claimFor(300, 400), 300);
+  assert.equal(claimFor(-50, 400), 0, "never negative");
+  assert.equal(claimFor(9999, 400), 400, "never more than the server measured");
+  assert.equal(claimFor(10, 1800), 1800 - CLAIM_SLACK_MS, "never more than the slack quicker than the server saw it");
+  assert.equal(claimFor(undefined, 700), 700);
+  const state = racing(31);
+  const go = state.goAt;
+  const hers = answers(state, "kiriya").right;
+  const his = answers(state, "admin").right;
+  // He's nearer the server: his tap lands first (seen 420 ms on his phone)...
+  const first = play(state, "admin", { round: 1, symbol: his, seen: 420 }, go + 440).state;
+  assert.equal(first.last.by, "admin");
+  assert.equal(first.round, 2);
+  // ...but she saw it and tapped sooner on hers (300 ms), and her tap arrives 120 ms later: hers.
+  const swapped = play(first, "kiriya", { round: 1, symbol: hers, seen: 300 }, go + 560).state;
+  assert.equal(swapped.last.by, "kiriya");
+  assert.equal(swapped.last.swapped, true);
+  assert.equal(swapped.last.at, first.last.at, "the grace window doesn't stretch");
+  assert.deepEqual(swapped.taken, { kiriya: 1, admin: 0 });
+  assert.equal(swapped.hands.kiriya, state.centre, "the card is hers");
+  assert.equal(swapped.hands.admin, state.hands.admin, "his card is back");
+  assert.equal(swapped.log.length, 1);
+  assert.equal(swapped.round, 2, "the next card is unchanged");
+  assert.equal(swapped.goAt, first.goAt);
+  // He can't claim it back with a slower claim; a claim equal to hers doesn't win either.
+  refused(() => play(swapped, "admin", { round: 1, symbol: his, seen: 300 }, go + 600), /too slow/);
+  // A slower claim of hers would not have swapped; nor would a wrong picture, nor after the window.
+  refused(() => play(first, "kiriya", { round: 1, symbol: hers, seen: 450 }, go + 560), /too slow/);
+  refused(() => play(first, "kiriya", { round: 1, symbol: answers(state, "kiriya").wrong, seen: 100 }, go + 560), /too slow/);
+  refused(() => play(first, "kiriya", { round: 1, symbol: hers, seen: 100 }, first.last.at + GRACE_MS + 1), /too slow/);
+  // Claiming "0 ms" counts only as quick as the server allows (its measure minus the slack, never below 0).
+  const cheeky = play(first, "kiriya", { round: 1, symbol: hers, seen: -100 }, go + 560).state;
+  assert.equal(cheeky.last.ms, 0);
+  refused(() => play(first, "kiriya", { round: 1, symbol: hers, seen: 9999 }, go + 560), /too slow/, "a claim can't be slower than the server's measure either");
+});
+
+test("Close calls on the last card: the grace window can change who wins before it settles", () => {
+  let state = racing(13);
+  for (let round = 1; round < RACE_CARDS; round += 1) state = play(state, round % 2 ? "kiriya" : "admin", { round, symbol: answers(state, round % 2 ? "kiriya" : "admin").right }, state.goAt + 300).state;
+  assert.deepEqual(state.taken, { kiriya: 7, admin: 7 });
+  const go = state.goAt;
+  const hisLast = play(state, "admin", { round: RACE_CARDS, symbol: answers(state, "admin").right, seen: 500 }, go + 500).state;
+  assert.equal(hisLast.phase, "final");
+  const hersLast = play(hisLast, "kiriya", { round: RACE_CARDS, symbol: answers(state, "kiriya").right, seen: 350 }, go + 650).state;
+  assert.equal(hersLast.last.by, "kiriya");
+  const end = play(hersLast, "admin", { type: "settle" }, hersLast.settleAt);
+  assert.deepEqual(end.done, { winner: "kiriya", taken: { kiriya: 8, admin: 7 }, mode: "race" });
+  // Ending during the settle simply finishes it.
+  assert.deepEqual(rules.end(hersLast, { role: "admin", now: go + 700, presence: hereAt(go + 700) }), { winner: "kiriya", taken: { kiriya: 8, admin: 7 }, mode: "race", ended: undefined });
+});
+
+test("Time trial clock: the phone's own time for each tap, kept within the server's measure", () => {
+  let state = play(start("trial", 3), "kiriya", { type: "begin" }, T0).state;
+  const go = state.runs.kiriya.startsAt;
+  const run = state.secret.run;
+  const taps = [];
+  for (let step = 0; step < TRIAL_CARDS; step += 1) taps.push({ n: step, step, symbol: common(state.seed, run[step], run[step + 1]), at: 500 * (step + 1) });
+  // Sent in two batches: the second reaches the server 400 ms after her last tap (a slow trip).
+  state = play(state, "kiriya", { type: "taps", taps: taps.slice(0, 10) }, go + 5000 + 150).state;
+  assert.equal(state.runs.kiriya.lastAt, 5000);
+  state = play(state, "kiriya", { type: "taps", taps: taps.slice(10) }, go + 10_000 + 400).state;
+  assert.equal(state.runs.kiriya.time, 10_000, "her own 10.0 s, not the server's 10.4 s");
+  // Claims can't be quicker than the slack, slower than the server, or go back in time.
+  let other = play(start("trial", 3), "admin", { type: "begin" }, T0).state;
+  const go2 = other.runs.admin.startsAt;
+  const r2 = other.secret.run;
+  const fast = Array.from({ length: TRIAL_CARDS }, (_, step) => ({ n: step, step, symbol: common(other.seed, r2[step], r2[step + 1]), at: step === 5 ? 100 : 10 }));
+  other = play(other, "admin", { type: "taps", taps: fast }, go2 + 12_000).state;
+  assert.equal(other.runs.admin.time, 12_000 - CLAIM_SLACK_MS, "claiming 10 ms counts as the server's measure minus the slack");
+  const slow = play(play(start("trial", 3), "admin", { type: "begin" }, T0).state, "admin", { type: "taps", taps: fast.map((t) => ({ ...t, at: 99_999 })) }, go2 + 12_000).state;
+  assert.equal(slow.runs.admin.time, 12_000, "never more than the server saw");
 });
 
 test("Notifications: a race invites, a trial says play whenever; no pushes mid-race", () => {
@@ -355,8 +479,16 @@ test("Through the API: start a race, go, simultaneous taps (one takes it, one is
   const match = started.match;
   assert.equal(match.view.mode, "race");
   assert.equal(match.view.secret, undefined);
-  assert.equal(match.turn, "both");
-  // Both phones see each other and send "go" at the same moment: one starts it, the other is refused.
+  assert.equal(match.turn, "admin", "a race nobody joined yet is on the one invited");
+  const list = await api.call(her, "me/duo");
+  assert.equal(list.games["one-in-common"].live.yourTurn, false, "the starter's tab doesn't say 'your move'");
+  // Not both here yet: "go" is turned away.
+  const alone = await api.move(her, match, { type: "go" });
+  assert.equal(alone.status, 400);
+  assert.match(alone.data.message, /both/);
+  // Both phones open the game (heartbeats), see each other and send "go" at the same moment.
+  await api.call(her, "me/duo/here", { body: { game: "one-in-common" } });
+  await api.call(him, "me/duo/here", { body: { game: "one-in-common" } });
   const [a, b] = await Promise.all([api.move(her, match, { type: "go" }), api.move(him, match, { type: "go" })]);
   assert.deepEqual([a.status, b.status].sort(), [200, 400]);
   const live = (await api.call(him, "me/duo/games/one-in-common")).match;
@@ -379,15 +511,21 @@ test("Through the API: start a race, go, simultaneous taps (one takes it, one is
   const winner = x.status === 200 ? "kiriya" : "admin";
   assert.equal(loser.data.match.view.last.by, winner);
   assert.equal(loser.data.match.view.taken[winner], 1);
-  // Play the rest on the engine with a moved-on clock (no waiting for every card).
-  const { moveDuo } = api.duo;
+  // Play the rest on the engine with a moved-on clock (no waiting for every card), both still here.
+  const { moveDuo, setHere } = api.duo;
   let row = loser.data.match;
   for (let round = 2; round <= RACE_CARDS; round += 1) {
     const view = (await api.call(her, "me/duo/games/one-in-common")).match.view;
     const role = round % 2 ? "kiriya" : "admin";
     const symbol = common(view.seed, view.hands[role].id, view.centre.id);
-    row = await moveDuo(api.db, role, row.id, { version: 0, move: { round, symbol } }, { now: new Date(view.goAt + 300), send: async () => null });
+    const now = new Date(view.goAt + 300);
+    for (const who of ["kiriya", "admin"]) await setHere(api.db, who, "one-in-common", { now });
+    row = await moveDuo(api.db, role, row.id, { version: 0, move: { round, symbol } }, { now, send: async () => null });
   }
+  assert.equal(row.status, "active", "the last card waits out its grace window");
+  assert.equal(row.view.phase, "final");
+  const settleAt = Date.parse(row.updatedAt) + GRACE_MS;
+  row = await moveDuo(api.db, "kiriya", row.id, { version: 0, move: { type: "settle" } }, { now: new Date(settleAt), send: async () => null });
   assert.equal(row.status, "done");
   const totals = row.result.taken;
   assert.equal(totals.kiriya + totals.admin, RACE_CARDS);

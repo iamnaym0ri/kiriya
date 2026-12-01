@@ -6,14 +6,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomBytes } from "node:crypto";
-import rules, { BONUS_AFTER, HEARTS, LEVELS, deal } from "../shared/duo/hush.js";
+import rules, { BONUS_AFTER, HEARTS, LEVELS, MISS_LOCK_MS, deal } from "../shared/duo/hush.js";
 import { seeded } from "../shared/duo/one-in-common.js";
 import { DuoMoveError } from "../shared/duo/kit.js";
 
 const names = { kiriya: "Kiriya", admin: "Josh" };
 const start = (seed = 3) => rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(seed), now: 0, options: {} });
 let dice = seeded(77);
-const play = (state, role, move) => rules.move(state, { role, move, rng: dice, now: 0 });
+// A clock that moves on 5 s per move (well past the breath after a card too early).
+let clock = 0;
+const play = (state, role, move, now = (clock += 5000), presence) => rules.move(state, { role, move, rng: dice, now, presence });
 const refused = (fn, pattern) =>
   assert.throws(fn, (error) => {
     assert.ok(error instanceof DuoMoveError, `expected a refusal, got ${error}`);
@@ -112,10 +114,34 @@ test("Too early: a heart drifts away, and every lower card the other was holding
     { card: 12, by: "admin", under: 50 },
     { card: 33, by: "admin", under: 50 },
   ]);
-  assert.deepEqual(state.last, { type: "miss", level: 3, card: 50, by: "kiriya", lower: [12, 33], event: state.event });
+  assert.deepEqual(state.last, { type: "miss", level: 3, card: 50, by: "kiriya", lower: [12, 33], event: state.event, at: state.last.at });
+  assert.equal(state.lockUntil, state.last.at + MISS_LOCK_MS);
   // Shown on both sides (the set-aside cards are no secret now).
   assert.deepEqual(rules.view(state, "kiriya", { done: false }).missed.map((m) => m.card), [12, 33]);
   assert.equal(rules.view(state, "kiriya", { done: false }).theirs, 1);
+});
+
+test("Live: no play into a hand that's paused away, and a breath for both after a card too early", () => {
+  const T = 1_000_000;
+  let state = { ...withHands(readyBoth(start()), [50, 60], [12, 70]), level: 2 };
+  const here = { kiriya: T - 1000, admin: T - 1000 };
+  // He hasn't beaten for 16 s (his phone went to sleep): her play waits.
+  refused(() => play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, { kiriya: T, admin: T - 16_000 }), /paused/);
+  refused(() => play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, { kiriya: T, admin: null }), /paused/);
+  // Both here: her 50 goes down over his 12 (a heart, and a breath for both, stamped by the server).
+  state = play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, here).state;
+  assert.equal(state.last.type, "miss");
+  assert.equal(state.last.at, T);
+  assert.equal(state.lockUntil, T + MISS_LOCK_MS);
+  refused(() => play(state, "kiriya", { type: "play", level: 2, card: 60 }, T + MISS_LOCK_MS - 1, here), /breath/);
+  refused(() => play(state, "admin", { type: "play", level: 2, card: 70 }, T + 100, here), /breath/);
+  state = play(state, "kiriya", { type: "play", level: 2, card: 60 }, T + MISS_LOCK_MS, here).state;
+  assert.equal(state.last.type, "play");
+  // The next level's hush clears any breath left over.
+  state = play(state, "admin", { type: "play", level: 2, card: 70 }, T + MISS_LOCK_MS + 10, here).state;
+  assert.equal(state.level, 3);
+  const begun = readyBoth(state);
+  assert.equal(begun.lockUntil, null);
 });
 
 test("Clearing levels: the next level deals one more card each; hearts come back after levels 3 and 6", () => {
@@ -185,6 +211,9 @@ test("Through the API: hands stay secret, ready together, plays landing at once 
   const her = await api.unlock("kiriya");
   const him = await api.unlock("admin");
   const cookie = { kiriya: her, admin: him };
+  // Both have the game open (live: plays count only while you're both here).
+  const beat = () => Promise.all([api.call(her, "me/duo/here", { body: { game: "hush" } }), api.call(him, "me/duo/here", { body: { game: "hush" } })]);
+  await beat();
   let match = (await api.call(her, "me/duo/games/hush/start", { body: {} }, 201)).match;
   const look = async (role) => (await api.call(cookie[role], "me/duo/games/hush")).match;
   const herView = (await look("kiriya")).view;
@@ -226,7 +255,13 @@ test("Through the API: hands stay secret, ready together, plays landing at once 
       continue;
     }
     const role = !views.admin.mine.length || (views.kiriya.mine.length && views.kiriya.mine[0] < views.admin.mine[0]) ? "kiriya" : "admin";
-    const result = await api.move(cookie[role], match, { type: "play", level: match.view.level, card: views[role].mine[0] });
+    let result = await api.move(cookie[role], match, { type: "play", level: match.view.level, card: views[role].mine[0] });
+    // After the card too early at the start: the breath, then on.
+    if (result.status === 400 && /breath/.test(result.data.message)) {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, result.data.match.view.lockUntil - Date.now()) + 20));
+      await beat();
+      result = await api.move(cookie[role], match, { type: "play", level: match.view.level, card: views[role].mine[0] });
+    }
     assert.equal(result.status, 200, JSON.stringify(result.data));
     match = result.data;
   }
@@ -238,12 +273,25 @@ test("Through the API: hands stay secret, ready together, plays landing at once 
   assert.equal(after.stats.best, 8);
   assert.equal(after.stats.won, 1);
   assert.ok(after.match.view.hands, "the end shows everything");
+  // He closes the game: a play from her waits until he's back.
+  const next = (await api.call(her, "me/duo/games/hush/start", { body: {} }, 201)).match;
+  await beat();
+  await api.move(her, next, { type: "ready", level: 1 });
+  await api.move(him, next, { type: "ready", level: 1 });
+  await api.call(him, "me/duo/here", { body: { game: null } });
+  const hand = (await look("kiriya")).view.mine;
+  const waiting = await api.move(her, next, { type: "play", level: 1, card: hand[0] });
+  assert.equal(waiting.status, 400);
+  assert.match(waiting.data.message, /paused/);
+  await beat();
+  assert.equal((await api.move(her, next, { type: "play", level: 1, card: hand[0] })).status, 200);
+  await api.call(her, `me/duo/matches/${next.id}/end`, { body: {} });
   // A new match nobody played yet ends without counting.
   const fresh = (await api.call(him, "me/duo/games/hush/start", { body: {} }, 201)).match;
   await api.move(him, fresh, { type: "ready", level: 1 });
   const ended = await api.call(him, `me/duo/matches/${fresh.id}/end`, { body: {} });
   assert.equal(ended.result.ended, "abandoned");
-  assert.equal((await api.call(her, "me/duo/games/hush")).stats.played, 1);
+  assert.equal((await api.call(her, "me/duo/games/hush")).stats.played, 2, "the won game and the stopped one; not the one nobody played");
 });
 
 // The real API, in memory (copied from scripts/test-duo.mjs).

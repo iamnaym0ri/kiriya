@@ -5,13 +5,17 @@
 // back after levels 3 and 6. Clear level 8 to win. Before every level you both press and hold
 // "ready" (the hush). The server holds the true order: plays are serialised (`concurrent`).
 // An original take on a cooperative "play in order without talking" card game.
-import { illegal, other, ROLES } from "./kit.js";
+import { illegal, isHere, other, ROLES } from "./kit.js";
 
 export const LEVELS = 8;
 export const HEARTS = 3;
 export const MAX_HEARTS = 5;
 export const BONUS_AFTER = [3, 6];
 export const HIGHEST = 100;
+/** After a card too early, a breath for both before the next play (both phones unlock together). */
+export const MISS_LOCK_MS = 2800;
+/** Plays count only while the other one's heartbeat is this fresh (a frozen hand isn't played into). */
+export const AWAY_MS = 15_000;
 
 const both = (make) => ({ kiriya: make("kiriya"), admin: make("admin") });
 
@@ -40,6 +44,7 @@ export default {
   kind: "team",
   title: "hush",
   concurrent: true,
+  presence: true,
   best: "high",
   setup({ rng }) {
     // `event` counts what happened (plays, misses, levels), so both screens can animate each once.
@@ -50,7 +55,7 @@ export default {
     if (state.phase === "play") return ROLES.filter((r) => state.private[r].length > 0);
     return null;
   },
-  move(state, { role, move, rng }) {
+  move(state, { role, move, rng, now = 0, presence }) {
     const level = move?.level;
     if (!Number.isInteger(level) || level !== state.level) illegal("that level has gone by ♡");
     if (move?.type === "ready") {
@@ -59,10 +64,13 @@ export default {
       const ready = { ...state.ready, [role]: true };
       const go = ready.kiriya && ready.admin;
       const event = state.event + 1;
-      return { state: { ...state, ready, event, ...(go ? { phase: "play", last: { type: "begin", level, event } } : {}) } };
+      return { state: { ...state, ready, event, ...(go ? { phase: "play", lockUntil: null, last: { type: "begin", level, event, at: now } } : {}) } };
     }
     if (move?.type !== "play") illegal("that move didn’t make sense");
     if (state.phase !== "play") illegal("hold ready together first ♡");
+    // Live: never into a hand that's paused away, nor during the breath after a card too early.
+    if (presence !== undefined && !isHere(presence, other(role), now, AWAY_MS)) illegal("paused till you’re both here ♡");
+    if (state.lockUntil && now < state.lockUntil) illegal("a breath first ♡");
     const hand = state.private[role];
     if (!hand.length) illegal("your hand is empty ♡");
     // The screen says which card it meant (its lowest), so a double tap never plays two.
@@ -75,8 +83,8 @@ export default {
     const pile = [...state.pile, { card, by: role }];
     const missed = [...state.missed, ...lower.map((n) => ({ card: n, by: partner, under: card }))];
     const hearts = lower.length ? state.hearts - 1 : state.hearts;
-    const last = { type: lower.length ? "miss" : "play", level, card, by: role, lower, event };
-    let next = { ...state, private: hands, pile, missed, hearts, event, last };
+    const last = { type: lower.length ? "miss" : "play", level, card, by: role, lower, event, at: now };
+    let next = { ...state, private: hands, pile, missed, hearts, event, last, lockUntil: lower.length ? now + MISS_LOCK_MS : (state.lockUntil ?? null) };
     if (hearts <= 0) {
       next = { ...next, phase: "over" };
       return { state: next, done: { won: false, score: state.cleared, level, hearts: 0 } };
