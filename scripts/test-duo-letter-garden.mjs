@@ -148,6 +148,7 @@ test("the clock: words count until begin + 80 s + 5 s grace, then time’s up", 
   assert.equal(closed.rounds.kiriya.ended, T0 + ROUND_MS);
   assert.equal(closed.rounds.kiriya.ranOut, true);
   assert.deepEqual(closed.rounds.kiriya.words, [words[0]]);
+  refused(closed, "kiriya", { type: "done" }, /played this garden/, T0 + 3_600_500);
 });
 
 test("settle: a round that ran out on its own is over, and that can finish the match", () => {

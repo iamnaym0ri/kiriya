@@ -25,7 +25,7 @@ export default {
   title: "whisper grid",
   blurb: "one-word clues, find the blooms together",
   how: [
-    "you each see a secret key: 8 blooms ✿ and 2 thorns",
+    "you each hold a secret key: 8 blooms, 2 thorns",
     "whisper one word and a number; your partner taps the cards it means",
     "a bloom keeps going, a leaf ends the turn, a thorn ends the game",
     "find all 13 blooms before the 10 petals fall",

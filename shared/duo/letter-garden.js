@@ -114,7 +114,9 @@ export default {
 
     if (type === "done") {
       if (round.began == null) illegal("start your round first ♡");
-      if (round.ended != null && !round.ranOut) illegal("you’ve played this garden ♡");
+      // Once only (a resend after a lost answer mustn't tell them twice).
+      if (before.rounds[role].ended != null) illegal("you’ve played this garden ♡");
+      // Ran out just now (the phone slept past the clock): the round closes at the 80 s mark.
       if (round.ended != null) return finish(state);
       return save({ ...round, ended: Math.min(now, round.began + ROUND_MS) });
     }
