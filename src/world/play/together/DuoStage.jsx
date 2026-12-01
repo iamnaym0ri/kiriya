@@ -50,7 +50,9 @@ export default function DuoStage({ card, onClose }) {
     if (card) setShown(card);
     else setMenu(false);
   }, [card]);
-  const Game = useMemo(() => (shown ? lazy(shown.load) : null), [shown]);
+  // A board that failed to load its code gets a fresh attempt ("try again" bumps this).
+  const [attempt, setAttempt] = useState(0);
+  const Game = useMemo(() => (shown ? lazy(shown.load) : null), [shown, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <GameSheet
       open={Boolean(card)}
@@ -69,12 +71,12 @@ export default function DuoStage({ card, onClose }) {
         )
       }
     >
-      {shown && <DuoRoom key={shown.id} card={shown} Game={Game} open={Boolean(card)} menu={menu} onMenu={setMenu} />}
+      {shown && <DuoRoom key={shown.id} card={shown} Game={Game} open={Boolean(card)} menu={menu} onMenu={setMenu} onReload={() => setAttempt((n) => n + 1)} />}
     </GameSheet>
   );
 }
 
-function DuoRoom({ card, Game, open, menu, onMenu }) {
+function DuoRoom({ card, Game, open, menu, onMenu, onReload }) {
   const duo = useDuo(card.id, { enabled: open });
   const revealedRoom = useReveal(duo, card);
   // A game may take the headline for a moment (a cheer, "unfolding… ✨"): duo.say(text), duo.say(null).
@@ -102,7 +104,7 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
     );
   else
     body = (
-      <GameGuard key={duo.match.id} game={card.id} matchId={duo.match.id} version={duo.match.version} onRetry={duo.retry}>
+      <GameGuard key={duo.match.id} game={card.id} matchId={duo.match.id} version={duo.match.version} onRetry={duo.retry} onReload={onReload}>
         <Suspense fallback={<PageLoader />}>
           {/* A new match is a new board: nothing carries over from the last one (animations, marks). */}
           <Game duo={room} card={card} />
@@ -142,8 +144,10 @@ class GameGuard extends Component {
     super(props);
     this.state = { broken: false };
   }
-  static getDerivedStateFromError() {
-    return { broken: true };
+  static getDerivedStateFromError(error) {
+    // Its code couldn't be downloaded (the website just after an update): only a reload helps.
+    const missingCode = /Importing a module script failed|dynamically imported module|Loading chunk|error loading dynamically/i.test(String(error?.message ?? error));
+    return { broken: true, missingCode };
   }
   componentDidCatch(error) {
     console.error(`duo game ${this.props.game} broke:`, error);
@@ -169,7 +173,12 @@ class GameGuard extends Component {
           type="button"
           className="duo-button"
           onClick={async () => {
+            if (this.state.missingCode && typeof location !== "undefined" && location.protocol !== "capacitor:") {
+              location.reload();
+              return;
+            }
             await this.props.onRetry?.();
+            this.props.onReload?.();
             this.setState({ broken: false });
           }}
         >
@@ -456,7 +465,8 @@ function Strip({ duo, card }) {
           ? `${stats.streak} in a row together ✨`
           : null;
     // Live games have no turns: no "who goes first", just an invitation.
-    const line = run ?? (card.mode === "live" ? (cardSays(card.againLine, duo) ?? "one more? ♡") : nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
+    const together = card.mode === "live" || card.mode === "rounds";
+    const line = run ?? cardSays(card.againLine, duo) ?? (together ? "one more? ♡" : nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
         <span className="duo-strip__line duo-strip__line--quiet">{line}</span>
@@ -527,9 +537,7 @@ function useLastGame(duo, card) {
   const [shown, setShown] = useState(null);
   // An ending seen on screen (revealed) counts as seen after a couple of seconds.
   useEffect(() => {
-    if (!match || !duo.done || !duo.revealed) return undefined;
-    const timer = setTimeout(() => markSeen(match.id), 2500);
-    return () => clearTimeout(timer);
+    if (match && duo.done && duo.revealed) markSeen(match.id);
   }, [match?.id, duo.done, duo.revealed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!duo.active || !duo.fresh || !last?.id || !last.result || seenResults().has(last.id)) return undefined;
