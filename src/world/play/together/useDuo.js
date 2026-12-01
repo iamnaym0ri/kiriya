@@ -85,9 +85,10 @@ function newest(current, next) {
  * - `match` (null before the first one), `view` (the rules' view for this person), `me`, `them`,
  *   `names` ({ kiriya, admin }), `myTurn`, `theirTurn`, `done`, `result`, `stats`, `here` (the
  *   other one has this game open right now), `preview` (Josh peeking at her side: no board);
- * - `move(m, { quiet })` → the new match, or null if it was turned away (then `error` says why,
+ * - `move(m, { quiet, onFailure })` → the new match, or null if it was turned away (then `error` says why,
  *   briefly, unless `quiet`: a race game's "too slow" needn't be an error). One at a time: a second
- *   call while one is on its way returns null at once;
+ *   call while one is on its way returns null at once. `onFailure({ status, sent, message, match })`
+ *   says why it came back null: a 4xx with `match` was turned away, status 0 had no answer;
  * - `start(options)`, `end()`, `nudge()`;
  * - `signal(kind, data)` / `onSignal(kind, fn)`: quick unsaved signals between the phones while both
  *   are here (only with the live connection; at most ~10 a second per kind, the latest one wins;
@@ -264,9 +265,13 @@ export function useDuo(game, { enabled = true } = {}) {
   }, [match?.id, match?.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = useCallback(
-    async (value, { quiet = false } = {}) => {
+    async (value, { quiet = false, onFailure = null } = {}) => {
       const current = matchRef.current;
-      if (!current || current.status !== "active" || inFlight.current) return null;
+      if (!current || current.status !== "active" || inFlight.current) {
+        // Not sent at all (another move is on its way, or the match is over): nothing was refused.
+        onFailure?.({ status: 0, sent: false, message: null, match: null });
+        return null;
+      }
       inFlight.current = true;
       setPending(true);
       // A poll that's already on its way would bring back the board from before this move.
@@ -292,6 +297,9 @@ export function useDuo(game, { enabled = true } = {}) {
           showError(failureText(failure));
           haptic("warning");
         }
+        // Why, for a game that decides what to do next (a 4xx with the board: turned away; status 0:
+        // no answer at all, it may still have landed; 5xx: try again).
+        onFailure?.({ status: failure?.status ?? 0, sent: true, message: failureText(failure), match: failure?.body?.match ?? null });
         return null;
       } finally {
         inFlight.current = false;

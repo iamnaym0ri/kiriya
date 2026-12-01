@@ -1,3 +1,4 @@
+import { KEEP_GARDEN_AFTER_MS } from "../../../../../../shared/duo/_words/garden.js";
 import Icon from "./Icon.jsx";
 
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
@@ -12,13 +13,23 @@ function result(duo) {
   return "ended early ♡";
 }
 
-/** The ⋯ menu's end: if they never started their round, you can end it and keep your garden. */
+/**
+ * The ⋯ menu's end. If they never started their round: a day after yours ended you can end it and
+ * keep your garden; before that, ending is the usual give-up, and the menu says when keeping opens.
+ */
 function endText(duo) {
   const { view, me, names } = duo;
   const them = other(me);
-  if (!view?.rounds || view.rounds[me]?.began == null || view.rounds[them]?.began != null) return undefined;
+  const mine = view?.rounds?.[me];
+  if (!mine || mine.ended == null || view.rounds[them]?.began != null) return undefined;
   const name = names[them] ?? "they";
-  return { label: "end it and keep your garden", confirm: `${name} hasn’t played yet ♡ end it and keep your garden?` };
+  const left = mine.ended + KEEP_GARDEN_AFTER_MS - (duo.serverNow?.() ?? Date.now());
+  if (left <= 0) return { label: "end it and keep your garden", confirm: `${name} hasn’t played yet ♡ end it and keep your garden?` };
+  const hours = Math.ceil(left / 3600_000);
+  return {
+    label: `let ${name} have this one`,
+    confirm: `${name} hasn’t played yet ♡ in ${hours} ${hours === 1 ? "hour" : "hours"} you can end it and keep your garden. give this one to ${name} now?`,
+  };
 }
 
 /** The bottom strip's line: where each of your gardens is (the frame adds the nudge and "again"). */

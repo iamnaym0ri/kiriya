@@ -54,3 +54,29 @@ export const PARTS = {
   windmill: ["wind", "mill"],
   wishbone: ["wish", "bone"],
 };
+
+/**
+ * Other forms of a few cards that the general rules leave alone (short words, where most endings
+ * are chance: "poppy" isn't "pop"): a clue can't be one of these either.
+ */
+export const FORMS = {
+  sun: ["sunny", "sunnier", "sunniest"],
+  owl: ["owlet", "owlets"],
+  pig: ["piglet", "piglets", "piggy", "piggie", "piggies"],
+  piglet: ["pig", "pigs", "piggy", "piggie", "piggies"],
+  dog: ["doggy", "doggie", "doggies"],
+  cat: ["catty", "kitty", "kitties"],
+  kitten: ["kitty", "kitties"],
+  puppy: ["pup", "pups"],
+  egg: ["eggy"],
+  fox: ["foxy"],
+  ice: ["icy", "iced", "icing"],
+  jam: ["jammy"],
+  box: ["boxy"],
+  cup: ["cupful", "cupfuls"],
+  bed: ["bedding"],
+  duckling: ["duck", "ducks", "ducky"],
+};
+
+/** Everyday words that only look like a card's form or part by chance: always fair as clues. */
+export const FAIR = new Set("bean beans belly bellies brace braces butte buttes caper capers clove cloves cook cooks corner corners plummet plummets plummeted".split(" "));

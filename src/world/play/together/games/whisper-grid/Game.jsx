@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PARTS } from "../../../../../../shared/duo/_words/nouns.js";
+import { FAIR, FORMS, PARTS } from "../../../../../../shared/duo/_words/nouns.js";
 import { CLUE_MAX, PETALS, TOTAL_BLOOMS, cleanClue, clueClash, clueShape } from "../../../../../../shared/duo/_words/whisper.js";
 import { haptic } from "../../../../../lib/native.js";
 import { Mark } from "../../DuoStage.jsx";
@@ -59,21 +59,22 @@ function Daisy({ petals }) {
   );
 }
 
-// The word list (for spotting compound clues like "goldfish" while you type) loads only when you whisper.
-let lexiconPromise = null;
-function useWordCheck() {
-  const [isWord, setIsWord] = useState(null);
+// The word lists (for spotting compound clues like "goldfish" while you type, the same way the
+// server does) load only when you whisper.
+let everydayPromise = null;
+function useEverydayCheck() {
+  const [everyday, setEveryday] = useState(null);
   useEffect(() => {
     let live = true;
-    lexiconPromise ??= import("../../../../../../shared/duo/_words/lexicon.js").then((module) => module.lexicon().has);
-    lexiconPromise.then((has) => live && setIsWord(() => has)).catch(() => {
-      lexiconPromise = null;
+    everydayPromise ??= Promise.all([import("../../../../../../shared/duo/_words/lexicon.js"), import("../../../../../../shared/duo/_words/everyday.js")]).then(([words, common]) => common.everydayIn(words.lexicon()));
+    everydayPromise.then((check) => live && setEveryday(() => check)).catch(() => {
+      everydayPromise = null;
     });
     return () => {
       live = false;
     };
   }, []);
-  return isWord;
+  return everyday;
 }
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -200,6 +201,12 @@ export default function Game({ duo }) {
       haptic(pick.hit === "bloom" ? "light" : "medium");
       setSaid(`${names[them]} picked ${view.cards[pick.at]}: ${HIT_WORD[pick.hit]}`);
       setFresh({ at: pick.at, hit: pick.hit, id: Date.now() });
+      // Their picks as they come join the line ("Josh picked: thimble ✿ mint ✿ …").
+      const index = view.turns.length - 1;
+      setReplay((now) => {
+        if (now && now.turn === index) return now.shown.some((shown) => shown.at === pick.at) ? now : { ...now, shown: [...now.shown, pick] };
+        return { turn: index, hidden: new Set(), shown: [...turn.picks], finished: true };
+      });
     }
   }, [view?.turns.length, turn?.picks.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -310,7 +317,7 @@ export default function Game({ duo }) {
                     </div>
                   </div>
                 ))}
-              {!iGive && !iGuess && <Waiting duo={duo} caption={replayCaption} />}
+              {!iGive && !iGuess && <Waiting duo={duo} caption={replayCaption} quiet={!duo.fresh || Boolean(replay && !replay.finished)} />}
             </>
           )}
         </div>
@@ -437,10 +444,10 @@ function Compose({ duo, typing, onTyping }) {
   const [count, setCount] = useState(Math.min(2, left));
   const [refused, setRefused] = useState(null);
   const input = useRef(null);
-  const isWord = useWordCheck();
+  const everyday = useEverydayCheck();
   const clue = cleanClue(text);
-  // The same check the server makes (with the word list once it's here), so the hint says it first.
-  const clash = clue ? clueClash(clue, view.cards, isWord, PARTS) : null;
+  // The same check the server makes (with the word lists once they're here), so the hint says it first.
+  const clash = clue ? clueClash(clue, view.cards, { everyday, parts: PARTS, forms: FORMS, fair: FAIR }) : null;
   const problem = text.trim() ? (clueShape(clue) ?? (clash ? `too close to “${clash}” ♡` : null)) : null;
   const ready = Boolean(clue) && !problem && !duo.pending;
   const blooms = view.cards.filter((_, at) => view.mine[at] === "b" && !view.bloomed[at]);
@@ -455,14 +462,15 @@ function Compose({ duo, typing, onTyping }) {
     if (!ready) return;
     setRefused(null);
     // Quiet: a refusal belongs in the hint under the box, not in a toast over the send button.
-    const next = await duo.move({ type: "clue", word: clue, count }, { quiet: true });
+    let why = null;
+    const next = await duo.move({ type: "clue", word: clue, count }, { quiet: true, onFailure: (failure) => (why = failure) });
     if (next) {
       haptic("success");
       setText("");
       input.current?.blur();
-    } else {
+    } else if (why?.sent) {
       haptic("warning");
-      setRefused(`“${clue}” didn’t go through ♡ try another word?`);
+      setRefused(why.message || `“${clue}” didn’t go through ♡ try again?`);
     }
   };
   const keep = (event) => event.preventDefault(); // tapping − / + keeps the keyboard up
@@ -519,7 +527,7 @@ function Compose({ duo, typing, onTyping }) {
   );
 }
 
-function Waiting({ duo, caption }) {
+function Waiting({ duo, caption, quiet }) {
   const { view, me, names } = duo;
   const them = other(me);
   const clue = view.clue;
@@ -535,7 +543,7 @@ function Waiting({ duo, caption }) {
   // (The header line says what they picked while their picks play back.)
   return (
     <p className="wg-waiting">
-      {caption ? null : (
+      {caption || quiet ? null : (
         <>
           {last.giver === me ? "your" : `${names[them]}’s`} <strong>“{last.word}”</strong> found {blooms ? `${blooms} ${blooms === 1 ? "bloom" : "blooms"} ✿` : "a leaf"}
           <br />

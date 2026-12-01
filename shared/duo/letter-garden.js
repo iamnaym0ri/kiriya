@@ -13,8 +13,8 @@
 // of the word list, and one odd word mustn't cost a round.
 import { ROLES, illegal, other } from "./kit.js";
 import blockedWords from "./_words/blocked.js";
-import commonBits from "./_words/common.js";
-import { GRACE_MS, MAX_FOUND, MIN_LETTERS, ROUND_MS, SIZES, plant, scoreOf } from "./_words/garden.js";
+import { everydayIn } from "./_words/everyday.js";
+import { GRACE_MS, KEEP_GARDEN_AFTER_MS, MAX_FOUND, MIN_LETTERS, ROUND_MS, SIZES, plant, scoreOf } from "./_words/garden.js";
 import { lexicon, makeLexicon } from "./_words/lexicon.js";
 
 const MAX_BATCH = 60;
@@ -22,13 +22,12 @@ const MISSED_SHOWN = 6;
 const rot13 = (text) => text.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 97 + 13) % 26) + 97));
 let blocked = null;
 const blockedLexicon = () => (blocked ??= makeLexicon(rot13(blockedWords).split(" ").sort()));
-let everydayBits = null;
-/** Whether a word is an everyday one (common.js: one bit per word of the list). */
-function everyday(word) {
-  everydayBits ??= Uint8Array.from(atob(commonBits), (c) => c.charCodeAt(0));
-  const at = lexicon().indexOf(word);
-  return at >= 0 && Boolean(everydayBits[at >> 3] & (1 << (at & 7)));
-}
+let everydayCheck = null;
+const everyday = (word) => (everydayCheck ??= everydayIn(lexicon()))(word);
+// Never shown among the words you both walked past (true words, but not for a sweet little reveal).
+const GLOOMY = new Set(
+  "abort aborted abortion aborts addict bomb bombs bully cancer coffin corpse corpses crime cripple cruel dead deadly death deaths debt die died dies drown drowned drug drugs drunk dying evil fatal funeral grave graves gun guns hate hated hates hatred hell hurt hurts kill killed killer killers killing kills lonely loser murder murders naked nazi poison prison queer racism racist sick slave slaves slavery stab stabbed stupid suicide tomb toxic ugly vomit war wars weapon widow wound wounds".split(" "),
+);
 const MAX_SKIPPED = 30;
 
 const freshRound = () => ({ began: null, ended: null, words: [] });
@@ -65,7 +64,7 @@ function missedWords(state) {
   const garden = new Set(state.secret.words);
   const known = new Set(state.secret.everyday ?? []);
   const longest = (a, b) => b.length - a.length || a.localeCompare(b);
-  const left = state.secret.words.filter((word) => !found.has(word) && !(word.endsWith("s") && garden.has(word.slice(0, -1))));
+  const left = state.secret.words.filter((word) => !found.has(word) && !GLOOMY.has(word) && !(word.endsWith("s") && garden.has(word.slice(0, -1))));
   return [...left.filter((word) => known.has(word)).sort(longest), ...left.filter((word) => !known.has(word)).sort(longest)].slice(0, MISSED_SHOWN);
 }
 
@@ -151,14 +150,17 @@ export default {
   },
 
   /**
-   * Ending early. If the other one never started their round, the one ending keeps their garden: the
-   * scores stand (yours against their 0) and it isn't a give-up. Otherwise the engine's usual
-   * "the other one wins" applies.
+   * Ending early. If the other one never started their round and a day has passed since yours
+   * ended, the one ending keeps their garden: the scores stand (yours against their 0) and it isn't a
+   * give-up (`ended: "unplayed"`: counted as played, never as a win). Before that, or mid-round, the
+   * engine's usual "the other one wins" applies.
    */
   end(state, { role, now }) {
-    const settled = settle(state, now ?? Date.now());
+    const at = now ?? Date.now();
+    const settled = settle(state, at);
     const them = other(role);
-    if (settled.rounds[them].began != null || settled.rounds[role].began == null) return {};
+    const mine = settled.rounds[role];
+    if (settled.rounds[them].began != null || mine.ended == null || at - mine.ended < KEEP_GARDEN_AFTER_MS) return {};
     const scores = Object.fromEntries(ROLES.map((who) => [who, scoreOf(settled.rounds[who].words)]));
     const found = Object.fromEntries(ROLES.map((who) => [who, settled.rounds[who].words.length]));
     return { winner: scores[role] > 0 ? role : "draw", ended: "unplayed", scores, found, total: settled.secret.words.length };

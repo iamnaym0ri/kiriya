@@ -21,14 +21,15 @@ const MIN = 3;
 const MAX = 12;
 
 // Bad words that also hide inside sweet or everyday ones (g-rape, co-coon, spic-e, butt-on, sex-tet,
-// the-rapist, a-mong). They're never words in the games, but a board may still have their letters in
-// a row. Every other bad word is "strong": no board spells it, so no word holding it can be found.
-// Their other forms (-s, -ed, -er, -ers, -ing, doubled or e-dropped) are never words either.
+// the-rapist, a-mong). They're never words in the games (nor their plurals), but a board may still
+// have their letters in a row. Every other bad word is "strong": no board spells it, so no word
+// holding it can be found.
 const SOFT = "anal anus ass boob boobies boobs butt cock cocks coon coons crap cretin cripple cum damn gimp gyp homo horny jewed jewing kraut molest mong moron nude poof poon pubes pussies rape raping rapist scat sex smut snatch spic spik spunk squaw suck sucks tit tits tittie turd".split(" ");
-// Everyday words those forms would wrongly catch.
-const KEEP = new Set("butter butters buttered buttering cocker cockers monger mongers scatter scatters spiced spicer spicers spicing spiked spiker spikers spiking titter titters".split(" "));
-// Slurs the list doesn't have on their own (a QC pass found them blooming).
-const EXTRA = "chink cocksucker coolie dago darky dyke gook hebe honkie honky mongoloid nazi piss redskin retard sambo spaz spick wop yid".split(" ");
+// Soft words that are ugly in every form (-ed, -er, -ers, -ing, doubled or e-dropped) as well:
+// the rest keep forms like "sucked", "snatched" or "damned", which are ordinary words.
+const EVERY_FORM = new Set("gyp molest rape".split(" "));
+// Slurs and insults the list doesn't have on their own (QC passes found them, or might).
+const EXTRA = "chink cocksucker coolie dago darky dyke gook gringo hebe honkie honky limey mongoloid mulatto nazi octoroon pickaninny piss poofter quadroon redskin retard sambo sodomite spaz spick wop yid".split(" ");
 // Words scripts/check-leaks.mjs keeps out of anything a browser can download (the list ships to her
 // phone): left out, so no future encoding of the list can trip it.
 const PRIVATE = /pansexual|panromantic|genderfluid|nonbinary|binder|transtape|pronoun/;
@@ -49,7 +50,7 @@ function forms(word) {
   if (word.endsWith("e")) out.push(`${word}d`, `${word}r`, `${word}rs`);
   return out;
 }
-const softForms = new Set(SOFT.flatMap(forms).filter((word) => !KEEP.has(word)));
+const softForms = new Set(SOFT.flatMap((word) => (EVERY_FORM.has(word) ? forms(word) : [word, plural(word)])));
 
 const dropped = { length: 0, q: 0, strong: [], soft: [], private: 0 };
 const words = [];
@@ -124,7 +125,8 @@ await writeFile(
 // Everyday words: one bit per word of the list above, in its order (base64).
 const commonText = await readFile(commonPath, "utf8");
 const [notice, body] = commonText.split(/^---$/m);
-const everyday = new Set(lines(body ?? ""));
+// Lowercase entries only: capitalised ones are names (Alaska, Berlin, Anna), not everyday words.
+const everyday = new Set((body ?? "").split(/\r?\n/).map((line) => line.trim()).filter((line) => /^[a-z]+$/.test(line)));
 const bits = new Uint8Array(Math.ceil(words.length / 8));
 let everydayCount = 0;
 words.forEach((word, index) => {

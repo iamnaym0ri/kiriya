@@ -10,8 +10,9 @@
 //   { type: "guess", at }          the guesser picks card `at`, judged by the whisperer's key
 //   { type: "stop" }               the guesser ends the turn (after at least one pick)
 import { illegal, other, shuffled } from "./kit.js";
+import { everydayIn } from "./_words/everyday.js";
 import { lexicon } from "./_words/lexicon.js";
-import { NOUNS, PARTS } from "./_words/nouns.js";
+import { FAIR, FORMS, NOUNS, PARTS } from "./_words/nouns.js";
 import { BLOOMS, CARDS, PETALS, SHARED_BLOOMS, TOTAL_BLOOMS, cleanClue, clueClash, clueShape, stem } from "./_words/whisper.js";
 
 /** 25 different cards (none hiding inside another: no "cup" with "cupcake") and the two keys. */
@@ -40,6 +41,7 @@ export function deal(rng) {
   return { cards, keys: { kiriya: key(hers, his), admin: key(his, hers) } };
 }
 
+let everyday = null;
 const keyOf = (state, role) => state.private[role].key;
 /** Cards still to find on `role`'s key. */
 const leftOn = (state, role) => [...keyOf(state, role)].filter((mark, at) => mark === "b" && !state.bloomed[at]).length;
@@ -97,7 +99,8 @@ export default {
       const word = cleanClue(move.word);
       const shape = clueShape(word);
       if (shape) illegal(shape);
-      const clash = clueClash(word, state.cards, lexicon().has, PARTS);
+      everyday ??= everydayIn(lexicon());
+      const clash = clueClash(word, state.cards, { everyday, parts: PARTS, forms: FORMS, fair: FAIR });
       if (clash) illegal(`too close to “${clash}” ♡`);
       const count = move.count;
       const left = leftOn(state, role);

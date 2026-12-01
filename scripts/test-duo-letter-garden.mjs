@@ -46,9 +46,11 @@ test("offensive words are never words, and no garden spells a blocked one", () =
   for (const word of blocked) assert.ok(!lex.has(word), "blocked words aren't in the list");
   // Soft ones (they hide inside sweet words, so boards may hold their letters) are never words, in
   // any form; the slurs a QC pass found blooming are gone too (rot13, so they don't read off the page).
-  const never = "nff gvg encr encrq encre encref encvat fcvp fcvx fdhnj tlc tlcf xenhg jbc jbcf qntb qntbf lvq lvqf uror urorf fcvpx erqfxva rbbyvr fcnm ubaxl qnexl fnzob pbpxfhpxre zbatbybvq zbyrfgre chffvrf obbovrf wrjrq".split(" ").map(rot13);
+  const never = "nff gvg encr encrq encre encref encvat fcvp fcvx fdhnj tlc tlcf xenhg jbc jbcf qntb qntbf lvq lvqf uror urorf fcvpx erqfxva rbbyvr fcnm ubaxl qnexl fnzob pbpxfhpxre zbatbybvq zbyrfgre chffvrf obbovrf wrjrq cvpxnavaal cbbsgre zhynggb bpgbebba dhnqebba fbqbzvgr tevatb yvzrl".split(" ").map(rot13);
   for (const word of never) assert.ok(!lex.has(word), rot13(word));
   for (const word of ["grape", "button", "spice", "spiced", "cocoon", "therapist", "among", "butter", "scatter", "spike", "squawk", "gypsum", "sauerkraut", "monger"]) assert.ok(lex.has(word), word);
+  // Ordinary forms of soft words stay words (only a few are ugly in every form).
+  for (const word of ["sucked", "sucking", "sucker", "butted", "cocked", "crippled", "damned", "snatched", "snatcher", "titer", "sexed"]) assert.ok(lex.has(word), word);
   // A few hundred seeded gardens: none spells a blocked word in any direction, none holds a "never" word.
   const blockedLex = makeLexicon([...blocked].sort());
   const neverSet = new Set(never);
@@ -147,22 +149,44 @@ test("every refusal for words, and words that aren't in the garden are left out,
   refused(state, "admin", { type: "settle" }, /still growing/);
 });
 
-test("ending early: if the other one never started, you keep your garden; otherwise they get it", () => {
+test("ending early: a day after your round, if they never started, you keep your garden", () => {
+  const DAY = 24 * 3600_000;
   let state = plant(16);
   state = play(state, "kiriya", { type: "begin" }, T0).state;
   state = play(state, "kiriya", { type: "words", words: state.secret.words.slice(0, 5) }, T0 + 2000).state;
+  // Mid-round: the usual give-up (the engine's default: he'd get it).
+  assert.deepEqual(rules.end(state, { role: "kiriya", now: T0 + 10_000 }), {});
   state = play(state, "kiriya", { type: "done" }, T0 + 30_000).state;
-  const kept = rules.end(state, { role: "kiriya", now: T0 + 60_000 });
+  // Her round is over, but not a day ago yet: still the usual give-up.
+  assert.deepEqual(rules.end(state, { role: "kiriya", now: T0 + 60_000 }), {});
+  assert.deepEqual(rules.end(state, { role: "kiriya", now: T0 + 30_000 + DAY - 1 }), {});
+  const kept = rules.end(state, { role: "kiriya", now: T0 + 30_000 + DAY });
   assert.deepEqual(kept, { winner: "kiriya", ended: "unplayed", scores: { kiriya: scoreOf(state.secret.words.slice(0, 5)), admin: 0 }, found: { kiriya: 5, admin: 0 }, total: state.secret.words.length });
   // He ends it without having played: the usual give-up (her win, the engine's default).
-  assert.deepEqual(rules.end(state, { role: "admin", now: T0 + 60_000 }), {});
+  assert.deepEqual(rules.end(state, { role: "admin", now: T0 + 2 * DAY }), {});
   // Both began: the usual give-up too.
   const both = play(state, "admin", { type: "begin" }, T0 + 40_000).state;
-  assert.deepEqual(rules.end(both, { role: "kiriya", now: T0 + 50_000 }), {});
+  assert.deepEqual(rules.end(both, { role: "kiriya", now: T0 + 2 * DAY }), {});
+  // Her round ran out on its own (phone away): it ended at the 80 s mark, and the day counts from there.
+  const away = play(plant(18), "kiriya", { type: "begin" }, T0).state;
+  assert.deepEqual(rules.end(away, { role: "kiriya", now: T0 + ROUND_MS + DAY - 1 }), {});
+  assert.equal(rules.end(away, { role: "kiriya", now: T0 + ROUND_MS + DAY }).ended, "unplayed");
   // She began but found nothing, he never began: a draw at 0, not a win.
   let empty = play(plant(17), "kiriya", { type: "begin" }, T0).state;
   empty = play(empty, "kiriya", { type: "done" }, T0 + 5000).state;
-  assert.equal(rules.end(empty, { role: "kiriya", now: T0 + 9000 }).winner, "draw");
+  assert.equal(rules.end(empty, { role: "kiriya", now: T0 + 5000 + DAY }).winner, "draw");
+});
+
+test("the reveal leaves out gloomy words and prefers everyday ones; names aren't everyday words", () => {
+  const state = plant(19);
+  assert.ok(!state.secret.everyday.some((word) => ["alaska", "berlin", "anna", "lewis"].includes(word)));
+  const gloomy = { ...state, secret: { ...state.secret, words: [...state.secret.words, "cancer", "naked", "killer"].sort(), everyday: [...state.secret.everyday, "cancer", "naked", "killer"] } };
+  let end = play(gloomy, "kiriya", { type: "begin" }).state;
+  end = play(end, "kiriya", { type: "done" }).state;
+  end = play(end, "admin", { type: "begin" }).state;
+  end = play(end, "admin", { type: "done" }).state;
+  const missed = rules.view(end, "kiriya", { done: true }).missed;
+  for (const word of ["cancer", "naked", "killer"]) assert.ok(!missed.includes(word), word);
 });
 
 test("the clock: words count until begin + 80 s + 5 s grace, then time’s up", () => {
@@ -309,6 +333,7 @@ const { PGlite } = await import("@electric-sql/pglite");
 const { drizzle } = await import("drizzle-orm/pglite");
 const { migrate } = await import("drizzle-orm/pglite/migrator");
 const schema = await import("../server/db/schema.js");
+const { eq } = await import("drizzle-orm");
 const client = new PGlite();
 const db = drizzle({ client, schema });
 await migrate(db, { migrationsFolder: new URL("../server/db/migrations", import.meta.url).pathname });
@@ -396,6 +421,10 @@ test("through the API: a big garden, two rounds, the reveal and the score", asyn
   const garden = solve(next.view.grid, 4, lexicon());
   next = await move(him, next, { type: "words", words: garden.slice(0, 3) });
   next = await move(him, next, { type: "done" });
+  // Right after his round, ending is still the usual give-up; a day later he keeps his garden.
+  const [row] = await db.select().from(schema.duoMatches).where(eq(schema.duoMatches.id, next.id));
+  const aged = { ...row.state, rounds: { ...row.state.rounds, admin: { ...row.state.rounds.admin, ended: row.state.rounds.admin.ended - 25 * 3600_000 } } };
+  await db.update(schema.duoMatches).set({ state: aged }).where(eq(schema.duoMatches.id, next.id));
   const ended = await request(`me/duo/matches/${next.id}/end`, { method: "POST", cookie: him, body: {} }).then((r) => json(r));
   assert.equal(ended.result.ended, "unplayed");
   assert.equal(ended.result.winner, "admin");

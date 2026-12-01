@@ -12,6 +12,11 @@ export const SIZES = [4, 5];
 export const MIN_WORDS = { 4: 60, 5: 100 };
 export const MIN_LETTERS = 3;
 export const MAX_LETTERS = 12;
+/**
+ * If the other one never starts their round, you can close the match and keep your garden (no
+ * give-up) once this long has passed since your own round ended.
+ */
+export const KEEP_GARDEN_AFTER_MS = 24 * 3600_000;
 /** The most words one round can hold (a 5×5 garden rarely has more than ~700). */
 export const MAX_FOUND = 400;
 

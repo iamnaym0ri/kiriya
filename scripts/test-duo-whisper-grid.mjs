@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { randomBytes } from "node:crypto";
 import rules, { deal } from "../shared/duo/whisper-grid.js";
 import { DuoMoveError } from "../shared/duo/kit.js";
-import { NOUNS, PARTS } from "../shared/duo/_words/nouns.js";
+import { FAIR, FORMS, NOUNS, PARTS } from "../shared/duo/_words/nouns.js";
+import { everydayIn } from "../shared/duo/_words/everyday.js";
 import { lexicon } from "../shared/duo/_words/lexicon.js";
 import { BLOOMS, CARDS, PETALS, TOTAL_BLOOMS, cleanClue, clueClash, clueShape, stem } from "../shared/duo/_words/whisper.js";
 
@@ -27,7 +28,8 @@ const refused = (state, role, move, pattern) => assert.throws(() => play(state, 
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
 const marks = (state, role, mark) => [...state.private[role].key].flatMap((m, at) => (m === mark ? [at] : []));
 /** A fair clue for this board: a word from the list that clashes with no card. */
-const clueFor = (state, n = 0) => ["picnic", "sleepy", "cosy", "sparkly", "breakfast", "holiday", "winter", "pocket"].filter((word) => !clueClash(word, state.cards, lexicon().has, PARTS))[n];
+const CHECK = { everyday: everydayIn(lexicon()), parts: PARTS, forms: FORMS, fair: FAIR };
+const clueFor = (state, n = 0) => ["picnic", "sleepy", "cosy", "sparkly", "breakfast", "holiday", "winter", "pocket"].filter((word) => !clueClash(word, state.cards, CHECK))[n];
 
 test("the nouns: about 400, short, plain, different", () => {
   assert.ok(NOUNS.length >= 380 && NOUNS.length <= 460, `${NOUNS.length}`);
@@ -62,7 +64,7 @@ test("the deal: 25 different cards, none inside another; 8 blooms and 2 thorns e
 test("clues: one word, not a card, its plural, another form, or a compound's part", () => {
   const cards = ["cupcake", "fish", "rose", "sun", "pig", "kitten", "cat", "chick", "duckling", "pony", "owl"];
   const isWord = lexicon().has;
-  const clash = (clue, list = cards) => clueClash(cleanClue(clue), list, isWord, PARTS);
+  const clash = (clue, list = cards) => clueClash(cleanClue(clue), list, CHECK);
   for (const [clue, card] of [["cupcake", "cupcake"], ["Cupcakes", "cupcake"], ["cup", "cupcake"], ["cake", "cupcake"], ["cakes", "cupcake"], ["goldfish", "fish"], ["fishes", "fish"], ["roses", "rose"], ["rosy", "rose"], ["sunny", "sun"], ["piglet", "pig"], ["kittens", "kitten"], ["cats", "cat"], ["duck", "duckling"], ["ponies", "pony"], ["sun-hat", "sun"], ["piggy-back", "pig"], ["owlet", "owl"]])
     assert.equal(clash(clue), card, `${clue} gives away ${card}`);
   // Plurals that don't just add an s.
@@ -80,14 +82,28 @@ test("clues: one word, not a card, its plural, another form, or a compound's par
     assert.ok(NOUNS.includes(card), card);
     for (const part of parts) assert.ok(isWord(part) || part === "coco", `${card}: ${part}`);
   }
-  assert.equal(clueClash("goldfish", ["fish"], null, PARTS), null, "without the word list, compounds of a card can't be told");
-  assert.equal(clueClash("cups", ["teacup"], null, PARTS), "teacup", "a card's own parts need no word list");
+  assert.equal(clueClash("goldfish", ["fish"], { parts: PARTS }), null, "without the word list, compounds of a card can't be told");
+  assert.equal(clueClash("cups", ["teacup"], { parts: PARTS }), "teacup", "a card's own parts need no word list");
   assert.equal(clueShape(cleanClue("  Picnic ")), null);
   assert.equal(cleanClue("S’more"), "s'more");
   assert.equal(cleanClue("Café"), "cafe");
   assert.equal(cleanClue("naïve"), "naive");
   assert.equal(clueShape("s'more"), null);
   for (const [raw, why] of [["", /one word/], ["two words", /one word/], ["picnic2", /letters only/], ["☆", /letters only/], ["a", /longer/], ["x".repeat(21), /shorter/]]) assert.match(clueShape(cleanClue(raw)), why, raw);
+});
+
+test("clues: everyday words that only look like a card's form or a compound stay fair", () => {
+  const fair = (clue, card) => assert.equal(clueClash(cleanClue(clue), [card], CHECK), null, `${clue} is fair with ${card}`);
+  const gives = (clue, card) => assert.equal(clueClash(cleanClue(clue), [card], CHECK), card, `${clue} gives away ${card}`);
+  // No "-et" ending any more (owlet is listed on its own).
+  for (const [clue, card] of [["rock", "rocket"], ["plan", "planet"], ["jack", "jacket"], ["blank", "blanket"], ["tick", "ticket"], ["trump", "trumpet"], ["buck", "bucket"], ["bask", "basket"], ["helm", "helmet"], ["lock", "locket"], ["socket", "sock"], ["ballet", "ball"], ["cabinet", "cabin"], ["cornet", "corn"], ["plummet", "plum"]]) fair(clue, card);
+  gives("owlet", "owl");
+  gives("owlets", "owl");
+  // Short words: no silent-e or -y guesses (seed and seer aren't "see", poppy isn't "pop", lad isn't "lady").
+  for (const [clue, card] of [["seed", "seesaw"], ["seer", "seesaw"], ["poppy", "popcorn"], ["lad", "ladybug"], ["busy", "bus"], ["carry", "car"], ["beer", "bee"], ["pier", "pie"], ["pantry", "pancake"], ["pop", "poppy"]]) fair(clue, card);
+  // Compounds need an everyday leftover, and a longer one next to a short card.
+  for (const [clue, card] of [["cartoon", "car"], ["started", "star"], ["pigeon", "pig"], ["important", "ant"], ["pleasant", "ant"], ["carpet", "car"], ["belly", "bell"], ["corner", "corn"]]) fair(clue, card);
+  for (const [clue, card] of [["goldfish", "fish"], ["bedroom", "bed"], ["catfish", "cat"], ["beehive", "bee"], ["anteater", "ant"], ["honeybee", "honey"], ["sunny", "sun"], ["piglet", "pig"], ["pig", "piglet"], ["doggy", "dog"], ["pup", "puppy"], ["rosy", "rose"], ["snowy", "snow"], ["cloudy", "cloud"]]) gives(clue, card);
 });
 
 test("a clue: only the whisperer, only when it's time, a fair word and a sensible number", () => {

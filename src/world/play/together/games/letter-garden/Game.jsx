@@ -276,6 +276,16 @@ function Round({ duo }) {
     return all;
   }, [mine.words, local, skipped]);
   const foundSet = useMemo(() => new Set(found), [found]);
+  // A word this phone counted but the server's garden doesn't have (its word list differs): say so once.
+  const noted = useRef(null);
+  if (noted.current === null) noted.current = new Set(mine.skipped ?? []);
+  const [leftOut, setLeftOut] = useState(null);
+  useEffect(() => {
+    const fresh = (mine.skipped ?? []).filter((word) => !noted.current.has(word));
+    fresh.forEach((word) => noted.current.add(word));
+    const ours = fresh.find((word) => local.includes(word));
+    if (ours) setLeftOut({ word: ours, id: Date.now() });
+  }, [mine.skipped]); // eslint-disable-line react-hooks/exhaustive-deps
   const growth = useMemo(() => growthOf(grid, size, found, paths.current), [grid, size, found]);
 
   // Whatever the headline was saying ("time's up ✿") goes back to the frame when the round closes.
@@ -291,16 +301,16 @@ function Round({ duo }) {
       store.write(key, queue.current.length ? queue.current : null);
     };
     sending.current = (async () => {
-      const cached = () => queryClient.getQueryData(duoKey(duoRef.current.game))?.match;
-      const before = cached();
-      const next = await duoRef.current.move({ type: "words", words: batch }, { quiet: true });
+      let why = null;
+      const next = await duoRef.current.move({ type: "words", words: batch }, { quiet: true, onFailure: (failure) => (why = failure) });
       if (next) {
         drop();
         return true;
       }
-      // Turned away with the latest board (a 4xx: the round is over): resending would only fail again.
-      const after = cached();
-      if (after && after !== before && after.id === before?.id) {
+      // Turned away with the board (a 4xx: the round is over), or the board here says it's over:
+      // resending would only fail again. No answer, a timeout or a 5xx: keep them and try again.
+      const roundOver = queryClient.getQueryData(duoKey(duoRef.current.game))?.match?.view?.rounds?.[duoRef.current.me]?.ended != null;
+      if ((why?.status >= 400 && why.status < 500 && why.match) || roundOver) {
         drop();
         return true;
       }
@@ -453,6 +463,9 @@ function Round({ duo }) {
     setFlash({ ...next, id });
     later(() => setFlash((now) => (now?.id === id ? null : now)), next.kind === "new" ? 1300 : 1100);
   };
+  useEffect(() => {
+    if (leftOut) say({ kind: "skipped", word: leftOut.word });
+  }, [leftOut]); // eslint-disable-line react-hooks/exhaustive-deps
   const settle = (tiles, kind) => {
     const id = Date.now();
     setSettled({ tiles, kind, id });
@@ -567,6 +580,8 @@ function Round({ duo }) {
               "3 letters or more ♡"
             ) : flash.kind === "far" ? (
               "pick a letter touching the last one"
+            ) : flash.kind === "skipped" ? (
+              `“${flash.word}” isn’t one we can count ♡`
             ) : (
               `“${flash.word}” isn’t a word here`
             )}
