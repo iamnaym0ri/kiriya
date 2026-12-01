@@ -190,11 +190,35 @@ test("Previewing her side shows a live match without its board", async () => {
   assert.equal(data.match.status, "active");
   assert.equal(data.match.view, null);
   assert.equal(data.match.preview, true);
-  assert.equal(data.match.yourTurn, false);
+  assert.equal(typeof data.match.yourTurn, "boolean", "whose turn still shows; only the board is hidden");
+});
+
+test("Invites: start, cancel, start again sends one 'wants to play', not three", async () => {
+  const live = (await look(her)).match;
+  if (live?.status === "active") await request(`me/duo/matches/${live.id}/end`, { method: "POST", cookie: her, body: {} });
+  const sent = [];
+  const send = async (_db, message, options) => sent.push({ ...message, ...options });
+  const at = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2026-12-02T09:00:00Z") + seconds * 1000) });
+  for (let i = 0; i < 3; i += 1) {
+    const started = await duo.startDuo(db, "admin", GAME, {}, at(i * 20));
+    // Whoever starts first, the opening move (or the start) carries the invite.
+    if (started.match.turn === "admin") await duo.moveDuo(db, "admin", started.match.id, { version: 0, move: { col: 2 } }, at(i * 20 + 5));
+    await duo.endDuo(db, started.match.turn === "admin" ? "kiriya" : "admin", started.match.id, at(i * 20 + 10));
+  }
+  const invites = sent.filter((m) => /wants to play/.test(m.title));
+  assert.equal(invites.length, 1);
+  assert.equal(invites[0].appOnly, true, "game pushes go to the app only");
+});
+
+test("A game that stores an odd score can't break the scores", async () => {
+  const { schema } = await import("../server/db/schema.js").then((m) => ({ schema: m }));
+  await db.insert(schema.duoMatches).values({ game: GAME, status: "done", startedBy: "kiriya", first: "kiriya", state: {}, result: { winner: "kiriya", score: "lots", won: "yes" }, finishedAt: new Date() });
+  const summary = await request("me/duo", { cookie: her }).then((r) => json(r));
+  assert.ok(summary.games[GAME].stats.played > 0);
 });
 
 test("Moves over the size cap are refused before the rules see them", async () => {
-  const { match } = await look(her);
+  const match = (await look(her)).match?.status === "active" ? (await look(her)).match : (await start(her)).match;
   const big = await request(`me/duo/matches/${match.id}/move`, { method: "POST", cookie: her, body: { version: match.version, move: { col: 1, pad: "x".repeat(70 * 1024) } } });
   assert.equal(big.status, 413);
 });

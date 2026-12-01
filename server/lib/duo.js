@@ -62,7 +62,7 @@ function shape(row, role, rules, { preview = false } = {}) {
     status: row.status,
     version: row.version,
     turn: row.turn,
-    yourTurn: !hidden && waitingOn(row.turn).includes(role),
+    yourTurn: waitingOn(row.turn).includes(role),
     startedBy: row.startedBy,
     first: row.first,
     view: hidden ? null : (rules.view ?? plainView)(row.state, role, { done }),
@@ -151,19 +151,18 @@ async function statsFor(db, games) {
     .select({
       game: schema.duoMatches.game,
       winner: sql`${schema.duoMatches.result}->>'winner'`,
-      won: sql`${schema.duoMatches.result}->'won'`,
-      score: sql`${schema.duoMatches.result}->'score'`,
+      // Typed in SQL: a game that stored something odd in `done` can never break the tally.
+      won: sql`case when jsonb_typeof(${schema.duoMatches.result}->'won') = 'boolean' then (${schema.duoMatches.result}->>'won')::boolean end`,
+      score: sql`case when jsonb_typeof(${schema.duoMatches.result}->'score') = 'number' then (${schema.duoMatches.result}->>'score')::float8 end`,
       ended: sql`${schema.duoMatches.result}->>'ended'`,
     })
     .from(schema.duoMatches)
     .where(and(inArray(schema.duoMatches.game, games), eq(schema.duoMatches.status, "done")))
     .orderBy(asc(schema.duoMatches.finishedAt));
   const by = Object.fromEntries(games.map((game) => [game, []]));
-  const json = (value) => (typeof value === "string" ? JSON.parse(value) : value);
   for (const row of rows) {
-    const won = json(row.won);
-    const score = json(row.score);
-    by[row.game]?.push({ winner: row.winner ?? null, won: typeof won === "boolean" ? won : null, score: typeof score === "number" ? score : null, ended: row.ended ?? null });
+    const score = row.score == null ? null : Number(row.score);
+    by[row.game]?.push({ winner: row.winner ?? null, won: typeof row.won === "boolean" ? row.won : null, score: Number.isFinite(score) ? score : null, ended: row.ended ?? null });
   }
   return Object.fromEntries(games.map((game) => [game, tally(by[game], DUO_RULES[game]?.kind, { lowBest: DUO_RULES[game]?.best === "low" })]));
 }
@@ -171,7 +170,7 @@ async function statsFor(db, games) {
 // ---------- reading ----------
 
 /** The play-together section: every game's live match (if any), scores, and where the other one is. */
-export async function duoSummary(db, role, { now = new Date(), preview = false } = {}) {
+export async function duoSummary(db, role, { now = new Date() } = {}) {
   const ids = Object.keys(DUO_RULES).filter((id) => !DUO_RULES[id].stub);
   const m = schema.duoMatches;
   const live = await db.select({ id: m.id, game: m.game, version: m.version, turn: m.turn, startedBy: m.startedBy, updatedAt: m.updatedAt }).from(m).where(eq(m.status, "active"));
@@ -182,7 +181,7 @@ export async function duoSummary(db, role, { now = new Date(), preview = false }
       return [
         id,
         {
-          live: row ? { id: row.id, version: row.version, turn: row.turn, yourTurn: !preview && waitingOn(row.turn).includes(role), startedBy: row.startedBy, updatedAt: row.updatedAt.toISOString() } : null,
+          live: row ? { id: row.id, version: row.version, turn: row.turn, yourTurn: waitingOn(row.turn).includes(role), startedBy: row.startedBy, updatedAt: row.updatedAt.toISOString() } : null,
           stats: stats[id],
         },
       ];
@@ -198,8 +197,9 @@ export async function duoGame(db, role, game, { now = new Date(), preview = fals
   const [live] = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "active")));
   let row = live ?? null;
   if (!row) {
-    const [last] = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "done"), notAbandoned)).orderBy(desc(m.finishedAt)).limit(1);
-    if (last && now - last.finishedAt < LAST_DONE_SHOWN_MS) row = last;
+    // The latest finished one, for a week; a match cancelled before anyone moved means a fresh start.
+    const [last] = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "done"))).orderBy(desc(m.finishedAt)).limit(1);
+    if (last && now - last.finishedAt < LAST_DONE_SHOWN_MS && last.result?.ended !== "abandoned") row = last;
   }
   return {
     game,
@@ -240,7 +240,23 @@ async function tell(db, { to, row, title, body, slot = to, gap = NOTIFY_GAP_MS, 
     .update(schema.duoMatches)
     .set({ notified: sql`${schema.duoMatches.notified} || ${JSON.stringify({ [slot]: now.toISOString() })}::jsonb` })
     .where(eq(schema.duoMatches.id, row.id));
-  await send(db, { title, body, navigate: link(row.game, row.id), kind: "duo", threadId: `duo-${row.game}` }, { role: to, ttlSeconds: 24 * 3600 }).catch(() => null);
+  await deliver(db, { to, row, title, body, send });
+  return true;
+}
+const deliver = (db, { to, row, title, body, send }) =>
+  send(db, { title, body, navigate: link(row.game, row.id), kind: "duo", threadId: `duo-${row.game}` }, { role: to, ttlSeconds: 24 * 3600, appOnly: true }).catch(() => null);
+
+/**
+ * "Wants to play": at most every INVITE_GAP_MS per game and person, across matches (start, cancel,
+ * start again shouldn't buzz three times). Kept in kv, since each start is a new match row.
+ */
+async function invite(db, { to, row, title, body, send, now }) {
+  const key = `duo:invite:${row.game}:${to}`;
+  const [seen] = await db.select({ value: schema.kv.value }).from(schema.kv).where(eq(schema.kv.key, key));
+  if (seen?.value?.at && now - Date.parse(seen.value.at) < INVITE_GAP_MS) return false;
+  const value = { at: now.toISOString() };
+  await db.insert(schema.kv).values({ key, value, updatedAt: now }).onConflictDoUpdate({ target: schema.kv.key, set: { value, updatedAt: now } });
+  await deliver(db, { to, row, title, body, send });
   return true;
 }
 
@@ -290,11 +306,9 @@ export async function startDuo(db, role, game, input = {}, { now = new Date(), r
     const who = await names(db);
     const custom = rules.notify?.({ state, by: role, to, names: who, what: "start" });
     if (custom === null) return;
-    await tell(db, {
+    await invite(db, {
       to,
       row,
-      slot: `${to}:invite`,
-      gap: INVITE_GAP_MS,
       title: custom?.title ?? `${who[role]} wants to play ${rules.title} ♡`,
       body: custom?.body ?? (waiting.includes(to) && waiting.length === 1 ? "your move, come play" : "come play ♡"),
       send,
@@ -356,7 +370,7 @@ export async function moveDuo(db, role, id, input = {}, { now = new Date(), rng 
       // The starter's first move carries the invite (startDuo held it back).
       const opening = previous.version === 0 && role === previous.startedBy && previous.turn === role;
       if (opening) {
-        await tell(db, { to, row: saved, slot: `${to}:invite`, gap: INVITE_GAP_MS, title: custom?.title ?? `${who[role]} wants to play ${rules.title} ♡`, body: custom?.body ?? `${who[role]} went first, your move`, send, now });
+        await invite(db, { to, row: saved, title: `${who[role]} wants to play ${rules.title} ♡`, body: custom?.body ?? `${who[role]} went first, your move ♡`, send, now });
       } else if (custom || theirTurnNow) {
         // A game's own words (e.g. "she played her round") go out even when the turn didn't change hands.
         await tell(db, { to, row: saved, title: custom?.title ?? `${rules.title} ♡`, body: custom?.body ?? `${who[role]} played, your turn`, send, now });

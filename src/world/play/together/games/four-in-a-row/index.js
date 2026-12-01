@@ -4,6 +4,8 @@ export default {
   id: "four-in-a-row",
   kind: "versus",
   mode: "turns",
+  // The result waits for the last piece to land (Game.jsx calls duo.reveal).
+  holdsReveal: true,
   order: 40,
   title: "four in a row",
   blurb: "drop hearts and stars, line up four",

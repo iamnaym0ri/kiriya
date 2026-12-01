@@ -7,7 +7,7 @@ import GameSheet from "./games/GameSheet.jsx";
 import DoodleCard from "./DoodleCard.jsx";
 import GalleryCard from "./gallery/GalleryCard.jsx";
 import { StickerMoment } from "./Stickers.jsx";
-import TogetherSection from "./together/TogetherSection.jsx";
+import TogetherSection, { TogetherWaiting } from "./together/TogetherSection.jsx";
 import DuoStage from "./together/DuoStage.jsx";
 import { duoGameById } from "./together/registry.js";
 import { useMarkPlayed, usePlayState, useReward } from "./playState.js";
@@ -131,6 +131,8 @@ export default function PlaySection() {
         <h1 className="app-section__title">play</h1>
       </header>
       <div className="app-section__body" inert={covered}>
+        {/* A game waiting on her move is the first thing she sees here. */}
+        <TogetherWaiting onOpen={openDuo} />
         <DoodleCard onOpenSketchbook={() => open({ sketchbook: 1 })} />
         <GalleryCard onOpen={() => open({ gallery: 1 })} onOpenArt={(id) => open({ gallery: 1, doodle: id })} onStart={() => open({ sketchbook: 1 })} />
         {QuizzesEntry ? <QuizzesEntry /> : <QuizzesPlaceholder />}
