@@ -1,6 +1,6 @@
 import Icon from "./Icon.jsx";
 
-const nameOf = (duo) => (duo.names?.[duo.them] ?? "them").toLowerCase();
+const nameOf = (duo) => duo.names?.[duo.them] ?? "them";
 const secs = (ms) => (ms == null ? "?" : `${(ms / 1000).toFixed(1)} s`);
 
 export default {

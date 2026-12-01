@@ -33,7 +33,7 @@ export default function Waiting({ duo, title, line, overlay = false, children })
         {children}
         {canNudge && (
           <button type="button" className="duo-button duo-button--soft live-wait__nudge" disabled={nudgedRecently} onClick={duo.nudge}>
-            {nudgedRecently ? "nudged ♡" : `nudge ${(names[them] ?? "them").toLowerCase()} ♡`}
+            {nudgedRecently ? "nudged ♡" : `nudge ${names[them] ?? "them"} ♡`}
           </button>
         )}
       </div>

@@ -1,6 +1,6 @@
 import Icon from "./Icon.jsx";
 
-const nameOf = (duo) => (duo.names?.[duo.them] ?? "them").toLowerCase();
+const nameOf = (duo) => duo.names?.[duo.them] ?? "them";
 
 export default {
   id: "hush",

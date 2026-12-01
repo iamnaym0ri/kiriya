@@ -23,7 +23,7 @@ const FINAL_MS = 2100;
 export default function Game({ duo }) {
   const { view, me, them, names, here } = duo;
   const move = useTimedMove(duo);
-  const themName = (names[them] ?? "them").toLowerCase();
+  const themName = names[them] ?? "them";
   // Without the live connection, look more often while you're both at the table.
   useQuickPoll(duo, duo.active && here, 800);
 

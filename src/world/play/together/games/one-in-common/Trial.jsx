@@ -17,7 +17,7 @@ const secs = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 export default function Trial({ duo }) {
   const { view, me, them, names, here, showError } = duo;
   const move = useTimedMove(duo);
-  const themName = (names[them] ?? "them").toLowerCase();
+  const themName = names[them] ?? "them";
   const run = view.me;
   const started = run.startsAt != null;
   const startsAt = toLocal(run.startsAt);

@@ -1,7 +1,7 @@
 // Plays the live agent's two-player games (one in common, hush) in two Playwright WebKit phones at
 // once, one signed in as Kiriya and one as Josh, and saves screenshots of every stage. Run it
 // against your own dev server, inside a slot:
-//   ~/.cache/kiriya-agents/slot.sh node scripts/verify-duo-live.mjs race|trial|hush [--narrow]
+//   ~/.cache/kiriya-agents/slot.sh node scripts/verify-duo-live.mjs race|trial|hush|hush-loss|lobby [--narrow|--se]
 // --narrow: 375 pt wide (iPhone mini) instead of 390; --se: 375×667. Heights leave out the safe
 // areas the app pads.
 // Env: VERIFY_BASE_URL (default http://localhost:5334), VERIFY_OUT (default .lab/duo-live).
@@ -216,10 +216,11 @@ const lowest = async (p) => {
   return label ? Number(label.match(/(\d+)$/)[1]) : null;
 };
 async function hold(p, ms = 1750) {
-  // (Pressing a stone that's paused for a moment does nothing: try again until it says ready.)
+  // (The stone is paused while the other one looks away. In dev, React's double mount can make a
+  // phone that just opened look away until its next heartbeat, up to 12 s: wait that out.)
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const stone = p.page.locator('.hush-stone:not([disabled])[aria-pressed="false"]');
-    if (!(await stone.waitFor({ timeout: 15000 }).then(() => true, () => false))) return;
+    if (!(await stone.waitFor({ timeout: 30000 }).then(() => true, () => false))) return;
     const box = await stone.boundingBox();
     await p.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await p.page.mouse.down();
@@ -248,7 +249,33 @@ async function readyBoth(her, him, { shots = null } = {}) {
   } else await hold(her);
   await hold(him);
   // Both phones past the ready stone (the slower one hears about it on its next refresh).
-  await Promise.all([her.page.locator(".hush-stone").waitFor({ state: "detached", timeout: 15000 }), him.page.locator(".hush-stone").waitFor({ state: "detached", timeout: 15000 })]);
+  try {
+    await Promise.all([her.page.locator(".hush-stone").waitFor({ state: "detached", timeout: 30000 }), him.page.locator(".hush-stone").waitFor({ state: "detached", timeout: 30000 })]);
+  } catch (error) {
+    for (const p of [her, him])
+      log(
+        p.role,
+        "stuck:",
+        await p.page.evaluate(() => ({
+          headline: document.querySelector(".duo-headline")?.textContent,
+          overlay: Boolean(document.querySelector(".live-wait[data-overlay]")),
+          stone: document.querySelector(".hush-stone")?.outerHTML.slice(0, 200),
+          line: document.querySelector(".hush-ready__line")?.textContent,
+          toast: document.querySelector(".duo-toast")?.textContent,
+          top: (() => {
+            const stone = document.querySelector(".hush-stone");
+            if (!stone) return null;
+            const box = stone.getBoundingClientRect();
+            const el = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return `${el?.tagName}.${el?.className?.baseVal ?? el?.className} at ${Math.round(box.left + box.width / 2)},${Math.round(box.top + box.height / 2)} scroll ${window.scrollY} stage ${document.querySelector(".game-sheet__stage")?.scrollTop}`;
+          })(),
+        })),
+        "\n gets:", p.gets,
+        "\n beats:", p.beats,
+        "\n at:", new Date().toISOString().slice(17, 23),
+      );
+    throw error;
+  }
 }
 /** Plays until the level changes or the match ends. `wrongFirst`: the higher of the two lowest goes first once. */
 async function playLevel(her, him, { wrongFirst = false, shots = null, pauseAt = -1, clearShot = null, missShot = null } = {}) {
@@ -359,18 +386,62 @@ async function hush() {
   await shot(her, "hush-12-menu");
 }
 
-/** Just the losing run (always the higher card first), with her moves logged. */
-async function hushLoss() {
+/** The lobbies (needs a database where these games have never been played: a finished match stays
+ * shown for a week). One in common's default follows whether the other one is here. */
+async function lobby() {
   const her = await phone("kiriya");
   const him = await phone("admin");
-  her.page.on("response", async (r) => {
-    if (!r.url().includes("/move")) return;
-    const body = await r.json().catch(() => null);
-    log("her move", r.status(), r.request().postData(), body?.message ?? "");
-  });
-  await fresh(her, "hush");
+  await api(him, "/me/duo/here", { game: null });
+  await open(her, "one-in-common");
+  await her.page.locator(".duo-lobby").waitFor();
+  await wait(500);
+  log("default with him away:", await her.page.locator('.duo-choice__pill[aria-checked="true"]').textContent());
+  await shot(her, "lobby-oic-away");
+  await open(him, "one-in-common");
+  await her.page.locator(".duo-seat__here").waitFor({ timeout: 16000 });
+  await wait(500);
+  log("default with him here:", await her.page.locator('.duo-choice__pill[aria-checked="true"]').textContent());
+  await shot(her, "lobby-oic-here");
+  await open(her, "hush");
+  await her.page.locator(".duo-lobby").waitFor();
+  await wait(500);
+  await shot(her, "lobby-hush");
+}
+
+/** Just the losing run (always the higher card first), with her moves logged. `again`: first
+ * finish a match, then start this one with "again ♡" from the end screen. */
+async function hushLoss({ again = false } = {}) {
+  const her = await phone("kiriya");
+  const him = await phone("admin");
+  for (const p of [her, him])
+    p.page.on("response", async (r) => {
+      if (r.url().includes("/me/duo/games/hush") && r.request().method() === "GET") {
+        const body = await r.json().catch(() => null);
+        p.gets = [...(p.gets ?? []).slice(-6), `${new Date().toISOString().slice(17, 23)} ${r.status()} v${body?.match?.version} here=${body?.them?.here}`];
+        return;
+      }
+      if (r.url().includes("/me/duo/here")) {
+        const body = await r.json().catch(() => null);
+        p.beats = [...(p.beats ?? []).slice(-4), `${new Date().toISOString().slice(17, 23)} ${r.request().postData()} → here=${body?.them?.here}`];
+        return;
+      }
+      if (!r.url().includes("/move") && !r.url().includes("/start")) return;
+      const body = await r.json().catch(() => null);
+      log(`${p.role} ${r.url().includes("/start") ? "start" : "move"}`, r.status(), r.request().postData(), body?.message ?? "", body?.view ? `v${body.version} lvl${body.view.level} ${body.view.phase} ready=${JSON.stringify(body.view.ready)}` : "");
+    });
+  const started = await fresh(her, "hush");
+  if (again) {
+    const id = started.match.id;
+    await api(her, `/me/duo/matches/${id}/move`, { version: 0, move: { type: "ready", level: 1 } });
+    await api(him, `/me/duo/matches/${id}/move`, { version: 1, move: { type: "ready", level: 1 } });
+    await api(her, `/me/duo/matches/${id}/end`, {});
+  }
   await open(her, "hush");
   await open(him, "hush");
+  if (again) {
+    await her.page.locator(".hush--end").waitFor();
+    await her.page.locator(".duo-strip .duo-button").click();
+  }
   for (let n = 1; n <= 4; n += 1) {
     await readyBoth(her, him);
     const outcome = await playLevel(her, him, { wrongFirst: true, missShot: n === 1 ? "hush-07-miss" : n === 3 ? "hush-07-last-miss" : null });
@@ -385,6 +456,8 @@ async function hushLoss() {
 try {
   if (scenario === "race") await race();
   else if (scenario === "hush-loss") await hushLoss();
+  else if (scenario === "hush-again") await hushLoss({ again: true });
+  else if (scenario === "lobby") await lobby();
   else if (scenario === "trial") await trial();
   else if (scenario === "hush") await hush();
   else throw new Error(`unknown scenario ${scenario}`);

@@ -19,7 +19,7 @@ const FLY_MS = 420;
 export default function Race({ duo }) {
   const { view, me, them, names, here } = duo;
   const move = useTimedMove(duo);
-  const themName = (names[them] ?? "them").toLowerCase();
+  const themName = names[them] ?? "them";
   const playing = view.phase === "play";
   // Without the live connection, look more often while racing (or about to): 2.5 s is too slow.
   useQuickPoll(duo, duo.active && (playing || here), 700);
@@ -165,7 +165,7 @@ export default function Race({ duo }) {
     tone = "cold";
     banner = "brr ❄ not that one";
   } else if (!open) banner = firstCard ? "get ready…" : "next card…";
-  else if (firstCard && !view.log.length) banner = "tap the one in common ♡";
+  else if (firstCard && !view.log.length) banner = "go! find it ♡";
   else banner = `card ${view.round} of ${view.cards}`;
 
   const wrongSymbol = frozen && tapped && !tapped.right ? tapped.symbol : null;

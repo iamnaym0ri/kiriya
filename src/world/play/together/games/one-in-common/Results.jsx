@@ -7,7 +7,7 @@ const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
 export default function Results({ duo }) {
   const { view, me, them, names, result } = duo;
-  const themName = (names[them] ?? "them").toLowerCase();
+  const themName = names[them] ?? "them";
   const trial = view.mode === "trial";
   // The frame's headline says who won (and celebrates); this is the how.
   return (
