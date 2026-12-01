@@ -144,6 +144,9 @@
   width: var(--S);
   height: var(--S);
 }
+.oic__slot > * {
+  grid-area: 1 / 1;
+}
 .oic__banner {
   position: relative;
   z-index: 5;
@@ -229,11 +232,13 @@ span.oic-sym {
   transition: transform 120ms ease;
   pointer-events: none;
 }
-button.oic-sym:active .oic-sym__glyph {
-  transform: rotate(var(--r)) scale(0.88);
+/* Touch is resolved on the card (Card.jsx: the nearest picture), so the buttons only take
+   keyboard and VoiceOver activation. */
+button.oic-sym {
+  pointer-events: none;
 }
-button.oic-sym[aria-disabled]:active .oic-sym__glyph {
-  transform: rotate(var(--r));
+.oic-card[data-live] {
+  cursor: pointer;
 }
 .oic-sym:focus-visible {
   outline: 3px solid var(--theme-accent, #785383);
@@ -309,6 +314,10 @@ button.oic-sym[aria-disabled]:active .oic-sym__glyph {
   text-shadow: 0 2px 12px rgb(79 127 176 / 0.6);
   animation: oic-frost 1000ms ease forwards;
   pointer-events: none;
+}
+
+.oic-card[data-state="under"] {
+  animation: oic-fade 300ms ease 200ms backwards;
 }
 
 /* the back of a card (the next one, face down) */
@@ -421,6 +430,25 @@ button.oic-sym[aria-disabled]:active .oic-sym__glyph {
   text-align: center;
   animation: oic-rise 420ms cubic-bezier(0.2, 0.85, 0.25, 1) backwards;
 }
+.oic-end {
+  position: relative;
+}
+.oic-end__burst {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.oic-end__burst > span {
+  position: absolute;
+  color: var(--c);
+  font: 400 16px/1 var(--font-ui);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  animation: oic-burst 1100ms cubic-bezier(0.15, 0.8, 0.3, 1) 200ms forwards;
+}
 .oic-end__title {
   margin: 0;
   color: var(--theme-ink, #54385f);
@@ -517,6 +545,24 @@ button.oic-sym[aria-disabled]:active .oic-sym__glyph {
 }
 
 /* ---------- motion ---------- */
+@keyframes oic-burst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateY(-118px) scale(1.1);
+  }
+}
+@keyframes oic-fade {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes oic-bump {
   40% {
     transform: scale(1.18);
@@ -660,6 +706,7 @@ button.oic-sym[aria-disabled]:active .oic-sym__glyph {
   .oic__plus,
   .oic-end,
   .oic-end__bar > span,
+  .oic-end__burst > span,
   .oic-intro__them[data-live]::before {
     animation: none;
   }

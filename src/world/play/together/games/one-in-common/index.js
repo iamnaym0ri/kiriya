@@ -10,12 +10,7 @@ export default {
   order: 30,
   title: "one in common",
   blurb: "spot the match before they do",
-  how: [
-    "any two cards share exactly one picture",
-    "race: tap it first and the middle card is yours",
-    "time trial: the same 20 cards each, whenever you like",
-    "a slip freezes you for a second (race) or adds 2 s (trial)",
-  ],
+  how: ["any two cards share exactly one picture", "race: tap it first to win the card", "time trial: 20 cards, whenever you like", "a wrong tap costs you a moment"],
   // Race while they're here, a time trial otherwise (until you pick one yourself).
   options: [
     {
@@ -34,11 +29,22 @@ export default {
     return duo.here ? `${them} is here ♡ the race starts right away` : `${them} gets a notification · the race starts when you’re both here`;
   },
   again: (duo) => ({ mode: duo.view?.mode === "trial" ? "trial" : "race" }),
+  // What ending early means right now (shared/duo/one-in-common.js `end`).
   endText: (duo) => {
     const view = duo.view;
     const them = nameOf(duo);
-    if (view?.mode === "race" && view.phase === "waiting") return { label: "cancel the race", confirm: "nobody has raced yet, so it just goes away. sure?" };
-    if (view?.mode === "trial" && !view.them.started) return { label: "cancel this time trial", confirm: `${them} hasn’t played yet, so it just goes away. sure?` };
+    if (view?.mode === "race") {
+      if (view.phase !== "play") return { label: "cancel the race", confirm: "nobody has raced yet, so it just goes away. sure?" };
+      const mine = view.taken[duo.me];
+      const theirs = view.taken[duo.them];
+      if (mine === theirs) return { label: "end the race here", confirm: `it’s ${mine}–${theirs}, so it won’t count. end it?` };
+      return { label: "end the race here", confirm: mine > theirs ? `you lead ${mine}–${theirs}, so it’s your win. end it?` : `${them} leads ${theirs}–${mine}, so it’s their win. end it?` };
+    }
+    if (view?.mode === "trial") {
+      if (!view.them.started) return { label: "cancel this time trial", confirm: `${them} hasn’t played yet, so it just goes away. sure?` };
+      if (view.me.doneAt != null && !view.them.finished)
+        return { label: "end it here", confirm: duo.here ? `${them} is playing right now. end it anyway? your time wins` : `${them} started but didn’t finish, so it’s your win. end it?` };
+    }
     return null;
   },
   status: (duo) => {
@@ -48,6 +54,7 @@ export default {
     if (duo.done) {
       const result = duo.result;
       if (!result || result.ended === "resigned") return null;
+      if (result.ended === "unfinished") return result.winner === duo.me ? `you win · ${them} didn’t finish ✨` : "your run wasn’t finished ♡";
       if (view.mode === "trial") return `you ${secs(view.me.time)} · ${them} ${secs(view.them.time)}`;
       const mine = view.taken[duo.me];
       const theirs = view.taken[duo.them];
@@ -60,7 +67,7 @@ export default {
       return duo.here ? "first right tap takes it ⚡" : `${them} stepped away`;
     }
     if (view.me.startsAt == null) return view.them.started ? (view.them.finished ? `${them} has played · your turn ♡` : `${them} is playing now`) : "your run is ready ♡";
-    if (view.me.doneAt == null) return "go go go ✨";
+    if (view.me.doneAt == null) return "your run is on ✨";
     return view.them.started ? `${them} is playing their run…` : `waiting for ${them}’s run`;
   },
   Icon,

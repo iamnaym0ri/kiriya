@@ -15,7 +15,7 @@ import Results from "./Results.jsx";
 const secs = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 
 export default function Trial({ duo }) {
-  const { view, me, them, names, here } = duo;
+  const { view, me, them, names, here, showError } = duo;
   const move = useTimedMove(duo);
   const themName = (names[them] ?? "them").toLowerCase();
   const run = view.me;
@@ -65,12 +65,12 @@ export default function Trial({ duo }) {
         nextN.current = server.taps;
         failures.current = 0;
         setLocal({ step: server.step, misses: server.misses, finishedAt: null });
-        duo.showError("we lost a tap or two, carry on from here ♡");
+        showError("we lost a tap or two, carry on from here ♡");
         return;
       }
       flush();
     }, 400);
-  }, [move, duo]);
+  }, [move, showError]);
   // Leaving mid-run: send what's waiting.
   useEffect(() => {
     const onHide = () => document.visibilityState === "hidden" && flush();
@@ -96,6 +96,7 @@ export default function Trial({ duo }) {
       localRef.current = next;
       setLocal(next);
       showFound({ symbol, step }, 700);
+      showSlip(null);
       haptic(step >= TRIAL_CARDS ? "success" : "light");
     } else {
       const next = { ...current, misses: current.misses + 1 };
@@ -118,7 +119,7 @@ export default function Trial({ duo }) {
     ? `${themName} hasn’t played yet`
     : !theirs.finished
       ? `${themName} is playing right now · card ${Math.min(TRIAL_CARDS, theirs.step + 1)}`
-      : `${themName} has finished ✓ their time stays a secret until you finish`;
+      : `${themName} has finished ✓ ${themName}’s time stays a secret until you finish`;
 
   if (!started) {
     return (
@@ -129,7 +130,7 @@ export default function Trial({ duo }) {
         <p className="oic-intro__title">your run</p>
         <ul className="oic-intro__how">
           <li>{TRIAL_CARDS} cards, as fast as you can</li>
-          <li>tap the picture your card shares with the next one</li>
+          <li>tap the picture both cards share</li>
           <li>each slip adds 2 s</li>
         </ul>
         <button
@@ -193,7 +194,7 @@ export default function Trial({ duo }) {
             </div>
           )}
         </div>
-        <p className="oic__banner" data-tone={slip ? "cold" : found ? "me" : "plain"} aria-live="polite">
+        <p className="oic__banner" data-tone={slip ? "cold" : found ? "me" : "plain"} aria-hidden="true">
           {!go ? "get ready…" : slip ? "oops, +2 s" : found ? "✨" : local.step === 0 ? "tap the one in common ♡" : `${TRIAL_CARDS - local.step} to go`}
         </p>
         <div className="oic__slot" data-slot="mine">
@@ -204,6 +205,9 @@ export default function Trial({ duo }) {
           )}
         </div>
       </div>
+      <p className="sr-only" aria-live="polite">
+        {!go ? "get ready" : slip ? "not that one, plus 2 seconds" : `card ${local.step + 1} of ${TRIAL_CARDS}`}
+      </p>
     </div>
   );
 }

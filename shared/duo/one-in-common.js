@@ -158,7 +158,8 @@ function viewRace(state, role, done) {
   return {
     ...rest,
     hands: { kiriya: showCard(state.seed, state.hands.kiriya), admin: showCard(state.seed, state.hands.admin) },
-    centre: state.phase === "over" ? null : showCard(state.seed, state.centre),
+    // The first middle card stays face down until the race is on.
+    centre: state.phase === "play" ? showCard(state.seed, state.centre) : null,
     left: secret.pile.length + (state.phase === "over" ? 0 : 1),
     done: Boolean(done),
   };
@@ -263,10 +264,21 @@ export default {
   view(state, role, { done } = {}) {
     return state.mode === "trial" ? viewTrial(state, role, done) : viewRace(state, role, done);
   },
-  // Ending early: a time trial the other one hasn't started yet just goes away (nobody wins it).
-  // Otherwise the one who stops gives the other the win, as usual.
+  // Ending early. A race is called where it stands: whoever has more cards wins, level means it
+  // doesn't count (so a race someone walked away from isn't lost by the one who stayed). A time
+  // trial the other hasn't started just goes away; one they started but never finished goes to
+  // the one who did finish. Otherwise the one who stops gives the other the win, as usual.
   end(state, { role }) {
-    if (state.mode === "trial" && state.runs[other(role)].startsAt == null) return { winner: null, ended: "abandoned" };
+    if (state.mode === "race") {
+      if (state.phase !== "play") return { winner: null, ended: "abandoned" };
+      const { kiriya, admin } = state.taken;
+      if (kiriya === admin) return { winner: null, ended: "abandoned" };
+      return { winner: kiriya > admin ? "kiriya" : "admin", ended: "called", taken: state.taken, mode: "race" };
+    }
+    const mine = state.runs[role];
+    const theirs = state.runs[other(role)];
+    if (theirs.startsAt == null) return { winner: null, ended: "abandoned" };
+    if (mine.doneAt != null && theirs.doneAt == null) return { winner: role, ended: "unfinished", mode: "trial" };
     return {};
   },
   notify({ state, by, to, names, what, done }) {

@@ -99,7 +99,8 @@ test("Race setup: three different cards out, 14 more face down, nothing secret i
     assert.equal(view.secret, undefined);
     assert.equal(view.left, RACE_CARDS);
     assert.equal(view.hands[role].symbols.length, 8);
-    assert.equal(view.centre.symbols.length, 8);
+    assert.equal(view.centre, null, "the first middle card stays face down until the race is on");
+    assert.equal(rules.view(play(state, role, { type: "go" }, T0).state, role, { done: false }).centre.symbols.length, 8);
     const text = JSON.stringify(view);
     for (const card of state.secret.pile) assert.ok(!text.includes(`"id":${card},`), "a face-down card leaks");
   }
@@ -318,11 +319,22 @@ test("Time trial: both playing at once, she sees his progress but not his time; 
   assert.equal(b.done.winner, "draw");
 });
 
-test("Ending early: a trial they haven't started just goes away; anything else is a give-up", () => {
+test("Ending early: races are called where they stand; trials go to whoever finished, or away", () => {
   const state = play(start("trial"), "kiriya", { type: "begin" }, T0).state;
-  assert.deepEqual(rules.end(state, { role: "kiriya" }), { winner: null, ended: "abandoned" });
-  assert.deepEqual(rules.end(state, { role: "admin" }), {}, "she has started: if he stops, she wins");
-  assert.deepEqual(rules.end(racing(), { role: "admin" }), {});
+  assert.deepEqual(rules.end(state, { role: "kiriya" }), { winner: null, ended: "abandoned" }, "he hasn't started: it just goes away");
+  assert.deepEqual(rules.end(state, { role: "admin" }), {}, "she has started, he hasn't: if he stops, she wins");
+  // She finished; he started and walked away: if she ends it, it's hers.
+  const finished = runTrial(start("trial", 8), "kiriya", { at: T0 }).state;
+  const walkedAway = play(finished, "admin", { type: "begin" }, T0 + 60_000).state;
+  assert.deepEqual(rules.end(walkedAway, { role: "kiriya" }), { winner: "kiriya", ended: "unfinished", mode: "trial" });
+  assert.deepEqual(rules.end(walkedAway, { role: "admin" }), {}, "if he stops, she wins as usual");
+  // Races: nothing raced yet, level, or someone ahead.
+  assert.deepEqual(rules.end(start("race"), { role: "admin" }), { winner: null, ended: "abandoned" });
+  const level = racing();
+  assert.deepEqual(rules.end(level, { role: "admin" }), { winner: null, ended: "abandoned" });
+  const ahead = play(level, "admin", { round: 1, symbol: answers(level, "admin").right }, level.goAt + 300).state;
+  assert.deepEqual(rules.end(ahead, { role: "kiriya" }), { winner: "admin", ended: "called", taken: { kiriya: 0, admin: 1 }, mode: "race" });
+  assert.deepEqual(rules.end(ahead, { role: "admin" }).winner, "admin", "calling it while ahead keeps the lead");
 });
 
 test("Notifications: a race invites, a trial says play whenever; no pushes mid-race", () => {

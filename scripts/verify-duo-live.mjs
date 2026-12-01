@@ -39,13 +39,12 @@ async function phone(role) {
 }
 const api = (p, path, body) =>
   body === undefined ? p.context.request.get(`${BASE}/api${path}`).then((r) => r.json()) : p.context.request.post(`${BASE}/api${path}`, { headers: { "x-kw": "1" }, data: body }).then((r) => r.json());
-/** Back to the lobby: end any live match, then start and drop an untouched one (abandoned matches
- * aren't shown, so the lobby comes back). */
-async function clear(p, game) {
+/** A fresh match: end any live one, then start a new one (`options`) through the API. (The lobby
+ * itself is the frame's; a finished match stays shown for a week, so the lobby rarely comes back.) */
+async function fresh(p, game, options) {
   const now = await api(p, `/me/duo/games/${game}`);
   if (now.match?.status === "active") await api(p, `/me/duo/matches/${now.match.id}/end`, {});
-  const fresh = await api(p, `/me/duo/games/${game}/start`, {});
-  await api(p, `/me/duo/matches/${fresh.match.id}/end`, {});
+  return api(p, `/me/duo/games/${game}/start`, options ? { options } : {});
 }
 async function open(p, game) {
   await p.page.goto(`${BASE}/world/play?app=1&duo=${game}`);
@@ -81,16 +80,9 @@ const middleOpen = (p) => p.page.locator('.oic-card[aria-label="the middle card"
 async function race() {
   const her = await phone("kiriya");
   const him = await phone("admin");
-  await clear(her, "one-in-common");
+  await fresh(her, "one-in-common", { mode: "race" });
   await open(him, "one-in-common");
   await open(her, "one-in-common");
-  await her.page.locator(".duo-seat__here").waitFor({ timeout: 16000 });
-  await wait(400);
-  await shot(her, "01-lobby-both-here");
-  await shot(him, "01-lobby");
-  const picked = await her.page.locator('.duo-choice__pill[aria-checked="true"]').textContent();
-  log("default mode with him here:", picked);
-  await her.page.locator(".duo-button--big").click();
   await her.page.locator(".live-wait, .oic").first().waitFor();
   await shot(her, "02-both-here");
   await her.page.locator(".oic__count").waitFor();
@@ -164,15 +156,9 @@ async function race() {
 async function trial() {
   const her = await phone("kiriya");
   const him = await phone("admin");
-  await clear(her, "one-in-common");
   await api(him, "/me/duo/here", { game: null });
+  await fresh(her, "one-in-common", { mode: "trial" });
   await open(her, "one-in-common");
-  await wait(600);
-  const picked = await her.page.locator('.duo-choice__pill[aria-checked="true"]').textContent();
-  log("default mode with him away:", picked);
-  await shot(her, "01-lobby-away");
-  await her.page.locator(".duo-choice__pill", { hasText: "time trial" }).click();
-  await her.page.locator(".duo-button--big").click();
   await her.page.locator(".oic-intro").waitFor();
   await shot(her, "02-intro");
   await her.page.locator(".oic-intro .duo-button").click();
@@ -227,7 +213,7 @@ const lowest = async (p) => {
   return label ? Number(label.match(/(\d+)$/)[1]) : null;
 };
 async function hold(p, ms = 1750) {
-  const stone = p.page.locator(".hush-stone:not([disabled])");
+  const stone = p.page.locator('.hush-stone:not([disabled])[aria-pressed="false"]');
   await stone.waitFor({ timeout: 15000 });
   const box = await stone.boundingBox();
   await p.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -253,12 +239,28 @@ async function readyBoth(her, him, { shots = null } = {}) {
     await Promise.all([shot(her, `${shots}-she-is-ready`), shot(him, `${shots}-she-is-ready`)]);
   } else await hold(her);
   await hold(him);
+  // Both phones past the ready stone (the slower one hears about it on its next refresh).
+  await Promise.all([her.page.locator(".hush-stone").waitFor({ state: "detached", timeout: 15000 }), him.page.locator(".hush-stone").waitFor({ state: "detached", timeout: 15000 })]);
 }
 /** Plays until the level changes or the match ends. `wrongFirst`: the higher of the two lowest goes first once. */
-async function playLevel(her, him, { wrongFirst = false, shots = null, pauseAt = -1 } = {}) {
+async function playLevel(her, him, { wrongFirst = false, shots = null, pauseAt = -1, clearShot = null, missShot = null } = {}) {
   const start = await level(her);
   let plays = 0;
+  let lastSeen = null;
   for (let guard = 0; guard < 60; guard += 1) {
+    const seen = await her.page.locator(".hush-moment").getAttribute("class", { timeout: 50 }).catch(() => null);
+    if (seen && seen !== lastSeen) log("moment on her phone:", seen);
+    lastSeen = seen;
+    if (clearShot && (await her.page.locator(".hush-moment--clear").count())) {
+      await wait(700);
+      await Promise.all([shot(her, clearShot), shot(him, clearShot)]);
+      clearShot = null;
+    }
+    if (missShot && (await her.page.locator(".hush-moment--miss").count())) {
+      await wait(800);
+      await Promise.all([shot(her, missShot), shot(him, missShot)]);
+      missShot = null;
+    }
     if (await her.page.locator(".hush--end").count()) return "end";
     if ((await level(her).catch(() => start)) !== start || (await her.page.locator(".hush-stone").count())) return "next";
     const [a, b] = await Promise.all([lowest(her), lowest(him)]);
@@ -274,11 +276,15 @@ async function playLevel(her, him, { wrongFirst = false, shots = null, pauseAt =
     const ready = who.page.locator(".hush-play[data-can]");
     if (!(await ready.waitFor({ timeout: 12000 }).then(() => true, () => false))) continue;
     if (plays === pauseAt) {
-      // He steps away for a moment: her table pauses.
-      await him.page.goto("about:blank");
+      pauseAt = -1;
+      // He steps away for a moment (closes the game): her table pauses.
+      await him.page.close();
+      await api(him, "/me/duo/here", { game: null });
       await her.page.locator(".live-wait[data-overlay]").waitFor({ timeout: 20000 });
       await wait(300);
       await shot(her, "hush-09-paused");
+      him.page = await him.context.newPage();
+      him.page.setDefaultTimeout(20000);
       await open(him, "hush");
       await her.page.locator(".live-wait[data-overlay]").waitFor({ state: "detached", timeout: 30000 });
       await him.page.locator(".hush-play, .hush-fan--them").first().waitFor();
@@ -290,7 +296,7 @@ async function playLevel(her, him, { wrongFirst = false, shots = null, pauseAt =
       await wait(1100);
       await Promise.all([shot(her, `${shots}-played`), shot(him, `${shots}-played`)]);
     }
-    await wait(1000);
+    await wait(missShot || clearShot ? 250 : 1000);
   }
   return "stuck";
 }
@@ -298,12 +304,9 @@ async function playLevel(her, him, { wrongFirst = false, shots = null, pauseAt =
 async function hush() {
   const her = await phone("kiriya");
   const him = await phone("admin");
-  await clear(her, "hush");
   await api(him, "/me/duo/here", { game: null });
+  await fresh(her, "hush");
   await open(her, "hush");
-  await wait(500);
-  await shot(her, "hush-01-lobby");
-  await her.page.locator(".duo-button--big").click();
   await her.page.locator(".live-wait").waitFor();
   await wait(600);
   await shot(her, "hush-02-waiting");
@@ -313,18 +316,10 @@ async function hush() {
   await wait(450);
   await Promise.all([shot(her, "hush-04-shh"), shot(him, "hush-04-shh")]);
   // Level 1, perfectly.
-  log("level 1:", await playLevel(her, him, { shots: "hush-05" }));
-  await her.page.locator(".hush-moment--clear").waitFor({ timeout: 10000 });
-  await wait(700);
-  await Promise.all([shot(her, "hush-06-clear"), shot(him, "hush-06-clear")]);
+  log("level 1:", await playLevel(her, him, { shots: "hush-05", clearShot: "hush-06-clear" }));
   // Level 2: the higher card goes first once (a heart drifts away).
   await readyBoth(her, him);
-  const missWatch = Promise.all([her.page.locator(".hush-moment--miss").waitFor({ timeout: 30000 }), him.page.locator(".hush-moment--miss").waitFor({ timeout: 30000 })]).then(async () => {
-    await wait(900);
-    await Promise.all([shot(her, "hush-07-miss"), shot(him, "hush-07-miss")]);
-  });
-  log("level 2:", await playLevel(her, him, { wrongFirst: true }));
-  await missWatch;
+  log("level 2:", await playLevel(her, him, { wrongFirst: true, missShot: "hush-07-miss" }));
   // Level 3 (a heart comes back), then on to the end, with a pause at level 4.
   for (let n = 3; n <= 8; n += 1) {
     await readyBoth(her, him);
@@ -332,13 +327,8 @@ async function hush() {
       await wait(1700);
       await Promise.all([shot(her, "hush-08-level4"), shot(him, "hush-08-level4")]);
     }
-    const outcome = await playLevel(her, him, { pauseAt: n === 4 ? 2 : -1 });
+    const outcome = await playLevel(her, him, { pauseAt: n === 4 ? 2 : -1, clearShot: n === 3 ? "hush-08-bonus" : null });
     log(`level ${n}:`, outcome);
-    if (n === 3) {
-      await her.page.locator(".hush-moment--clear").waitFor({ timeout: 10000 }).catch(() => null);
-      await wait(900);
-      await shot(her, "hush-08-bonus");
-    }
     if (outcome === "end") break;
   }
   await her.page.locator(".hush--end").waitFor({ timeout: 20000 });
@@ -349,7 +339,7 @@ async function hush() {
   await her.page.locator(".duo-strip .duo-button").click();
   for (let n = 1; n <= 4; n += 1) {
     await readyBoth(her, him);
-    const outcome = await playLevel(her, him, { wrongFirst: true });
+    const outcome = await playLevel(her, him, { wrongFirst: true, missShot: n === 1 ? "hush-07-miss" : n === 3 ? "hush-07-last-miss" : null });
     log(`loss run level ${n}:`, outcome);
     if (outcome === "end") break;
   }

@@ -22,6 +22,9 @@
     linear-gradient(180deg, #ddd2f7 0%, #e9def8 50%, #f7e5ef 100%);
   transition: background 600ms ease;
 }
+.hush--waiting {
+  grid-template-rows: minmax(0, 1fr);
+}
 .hush__sky {
   position: absolute;
   inset: 0;
@@ -122,7 +125,7 @@
 .hush__level b {
   margin-left: 3px;
   color: var(--theme-ink, #54385f);
-  font: 700 22px/1 var(--font-hand);
+  font: 800 17px/1 var(--font-ui);
 }
 .hush__level span {
   margin-left: 1px;
@@ -317,12 +320,21 @@
   outline-offset: 2px;
 }
 .hush-card--rest {
-  margin-left: -20px;
+  /* Spread out when there's room, tuck in for big hands (8 cards still fit at 375 pt). */
+  margin-left: clamp(-30px, calc((92cqw - 76px) / (var(--n) - 1) - 62px), 6px);
   transform: rotate(calc(var(--i) * 2.2deg)) translateY(calc(var(--i) * 1.5px));
   transform-origin: 50% 120%;
   filter: saturate(0.85);
   animation: hush-deal 420ms cubic-bezier(0.25, 0.9, 0.3, 1.1) backwards;
   animation-delay: calc(var(--i) * 60ms);
+}
+.hush-card--rest .hush-card__value {
+  justify-self: start;
+  margin-left: 8px;
+  font-size: 27px;
+}
+.hush-card--rest .hush-card__corner {
+  display: none;
 }
 .hush__hint {
   min-height: 18px;
@@ -459,21 +471,26 @@
 }
 
 /* ---------- moments ---------- */
+/* A card too early and a level cleared take the table's place; "shh" floats over it. */
 .hush-moment {
-  position: absolute;
-  inset: 4px 12px;
-  z-index: 4;
+  position: relative;
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 10px;
-  padding: 16px;
-  border-radius: 26px;
-  background: rgb(255 255 255 / 0.62);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  max-width: 100%;
+  padding: 8px 18px;
+  box-sizing: border-box;
   text-align: center;
   animation: hush-fade 300ms ease backwards;
+}
+.hush-moment--shh {
+  position: absolute;
+  inset: 4px 12px;
+  z-index: 4;
+  border-radius: 26px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 .hush-moment__words {
   margin: 0;
@@ -508,10 +525,13 @@
 .hush-moment__cards[data-from="them"] .hush-moment__card {
   animation-name: hush-rise-them;
 }
+.hush-moment--miss {
+  position: static; /* the drifting heart starts from the hearts row, above the table */
+}
 .hush-moment__heart {
   position: absolute;
-  top: 6px;
-  left: 18px;
+  top: -28px;
+  left: 22px;
   width: 26px;
   height: 26px;
   fill: #ef6b9c;
@@ -531,7 +551,7 @@
   animation: hush-pop 700ms cubic-bezier(0.3, 1.6, 0.5, 1) 400ms backwards;
 }
 .hush-moment--shh {
-  background: rgb(255 255 255 / 0.45);
+  background: rgb(250 246 255 / 0.9);
   animation: hush-shh 1500ms ease forwards;
 }
 .hush-moment__shh {

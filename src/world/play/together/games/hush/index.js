@@ -26,7 +26,7 @@ export default {
     }
     if (!duo.here) return `waiting for ${them} ♡`;
     if (view.phase === "ready") return view.ready[duo.me] ? `waiting for ${them} to hold ready` : "hold ready together ♡";
-    return view.mine?.length ? "lowest first · no talking ♡" : `${them} has ${view.theirs} left · hush ♡`;
+    return "lowest first · no talking ♡";
   },
   Icon,
   load: () => import("./Game.jsx"),

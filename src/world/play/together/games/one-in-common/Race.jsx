@@ -20,19 +20,26 @@ export default function Race({ duo }) {
   const move = useTimedMove(duo);
   const themName = (names[them] ?? "them").toLowerCase();
   const playing = view.phase === "play";
-  useQuickPoll(duo, duo.active, 700);
+  // Without the live connection, look more often while racing (or about to): 2.5 s is too slow.
+  useQuickPoll(duo, duo.active && (playing || here), 700);
 
   // Start the moment you're both here: either phone says "go" (the second is quietly turned away).
   const goSent = useRef(false);
+  const [goTries, setGoTries] = useState(0);
   useEffect(() => {
     if (view.phase !== "waiting" || !here || !duo.active || goSent.current) return undefined;
     const timer = setTimeout(async () => {
       goSent.current = true;
       const next = await move({ type: "go" }, { quiet: true });
-      if (!next) setTimeout(() => (goSent.current = false), 1500);
+      // Didn't go through (and the other phone didn't start it either): try again in a moment.
+      if (!next)
+        setTimeout(() => {
+          goSent.current = false;
+          setGoTries((n) => n + 1);
+        }, 1500);
     }, 900);
     return () => clearTimeout(timer);
-  }, [view.phase, here, duo.active, move]);
+  }, [view.phase, here, duo.active, move, goTries]);
 
   // When the middle card opens, on this phone's clock.
   const goAt = playing ? toLocal(view.goAt) : null;
@@ -78,6 +85,14 @@ export default function Race({ duo }) {
     const timer = setTimeout(() => setMoment((now) => (now && next[0] ? { ...now, stage: next[0] } : null)), next[1]);
     return () => clearTimeout(timer);
   }, [moment?.stage, moment?.round]); // eslint-disable-line react-hooks/exhaustive-deps
+  // VoiceOver: who took each card, and when the next one turns over.
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (!moment || moment.stage === "fly") return;
+    const name = SYMBOLS[moment.symbol]?.name ?? "it";
+    const score = `you ${view.taken[me]}, ${themName} ${view.taken[them]}`;
+    setSaid(moment.by === me ? `you got it, the ${name}. ${score}` : `${themName} got it, the ${name}${moment.close ? ", a hair faster" : ""}. ${score}`);
+  }, [moment?.round]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new round clears the last tap.
   useEffect(() => {
     if (tapped && tapped.round !== view.round) setTapped(null);
@@ -135,7 +150,13 @@ export default function Race({ duo }) {
   const picked = pendingRight ? tapped.symbol : null;
   let centre;
   if (inMoment) {
-    centre = <Card key={`m${moment.round}`} card={moment.card} seed={view.seed} label="the card that was in the middle" glow={moment.symbol} glowBy={moment.by} state={moment.stage === "fly" ? `fly-${moment.by === me ? "me" : "them"}` : "won"} />;
+    // The taken card on top; the next one waits face down beneath it.
+    centre = (
+      <>
+        {middle && <Card card={null} label="the next card, face down" state="under" />}
+        <Card key={`m${moment.round}`} card={moment.card} seed={view.seed} label="the card that was in the middle" glow={moment.symbol} glowBy={moment.by} state={moment.stage === "fly" ? `fly-${moment.by === me ? "me" : "them"}` : "won"} />
+      </>
+    );
   } else if (!open || !middle) {
     centre = (
       <div className="oic__deal">
@@ -184,13 +205,16 @@ export default function Race({ duo }) {
         <div className="oic__slot" data-slot="middle">
           {centre}
         </div>
-        <p className="oic__banner" data-tone={tone} aria-live="polite" key={banner}>
+        <p className="oic__banner" data-tone={tone} aria-hidden="true" key={banner}>
           {banner}
         </p>
         <div className="oic__slot" data-slot="mine">
           {mine}
         </div>
       </div>
+      <p className="sr-only" aria-live="polite">
+        {frozen ? "not that one, frozen for a second" : open && !inMoment && middle ? `${said ? `${said}. ` : ""}card ${view.round} of ${view.cards} is up` : said}
+      </p>
       {!here && duo.active && <Waiting duo={duo} overlay title={`${themName} stepped away`} line="the race waits for you both ♡" />}
     </div>
   );
