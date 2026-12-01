@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FREEZE_MS, SYMBOLS } from "../../../../../../shared/duo/one-in-common.js";
+import { FREEZE_MS, GRACE_MS, SYMBOLS } from "../../../../../../shared/duo/one-in-common.js";
 import { haptic } from "../../../../../lib/native.js";
 import { Mark } from "../../DuoStage.jsx";
 import Waiting from "../_live/Waiting.jsx";
-import { reducedMotion, useMoveQueue, useQuickPoll, useReached, useToLocal } from "../_live/live.js";
+import { reducedMotion, useMoveQueue, useNow, useReached, useToLocal } from "../_live/live.js";
 import { Countdown } from "./Bits.jsx";
 import Card from "./Card.jsx";
 import Results from "./Results.jsx";
@@ -25,9 +25,21 @@ export default function Race({ duo }) {
   const toLocal = useToLocal(duo);
   const themName = names[them] ?? "them";
   const playing = view.phase === "play";
-  const paused = playing && (view.pausedAt != null || !here);
-  // Without the live connection, look more often while racing (not while paused or alone).
-  useQuickPoll(duo, duo.active && here && view.phase !== "over", 700);
+  // This phone's own line to the server: no answer for 5 s and it shows no live card (an offline
+  // phone mustn't sit with the card face up, studying it).
+  const tick = useNow(duo.active && (playing || view.phase === "final"), 500);
+  const lastContact = duo.lastContact?.() ?? 0;
+  const offline = lastContact > 0 && tick - lastContact > 5000;
+  const paused = playing && (view.pausedAt != null || !here || offline);
+  // "Anything new?" while racing: often without the live connection, and now and then with it too
+  // (it keeps this phone's contact, and its heartbeat, fresh). Never while you're apart.
+  const { pulse, live } = duo;
+  const racing = duo.active && here && (playing || view.phase === "waiting" || view.phase === "final");
+  useEffect(() => {
+    if (!racing || !pulse) return undefined;
+    const timer = setInterval(pulse, live ? 1500 : 700);
+    return () => clearInterval(timer);
+  }, [racing, live, pulse]);
 
   // Start the moment you're both here: either phone says "go" (the server checks you both are).
   const goSent = useRef(false);
@@ -46,20 +58,26 @@ export default function Race({ duo }) {
     return () => clearTimeout(timer);
   }, [view.phase, here, duo.active, send, goTries]);
 
-  // Pausing and picking up again, on the server too: left alone, say so; both back, turn the card again.
-  const pauseSent = useRef(false);
+  // Pausing and picking up again, on the server too: left alone, say so; both back, a fresh card. Each
+  // keeps trying (every 1.5 s) until the server's state shows it took.
+  const [pauseTries, setPauseTries] = useState(0);
   useEffect(() => {
-    if (!playing || here || !duo.active || view.pausedAt != null || pauseSent.current) return;
-    pauseSent.current = true;
-    send({ type: "pause" }, { quiet: true }).then((next) => !next && (pauseSent.current = false));
-  }, [playing, here, duo.active, view.pausedAt, send]);
-  const resumeSent = useRef(null);
+    if (!playing || here || !duo.active || view.pausedAt != null) return undefined;
+    let cancelled = false;
+    send({ type: "pause" }, { quiet: true }).then((next) => !cancelled && !next && setTimeout(() => !cancelled && setPauseTries((n) => n + 1), 1500));
+    return () => {
+      cancelled = true;
+    };
+  }, [playing, here, duo.active, view.pausedAt, send, pauseTries]);
+  const [resumeTries, setResumeTries] = useState(0);
   useEffect(() => {
-    if (here) pauseSent.current = false;
-    if (!playing || !here || !duo.active || view.pausedAt == null || resumeSent.current === view.pausedAt) return;
-    resumeSent.current = view.pausedAt;
-    send({ type: "resume" }, { quiet: true }).then((next) => !next && setTimeout(() => (resumeSent.current = null), 1500));
-  }, [playing, here, duo.active, view.pausedAt, send]);
+    if (!playing || !here || offline || !duo.active || view.pausedAt == null) return undefined;
+    let cancelled = false;
+    send({ type: "resume" }, { quiet: true }).then((next) => !cancelled && !next && setTimeout(() => !cancelled && setResumeTries((n) => n + 1), 1500));
+    return () => {
+      cancelled = true;
+    };
+  }, [playing, here, offline, duo.active, view.pausedAt, send, resumeTries]);
 
   // When the middle card opens, on this phone's clock (the server's time, as this phone knows it).
   const goAt = playing ? toLocal(view.goAt) : null;
@@ -69,11 +87,17 @@ export default function Race({ duo }) {
     if (open && firstCard) haptic("medium");
   }, [open, firstCard]);
 
-  // The last card's grace window: then either phone settles it.
+  // The last card's grace window: then either phone settles it, trying again every half second
+  // (a refusal, a dropped answer) until the race is over.
   const settleAt = view.phase === "final" ? toLocal(view.settleAt) : null;
   useEffect(() => {
     if (settleAt == null || !duo.active) return undefined;
-    const timer = setTimeout(() => send({ type: "settle" }, { quiet: true }), Math.max(0, settleAt - Date.now()) + 40);
+    let timer = 0;
+    const attempt = () => {
+      send({ type: "settle" }, { quiet: true });
+      timer = setTimeout(attempt, 500);
+    };
+    timer = setTimeout(attempt, Math.max(0, settleAt - Date.now()) + 40);
     return () => clearTimeout(timer);
   }, [settleAt, duo.active, send]);
 
@@ -93,7 +117,7 @@ export default function Race({ duo }) {
   const frozen = !thawed;
 
   // When this phone actually showed the current card (each tap says how long it had been up).
-  const shown = useRef({ round: 0, at: 0 });
+  const shown = useRef({ key: "", at: 0 });
 
   // "Who got it": a new entry in the log since last time (or the same card changing hands within
   // the grace window, when the other one was quicker on their own phone).
@@ -117,12 +141,22 @@ export default function Race({ duo }) {
     const quick = swapped || ahead < GLOW_MS + FLY_MS - 150 || reducedMotion();
     // The last card's flight holds the result back (a ref, so this commit's reveal check sees it).
     finalFlight.current = view.phase !== "play" && !quick;
-    setMoment({ ...last, card: view.hands[last.by], before: heldBefore.current, close, swapped, stage: quick ? "flash" : "glow" });
+    // Your own take waits out the grace window before it celebrates (a swap mustn't reverse a cheer).
+    const settled = toLocal(last.at + GRACE_MS) - Date.now();
+    const hold = mine && !swapped && settled > 0;
+    setMoment({ ...last, card: view.hands[last.by], before: heldBefore.current, close, swapped, stage: hold ? "hold" : quick ? "flash" : "glow", holdMs: Math.min(GRACE_MS, Math.max(0, settled)) });
     heldBefore.current = view.hands[me];
-    haptic(mine ? "success" : "light");
+    if (!hold) haptic(mine ? "success" : "light");
   }, [view.last?.round, view.last?.by]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!moment) return undefined;
+    if (moment.stage === "hold") {
+      const timer = setTimeout(() => {
+        haptic("success");
+        setMoment((now) => (now && now.stage === "hold" ? { ...now, stage: "glow" } : now));
+      }, moment.holdMs + 20);
+      return () => clearTimeout(timer);
+    }
     const next = moment.stage === "glow" ? ["fly", GLOW_MS] : moment.stage === "fly" ? [null, FLY_MS] : [null, 1100];
     const timer = setTimeout(() => {
       if (!next[0]) finalFlight.current = false;
@@ -165,12 +199,26 @@ export default function Race({ duo }) {
     if (!from || !to) return setFlight(undefined);
     setFlight({ "--fx": `${Math.round(to.left + to.width / 2 - (from.left + from.width / 2))}px`, "--fy": `${Math.round(to.top + to.height / 2 - (from.top + from.height / 2))}px` });
   }, [moment?.stage, moment?.round]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Just picked up again after a pause: a 3 · 2 · 1 and "back together ♡" before the fresh card.
+  const resumedNow = view.resumed === view.round && !open;
+  // The headline says "get ready" while a card is about to turn over after a count (not "tap…").
+  const { say } = duo;
+  const counting = playing && !open && !paused && (firstCard || resumedNow);
+  useEffect(() => {
+    if (!say) return undefined;
+    say(counting ? (resumedNow ? "back together ♡" : "get ready… ♡") : null);
+    return undefined;
+  }, [counting, resumedNow, say]);
+  useEffect(() => () => say?.(null), [say]);
   const middle = view.centre;
-  const inMoment = moment && (moment.stage === "glow" || moment.stage === "fly");
+  const inMoment = moment && (moment.stage === "glow" || moment.stage === "fly" || moment.stage === "hold");
+  const cheering = moment && moment.stage !== "hold";
   const showing = open && middle && !inMoment;
+  // (Keyed by the card's opening too: after a pause it opens afresh, and the count starts again.)
+  const showKey = `${view.round}:${view.goAt}`;
   useLayoutEffect(() => {
-    if (showing && shown.current.round !== view.round) shown.current = { round: view.round, at: Date.now() };
-  }, [showing, view.round]);
+    if (showing && shown.current.key !== showKey) shown.current = { key: showKey, at: Date.now() };
+  }, [showing, showKey]);
 
   if (duo.done && !(moment && moment.stage !== "flash")) return <Results duo={duo} />;
 
@@ -190,7 +238,7 @@ export default function Race({ duo }) {
   const tap = async (symbol) => {
     if (!canTap) return;
     const round = view.round;
-    const seen = shown.current.round === round ? Date.now() - shown.current.at : undefined;
+    const seen = shown.current.key === `${round}:${view.goAt}` ? Date.now() - shown.current.at : undefined;
     const right = hand.symbols.includes(symbol) && middle.symbols.includes(symbol);
     if (!right) {
       // Frozen from now; the server's stamp (in its answer) sets the exact end.
@@ -213,7 +261,8 @@ export default function Race({ duo }) {
   let banner;
   let tone = "plain";
   let mark = null;
-  if (moment) {
+  if (moment && !cheering) banner = "…";
+  else if (moment) {
     tone = moment.by === me ? "me" : "them";
     mark = moment.by;
     if (moment.swapped) banner = moment.by === me ? "you were quicker! ✨" : `${themName}, by a hair ♡`;
@@ -222,7 +271,7 @@ export default function Race({ duo }) {
     tone = "cold";
     banner = "brr ❄ not that one";
   } else if (view.phase === "final") banner = "that was the last card ✨";
-  else if (!open) banner = firstCard ? "get ready… ♡" : view.round === view.cards ? "last card! ✨" : "next card…";
+  else if (!open) banner = resumedNow ? "back together ♡" : firstCard ? "get ready… ♡" : view.round === view.cards ? "last card! ✨" : "next card…";
   else if (firstCard) banner = "go! find it ♡";
   else banner = view.round === view.cards ? "last card! ✨" : `card ${view.round} of ${view.cards}`;
 
@@ -233,13 +282,14 @@ export default function Race({ duo }) {
     // The taken card on top; the next one waits face down beneath it.
     centre = (
       <>
-        {middle && <Card card={null} label="the next card, face down" state="under" />}
+        <Card card={null} label={middle ? "the next card, face down" : "no more cards"} state={middle ? "under" : "empty"} />
         <Card
           key={`m${moment.round}${moment.by}`}
           card={moment.card}
           seed={view.seed}
           label="the card that was in the middle"
-          glow={moment.symbol}
+          glow={cheering ? moment.symbol : null}
+          picked={cheering ? null : moment.symbol}
           glowBy={moment.by}
           state={moment.stage === "fly" ? `fly-${moment.by === me ? "me" : "them"}` : "won"}
           style={moment.by !== me ? flight : undefined}
@@ -250,7 +300,7 @@ export default function Race({ duo }) {
     centre = (
       <div className="oic__deal">
         <Card card={null} label={middle ? "the next card, face down" : "no more cards"} state={middle ? "waiting" : "empty"} />
-        {playing && firstCard && !paused && <Countdown at={goAt} />}
+        {playing && (firstCard || resumedNow) && !paused && <Countdown at={goAt} />}
       </div>
     );
   } else {
@@ -258,7 +308,19 @@ export default function Race({ duo }) {
   }
   let mine;
   if (inMoment && moment.by === me && moment.before) {
-    mine = <Card key={`b${moment.round}`} card={moment.before} seed={view.seed} owner={me} label="your card" glow={moment.stage === "glow" ? moment.symbol : null} glowBy={me} state={moment.stage === "fly" ? "leave" : undefined} />;
+    mine = (
+      <Card
+        key={`b${moment.round}`}
+        card={moment.before}
+        seed={view.seed}
+        owner={me}
+        label="your card"
+        glow={moment.stage === "glow" ? moment.symbol : null}
+        picked={moment.stage === "hold" ? moment.symbol : null}
+        glowBy={me}
+        state={moment.stage === "fly" ? "leave" : undefined}
+      />
+    );
   } else {
     mine = (
       <Card
@@ -297,7 +359,9 @@ export default function Race({ duo }) {
       <p className="sr-only" aria-live="polite">
         {frozen ? "not that one, frozen for a second" : open && !inMoment && middle ? `${said ? `${said}. ` : ""}${view.round === view.cards ? "the last card" : `card ${view.round} of ${view.cards}`} is up` : said}
       </p>
-      {paused && duo.active && <Waiting duo={duo} overlay title="paused ♡" line={here ? "picking up again…" : `the race waits until ${themName} is back`} />}
+      {paused && duo.active && (
+        <Waiting duo={duo} overlay title="paused ♡" line={offline ? "finding the connection…" : here ? "picking up again…" : `the race waits until ${themName} is back`} />
+      )}
     </div>
   );
 }

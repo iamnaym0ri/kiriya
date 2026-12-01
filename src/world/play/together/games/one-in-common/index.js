@@ -31,6 +31,7 @@ export default {
   // The strip's quiet line on your turn ("no rush" would be wrong in a time trial).
   note: (duo) => {
     const view = duo.view;
+    if (view?.mode === "race") return view.phase === "play" && !duo.here ? "the race waits for you both ♡" : null;
     if (view?.mode !== "trial") return null;
     if (view.me.startsAt == null) return "a 3 · 2 · 1, then the clock starts";
     if (view.me.doneAt == null) return "each slip adds 2 s";
@@ -60,19 +61,21 @@ export default {
   againLine: (duo) => (duo.view?.mode === "trial" ? "another run? ⏱" : "another race? ⚡"),
   hideStrip: (duo) => {
     const view = duo.view;
-    if (!view || duo.done) return false;
-    if (view.mode === "race") return view.phase === "play" && duo.here;
+    if (!view || (duo.done && duo.revealed !== false)) return false;
+    if (view.mode === "race") return duo.here && (view.phase === "play" || view.phase === "final");
     return view.me.startsAt != null && view.me.doneAt == null;
   },
-  // What ending early means right now: the same cases as the rules' end() (shared/duo/one-in-common.js).
-  // "Here" is the frame's view of their heartbeat (30 s), the same window end() judges "gone" by.
+  // What ending early means right now: the same cases as the rules' end() (shared/duo/one-in-common.js),
+  // judging "gone" the same way: not in this game at all for 30 s, even before a step away (a glance
+  // at another app isn't gone).
   endText: (duo) => {
     const view = duo.view;
     const them = nameOf(duo);
+    const gone = !duo.here && (duo.theirSeenAt == null || (duo.serverNow?.() ?? Date.now()) - duo.theirSeenAt > 30_000);
     if (view?.mode === "race") {
       if (view.phase === "waiting") return { label: "cancel the race", confirm: "nobody has raced yet, so it just goes away. sure?" };
       if (view.phase === "final") return { label: "finish the race", confirm: "the last card is taken, this just finishes it. sure?" };
-      if (duo.here) return { label: `let ${them} have this one`, confirm: `${them} is still here, so ending gives ${them} the win. sure?` };
+      if (!gone) return { label: `let ${them} have this one`, confirm: `${them} ${duo.here ? "is still here" : "only just stepped away"}, so ending gives ${them} the win. sure?` };
       const mine = view.taken[duo.me];
       const theirs = view.taken[duo.them];
       if (mine === theirs) return { label: "end the race here", confirm: `${them} has gone and it’s ${mine}–${theirs}, so it won’t count. end it?` };
@@ -80,8 +83,7 @@ export default {
     }
     if (view?.mode === "trial") {
       if (!view.them.started) return { label: "cancel this time trial", confirm: `${them} hasn’t played yet, so it just goes away. sure?` };
-      const stale = view.them.startedAt != null && (duo.serverNow?.() ?? Date.now()) - view.them.startedAt > 10 * 60_000;
-      if (view.me.doneAt != null && !view.them.finished && (!duo.here || stale)) return { label: "end it here", confirm: `${them} started but didn’t finish, so it’s your win. end it?` };
+      if (view.me.doneAt != null && !view.them.finished && (gone || view.them.stale)) return { label: "end it here", confirm: `${them} started but didn’t finish, so it’s your win. end it?` };
       return { label: `let ${them} have this one`, confirm: `ending gives ${them} the win. sure?` };
     }
     return null;

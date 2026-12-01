@@ -114,18 +114,17 @@ export default function Game({ duo }) {
       say(null);
       return undefined;
     }
+    // The feeling up there; the board below says what happened.
     const text =
       moment.kind === "shh"
-        ? "shh… ♡"
+        ? "together… ♡"
         : moment.kind === "miss"
           ? moment.hearts > 0
-            ? "a heart floats away ♡"
-            : "that was our last heart ♡"
+            ? "oops, together ♡"
+            : "oh… so close ♡"
           : moment.final
-            ? "level 8 ✓ ✨"
-            : moment.bonus
-              ? "a heart came back ♡"
-              : `level ${moment.level} ✓`;
+            ? "every last card ✨"
+            : PRAISE[(moment.level - 1) % PRAISE.length];
     say(text);
     return undefined;
   }, [moment?.key, say]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -252,6 +251,8 @@ export default function Game({ duo }) {
     </div>
   );
 }
+
+const PRAISE = ["so in sync ✨", "lovely, you two ♡", "like one mind ✦", "beautifully done ♡", "wow, you two ✨", "so calm, so close ♡", "nearly there ✦"];
 
 // A few faint stars, fixed so they don't jump between renders.
 const STARS = [
@@ -461,12 +462,10 @@ function HoldReady({ duo, themName, onReady, theirHold, paused }) {
 /** A card played too early: the lower one floats up, a heart drifts away. Nobody's fault. */
 function MissMoment({ moment, me }) {
   const lower = moment.lower ?? [];
-  const close = lower.length && moment.card - Math.max(...lower) <= 3;
-  const words = close
-    ? `${lower[lower.length - 1]} and ${moment.card} were so close`
-    : lower.length === 1
-      ? `${lower[0]} was still waiting`
-      : `${lower.slice(0, -1).join(", ")} and ${lower[lower.length - 1]} were still waiting`;
+  const top = lower.length ? Math.max(...lower) : null;
+  const close = top != null && moment.card - top <= 3;
+  const list = lower.length === 1 ? `${lower[0]} was` : `${lower.slice(0, -1).join(", ")} and ${lower[lower.length - 1]} were`;
+  const words = close && lower.length === 1 ? `${top} and ${moment.card} were so close` : close ? `${list} waiting · ${top} so close` : `${list} still waiting`;
   return (
     <div className="hush-moment hush-moment--miss" role="status" aria-live="assertive">
       <div className="hush-moment__cards" data-from={moment.holder === me ? "me" : "them"}>
@@ -475,7 +474,7 @@ function MissMoment({ moment, me }) {
         ))}
       </div>
       <p className="hush-moment__words">{words}</p>
-      <p className="hush-moment__sub">{moment.hearts > 0 ? "a heart floats away · keep going together ♡" : "that was our last heart ♡"}</p>
+      <p className="hush-moment__sub">{moment.hearts > 0 ? "keep going together ♡" : "that was our last heart ♡"}</p>
       <svg className="hush-moment__heart" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 20.3C6.6 16.6 3.5 13.6 3.5 9.9 3.5 7.5 5.4 5.5 7.8 5.5c1.7 0 3.2.9 4.2 2.4 1-1.5 2.5-2.4 4.2-2.4 2.4 0 4.3 2 4.3 4.4 0 3.7-3.1 6.7-8.5 10.4z" />
       </svg>
@@ -492,11 +491,10 @@ function ClearMoment({ moment }) {
         <Trail pile={moment.pile} />
       </div>
     );
-  const praise = ["so in sync ✨", "lovely, you two", "like one mind ✦", "beautifully done", "wow, you two ✨", "so calm, so close", "nearly there ✦"][(moment.level - 1) % 7];
   return (
     <div className="hush-moment hush-moment--clear" role="status" aria-live="assertive">
       <p className="hush-moment__big">level {moment.level} ✓</p>
-      <p className="hush-moment__words">{moment.bonus ? "a heart came back" : praise}</p>
+      {moment.bonus && <p className="hush-moment__words">a heart came back</p>}
       <Trail pile={moment.pile} />
       {moment.bonus && (
         <svg className="hush-moment__gift" viewBox="0 0 24 24" aria-hidden="true">

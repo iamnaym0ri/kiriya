@@ -255,7 +255,9 @@ test("Time trial: the run stays hidden until you begin; begin stamps a 3-second 
   // Josh still sees no cards, and that she has started.
   const his = rules.view(begun, "admin", { done: false });
   assert.ok(!JSON.stringify(his).includes("symbols"));
-  assert.deepEqual(his.them, { started: true, startedAt: T0 + COUNTDOWN_MS, finished: false, step: 0 });
+  assert.deepEqual(his.them, { started: true, stale: false, finished: false, step: 0 }, "no start time, only whether it went stale");
+  const old = { ...begun, runs: { ...begun.runs, kiriya: { ...begun.runs.kiriya, startsAt: Date.now() - STALE_RUN_MS - 1000 } } };
+  assert.equal(rules.view(old, "admin", { done: false }).them.stale, true, "a run started 10+ minutes ago and never finished");
   // Taps during the countdown are turned away.
   const right = common(begun.seed, begun.secret.run[0], begun.secret.run[1]);
   refused(() => play(begun, "kiriya", { type: "taps", taps: [{ n: 0, step: 0, symbol: right }] }, T0 + COUNTDOWN_MS - 1), /wait for it/);
@@ -301,7 +303,7 @@ test("Time trial: the server's clock decides the time; the lower time wins; thei
   assert.match(notice.body, /finished the run/);
   // Josh can't see her time yet.
   const his = rules.view(state, "admin", { done: false });
-  assert.deepEqual(his.them, { started: true, startedAt: hers.startsAt, finished: true, step: TRIAL_CARDS });
+  assert.deepEqual(his.them, { started: true, stale: false, finished: true, step: TRIAL_CARDS });
   refused(() => play(state, "kiriya", { type: "taps", taps: [{ n: 99, step: 20, symbol: 0 }] }, T0 + 99_000), /finished/);
   // He plays an hour later, a little faster per card but with three mistakes.
   const later = T0 + 3_600_000;
@@ -356,6 +358,27 @@ test("Ending early is fair: a give-up while they're still here; called or awarde
   assert.deepEqual(rules.end(ahead, { role: "kiriya", now: T, presence: gone }).winner, "admin", "called where it stands either way");
   assert.deepEqual(rules.end(level, { role: "admin", now: T, presence: gone }), { winner: null, ended: "abandoned" }, "level and she's gone: it doesn't count");
   assert.deepEqual(rules.end(level, { role: "admin", now: T }), { winner: null, ended: "abandoned" }, "no presence known counts as gone");
+  // A glance at another app (stepped away 3 s ago) isn't gone: ending is still a give-up.
+  const glance = { kiriya: null, admin: T, seen: { kiriya: T - 3000, admin: T } };
+  assert.deepEqual(rules.end(ahead, { role: "admin", now: T, presence: glance }), {}, "she only glanced away");
+  assert.deepEqual(rules.end(running, { role: "kiriya", now: T, presence: { kiriya: T, admin: null, seen: { kiriya: T, admin: T - 3000 } } }), {});
+  // Gone means not in the game at all for 30 s, even counting before the step away.
+  const left = { kiriya: null, admin: T, seen: { kiriya: T - 31_000, admin: T } };
+  assert.deepEqual(rules.end(ahead, { role: "admin", now: T, presence: left }).ended, "called");
+});
+
+test("After a swap, a tap that's right for the card you briefly held isn't a slip", () => {
+  const state = racing(31);
+  const go = state.goAt;
+  const first = play(state, "admin", { round: 1, symbol: answers(state, "admin").right, seen: 420 }, go + 440).state;
+  const swapped = play(first, "kiriya", { round: 1, symbol: answers(state, "kiriya").right, seen: 300 }, go + 560).state;
+  // His phone already showed round 2 with the card he'd taken; he taps what it shares with the new one.
+  const ghost = common(state.seed, state.centre, swapped.centre);
+  const real = answers(swapped, "admin").right;
+  if (ghost !== real) refused(() => play(swapped, "admin", { round: 2, symbol: ghost }, swapped.goAt + 300), /went to them/);
+  // A genuinely wrong one still freezes.
+  const slip = cardSymbols(swapped.seed, swapped.hands.admin).find((sym) => sym !== real && sym !== ghost && !cardSymbols(swapped.seed, state.centre).includes(sym));
+  assert.equal(play(swapped, "admin", { round: 2, symbol: slip }, swapped.goAt + 300).state.misses.admin, 1);
 });
 
 test("Live races: go, taps, pause and resume follow who's really here", () => {
@@ -365,26 +388,37 @@ test("Live races: go, taps, pause and resume follow who's really here", () => {
   const going = play(state, "kiriya", { type: "go" }, T, hereAt(T)).state;
   const go = going.goAt;
   const right = answers(going, "kiriya").right;
-  // He hasn't beaten for 15 s: her taps don't count, and she can say the race is paused.
-  const gone = hereAt(go + 100, { admin: 16_000 });
+  // He hasn't beaten for 20 s: her taps don't count, and she can say the race is paused.
+  const gone = hereAt(go + 100, { admin: 21_000 });
+  // Nor do anyone's while it's her own heartbeat that has gone quiet (no solo window either way).
+  refused(() => play(going, "admin", { round: 1, symbol: answers(going, "admin").right }, go + 100, hereAt(go + 100, { kiriya: 21_000 })), /paused/);
+  refused(() => play(going, "kiriya", { round: 1, symbol: right }, go + 100, hereAt(go + 100, { kiriya: 21_000 })), /paused/);
   refused(() => play(going, "kiriya", { round: 1, symbol: right }, go + 100, gone), /paused/);
   refused(() => play(going, "kiriya", { type: "pause" }, go + 100, hereAt(go + 100)), /here/);
   const paused = play(going, "kiriya", { type: "pause" }, go + 100, gone).state;
   assert.equal(paused.pausedAt, go + 100);
   refused(() => play(paused, "kiriya", { round: 1, symbol: right }, go + 5000, hereAt(go + 5000)), /paused/);
   refused(() => play(paused, "kiriya", { type: "resume" }, go + 5000, gone), /both/);
-  // He's back: the card turns over again for both, a little later (the first card: a full count).
+  // He's back: a fresh middle card (the one that was up may have been studied), after a 3 · 2 · 1.
   const back = play(paused, "admin", { type: "resume" }, go + 9000, hereAt(go + 9000)).state;
   assert.equal(back.pausedAt, null);
+  assert.equal(back.resumed, 1);
   assert.equal(back.goAt, go + 9000 + COUNTDOWN_MS);
+  assert.notEqual(back.centre, paused.centre, "a different card");
+  assert.ok(![back.hands.kiriya, back.hands.admin].includes(back.centre));
+  assert.ok(!back.secret.pile.includes(back.centre), "not one still to come");
+  assert.equal(back.secret.spare.length, paused.secret.spare.length, "the old one goes back under the spares");
+  assert.ok(back.secret.spare.includes(paused.centre));
+  const right2 = answers(back, "kiriya").right;
   refused(() => play(back, "kiriya", { type: "resume" }, go + 9001, hereAt(go + 9001)), /nothing/);
-  refused(() => play(back, "kiriya", { round: 1, symbol: right }, go + 9100, hereAt(go + 9100)), /wait for it/);
-  const took = play(back, "kiriya", { round: 1, symbol: right }, back.goAt + 500, hereAt(back.goAt + 500)).state;
+  refused(() => play(back, "kiriya", { round: 1, symbol: right2 }, go + 9100, hereAt(go + 9100)), /wait for it/);
+  const took = play(back, "kiriya", { round: 1, symbol: right2 }, back.goAt + 500, hereAt(back.goAt + 500)).state;
   assert.equal(took.last.by, "kiriya");
   // Later cards come back after the short gap.
   const paused2 = play(took, "admin", { type: "pause" }, took.goAt + 100, hereAt(took.goAt + 100, { kiriya: 20_000 })).state;
   const back2 = play(paused2, "kiriya", { type: "resume" }, took.goAt + 4000, hereAt(took.goAt + 4000)).state;
-  assert.equal(back2.goAt, took.goAt + 4000 + NEXT_CARD_MS);
+  assert.equal(back2.goAt, took.goAt + 4000 + COUNTDOWN_MS);
+  assert.equal(back2.resumed, 2);
 });
 
 test("Close calls: a quicker claim within the grace window swaps the take; claims stay within the server's measure", () => {
@@ -412,8 +446,9 @@ test("Close calls: a quicker claim within the grace window swaps the take; claim
   assert.equal(swapped.log.length, 1);
   assert.equal(swapped.round, 2, "the next card is unchanged");
   assert.equal(swapped.goAt, first.goAt);
-  // He can't claim it back with a slower claim; a claim equal to hers doesn't win either.
+  // He can't claim it back, not with an equal claim, nor a quicker one: a swapped take is final.
   refused(() => play(swapped, "admin", { round: 1, symbol: his, seen: 300 }, go + 600), /too slow/);
+  refused(() => play(swapped, "admin", { round: 1, symbol: his, seen: 50 }, go + 600), /too slow/);
   // A slower claim of hers would not have swapped; nor would a wrong picture, nor after the window.
   refused(() => play(first, "kiriya", { round: 1, symbol: hers, seen: 450 }, go + 560), /too slow/);
   refused(() => play(first, "kiriya", { round: 1, symbol: answers(state, "kiriya").wrong, seen: 100 }, go + 560), /too slow/);

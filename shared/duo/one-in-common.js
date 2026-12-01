@@ -12,7 +12,7 @@
 //   stamps the start and the last right tap; every mistake adds 2 s. The lower time wins.
 //
 // Original rules text and pictures (system emoji); the maths is the classic finite-geometry deck.
-import { illegal, isHere, other, ROLES, randomInt, shuffled } from "./kit.js";
+import { illegal, isGone, isHere, other, ROLES, randomInt, shuffled } from "./kit.js";
 
 export const ORDER = 7;
 export const PER_CARD = ORDER + 1; // 8
@@ -100,17 +100,18 @@ const both = (make) => ({ kiriya: make("kiriya"), admin: make("admin") });
 //   within its own measure: never more than it measured, never more than CLAIM_SLACK_MS less.
 // - The first right tap takes the card at once, but for GRACE_MS a better claim from the other
 //   one (they saw it, and tapped, sooner) swaps the take. The last card "settles" after that window.
-// - Live: taps count only while you're both here (`presence`); a phone left alone records a pause,
-//   and coming back re-opens the card a moment later for both.
+// - Live: taps count only while you're both here (`presence`, both heartbeats); a phone left alone
+//   records a pause, and coming back deals a fresh middle card (from the 40 the race never uses),
+//   so nobody gets to study the one that was up while the other was away.
 
 /** How long after a take a quicker claim from the other phone can still swap it. */
 export const GRACE_MS = 250;
 /** A claim can be at most this much quicker than the server's own measure (the trip to it). */
 export const CLAIM_SLACK_MS = 1000;
-/** Taps and plays count only while the other one's heartbeat is this fresh. */
-export const AWAY_MS = 15_000;
-/** Ending early judges "gone" over the same window the phones see "here" in. */
-export const END_HERE_MS = 30_000;
+/** Taps count only while both heartbeats are this fresh (kit.js isHere; the phones pause at the same). */
+export const AWAY_MS = 20_000;
+/** Ending early: "gone" means not in this game at all, even before stepping away, for this long (kit.js isGone). */
+export const GONE_MS = 30_000;
 /** A time trial run started this long ago and not finished has been walked away from. */
 export const STALE_RUN_MS = 10 * 60_000;
 
@@ -140,7 +141,7 @@ function setupRace(rng, seed, starter) {
     misses: both(() => 0),
     log: [],
     last: null,
-    secret: { pile: order.slice(3, 2 + RACE_CARDS) },
+    secret: { pile: order.slice(3, 2 + RACE_CARDS), spare: order.slice(2 + RACE_CARDS) },
   };
 }
 
@@ -171,9 +172,20 @@ function moveRace(state, role, move, now, presence) {
   if (type === "resume") {
     if (state.phase !== "play" || state.pausedAt == null) illegal("nothing to pick up ♡");
     if (away(role) || away(them)) illegal("wait for you both to be here ♡");
-    // The card turns over again a moment from now, for both (nobody stared at it alone).
-    const fresh = state.round === 1 && !state.log.length;
-    return { state: { ...state, pausedAt: null, goAt: now + (fresh ? COUNTDOWN_MS : NEXT_CARD_MS), frozen: both(() => 0) } };
+    // A fresh middle card (the one that was up may have been studied by either), after a 3 · 2 · 1.
+    const [fresh, ...spare] = state.secret.spare ?? [];
+    const centre = fresh ?? state.centre;
+    return {
+      state: {
+        ...state,
+        pausedAt: null,
+        resumed: state.round,
+        centre,
+        goAt: now + COUNTDOWN_MS,
+        frozen: both(() => 0),
+        secret: { ...state.secret, spare: fresh == null ? state.secret.spare : [...spare, state.centre] },
+      },
+    };
   }
   if (type === "settle") {
     // The last card's grace window has passed: that's the race.
@@ -191,12 +203,14 @@ function moveRace(state, role, move, now, presence) {
   if (last && move.round === last.round && last.by === them && now - last.at <= GRACE_MS) return claimBack(state, role, move, now);
   if (state.phase === "final" || move.round !== state.round) illegal("too slow ♡");
   if (state.phase !== "play") illegal("wait for you both to be here ♡");
-  if (state.pausedAt != null || away(them)) illegal("paused till you’re both here ♡");
+  if (state.pausedAt != null || away(them) || away(role)) illegal("paused till you’re both here ♡");
   if (now < state.goAt) illegal("wait for it ♡");
   if (now < state.frozen[role]) illegal("brr, frozen for a second ♡");
   const mine = cardSymbols(state.seed, state.hands[role]);
   const middle = cardSymbols(state.seed, state.centre);
   if (!mine.includes(symbol) && !middle.includes(symbol)) illegal("tap a picture on the cards ♡");
+  // Right for the card this phone briefly held before the other one claimed it back: not a slip.
+  if (last?.swapped && last.by === them && cardSymbols(state.seed, last.card).includes(symbol) && middle.includes(symbol)) illegal("that card went to them ♡");
   if (!mine.includes(symbol) || !middle.includes(symbol)) {
     // A wrong tap: a one-second freeze, kept on the server's clock.
     return { state: { ...state, frozen: { ...state.frozen, [role]: now + FREEZE_MS }, misses: { ...state.misses, [role]: state.misses[role] + 1 } } };
@@ -217,9 +231,13 @@ function moveRace(state, role, move, now, presence) {
   return { state: { ...next, round: state.round + 1, centre, goAt: now + NEXT_CARD_MS, secret: { pile } } };
 }
 
-/** The other one took it moments ago; this tap, quicker on its own phone, takes it instead. */
+/**
+ * The other one took it moments ago; this tap, quicker on its own phone, takes it instead. Once per
+ * card: a take that was claimed back is final (no claiming again with a smaller "seen").
+ */
 function claimBack(state, role, move, now) {
   const last = state.last;
+  if (last.swapped) illegal("too slow ♡");
   const hand = state.hands[role];
   if (!(cardSymbols(state.seed, hand).includes(move.symbol) && cardSymbols(state.seed, last.card).includes(move.symbol))) illegal("too slow ♡");
   const measured = now - last.openedAt;
@@ -325,7 +343,9 @@ function viewTrial(state, role, done) {
     // Their time stays hidden until you've finished yours (only how far along they are shows).
     them: {
       started: theirs.startsAt != null,
-      startedAt: theirs.startsAt,
+      // Only whether their run has gone stale (for "end it here"), never when it started: that would
+      // let you work out their time. (Worked out when the view is read, on the server.)
+      stale: theirs.startsAt != null && theirs.doneAt == null && Date.now() - theirs.startsAt > STALE_RUN_MS,
       finished: theirs.doneAt != null,
       step: theirs.step,
       ...(done || finished ? { time: theirs.time, misses: theirs.misses } : {}),
@@ -364,14 +384,16 @@ export default {
   },
   // Ending early (the menu says which, card.endText):
   // - a race nobody really raced, or a trial the other hasn't started: it just goes away;
-  // - the other one has gone (no heartbeat for END_HERE_MS, or a run started STALE_RUN_MS ago and
+  // - the other one has gone (not in the game for GONE_MS, or a run started STALE_RUN_MS ago and
   //   never finished): a race is called where it stands (level: it doesn't count), a trial goes to
   //   whoever finished;
   // - otherwise (they're still here, playing): an ordinary give-up, the other one wins.
   // A race whose last card was already taken is simply finished.
   end(state, { role, now = Date.now(), presence } = {}) {
     const them = other(role);
-    const gone = !isHere(presence, them, now, END_HERE_MS);
+    // Really gone: not in this game at all, even before a step away, for a while (a glance at
+    // another app isn't gone).
+    const gone = isGone(presence, them, now, GONE_MS);
     if (state.mode === "race") {
       if (state.phase === "final") return { ...raceResult(state), ended: undefined };
       if (state.phase !== "play") return { winner: null, ended: "abandoned" };

@@ -9,7 +9,7 @@ export default {
   order: 20,
   title: "hush",
   blurb: "lowest first, without a word",
-  how: ["you each get a few numbers, 1–100 · you only see yours", "together, lay every card down, lowest first", "no talking ♡ a low number? play soon. a high one? wait", "3 hearts · clear level 8 together"],
+  how: ["you each get a few numbers, 1‑100 · you only see yours", "together, lay every card down, lowest first", "no talking ♡ low number? go soon. high? wait", "3 hearts · clear level 8 together"],
   endText: (duo) => {
     const view = duo.view;
     if (view?.level === 1 && view.phase === "ready") return { label: "leave the hush", confirm: "no cards played yet, so it just goes away. sure?" };

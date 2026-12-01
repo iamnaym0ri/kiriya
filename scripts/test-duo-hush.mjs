@@ -125,9 +125,11 @@ test("Live: no play into a hand that's paused away, and a breath for both after 
   const T = 1_000_000;
   let state = { ...withHands(readyBoth(start()), [50, 60], [12, 70]), level: 2 };
   const here = { kiriya: T - 1000, admin: T - 1000 };
-  // He hasn't beaten for 16 s (his phone went to sleep): her play waits.
-  refused(() => play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, { kiriya: T, admin: T - 16_000 }), /paused/);
+  // He hasn't beaten for 21 s (his phone went to sleep): her play waits.
+  refused(() => play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, { kiriya: T, admin: T - 21_000 }), /paused/);
   refused(() => play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, { kiriya: T, admin: null }), /paused/);
+  // Her own phone gone quiet for 20 s counts too (no play from a phone the other one sees as paused).
+  refused(() => play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, { kiriya: T - 21_000, admin: T }), /paused/);
   // Both here: her 50 goes down over his 12 (a heart, and a breath for both, stamped by the server).
   state = play(state, "kiriya", { type: "play", level: 2, card: 50 }, T, here).state;
   assert.equal(state.last.type, "miss");

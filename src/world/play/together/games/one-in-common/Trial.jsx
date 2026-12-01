@@ -120,13 +120,27 @@ export default function Trial({ duo }) {
   useEffect(() => {
     if (go && !finishedOnServer && local.step === 0) haptic("medium");
   }, [go]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The finish (the second run just ended): a breath, then the frame pops the result.
+  // The finish (the second run just ended): the stopped clock has its moment, then the frame pops
+  // the result.
   useEffect(() => {
     if (!duo.done || duo.revealed !== false) return undefined;
-    const timer = setTimeout(() => duo.reveal?.(null), 450);
+    const timer = setTimeout(() => duo.reveal?.(null), local.finishedAt ? Math.max(450, local.finishedAt + 1250 - Date.now()) : 450);
     return () => clearTimeout(timer);
   }, [duo.done, duo.revealed]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The last card: the stopped clock stays big for a moment ("20/20 ✨"), even when the server has
+  // already confirmed (it's quick) or this run ended the match.
+  if (local.finishedAt && Date.now() - local.finishedAt < 1200) {
+    return (
+      <div className="oic-finish" role="status">
+        <span className="oic-finish__count">
+          {TRIAL_CARDS}/{TRIAL_CARDS} ✨
+        </span>
+        <Clock from={startsAt} misses={local.misses} stop={local.finishedAt} />
+        <span className="oic-finish__line">done! ♡</span>
+      </div>
+    );
+  }
   if (duo.done) return <Results duo={duo} />;
 
   const theirs = view.them;
@@ -134,7 +148,7 @@ export default function Trial({ duo }) {
     ? `${themName} hasn’t played yet`
     : !theirs.finished
       ? `${themName} is playing right now · card ${Math.min(TRIAL_CARDS, theirs.step + 1)}`
-      : `${themName} has played ✓ ${themName}’s time stays secret till you finish ♡`;
+      : `${themName} has played ✓ the time stays secret till you finish ♡`;
 
   if (!started) {
     return (
@@ -166,18 +180,6 @@ export default function Trial({ duo }) {
     );
   }
 
-  // The last card: the stopped clock stays big for a moment ("20/20 ✨"), then the waiting panel.
-  if (finishedHere && !finishedOnServer && local.finishedAt && Date.now() - local.finishedAt < 1200) {
-    return (
-      <div className="oic-finish" role="status">
-        <span className="oic-finish__count">
-          {TRIAL_CARDS}/{TRIAL_CARDS} ✨
-        </span>
-        <Clock from={startsAt} misses={local.misses} stop={local.finishedAt} />
-        <span className="oic-finish__line">done! ♡</span>
-      </div>
-    );
-  }
   if (finishedHere || finishedOnServer) {
     const time = finishedOnServer ? run.time : null;
     return (

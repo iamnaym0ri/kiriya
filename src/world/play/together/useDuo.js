@@ -100,8 +100,12 @@ export function useDuo(game, { enabled = true } = {}) {
   // The server's clock, as best this phone can tell: from every answer that carries `serverNow`,
   // keeping the sample with the shortest round trip (the most exact one) among the recent ones.
   const clock = useRef({ offset: 0, rtt: Infinity, at: 0 });
+  // When this phone last heard from the server at all (live games hide a card once it's been a while).
+  const contact = useRef(0);
+  const lastContact = useCallback(() => contact.current, []);
   const learnClock = useCallback((serverNow, sentAt, gotAt = Date.now()) => {
     if (!Number.isFinite(serverNow)) return;
+    contact.current = Math.max(contact.current, gotAt);
     const rtt = gotAt - sentAt;
     const current = clock.current;
     // A better (shorter) sample wins; an old best one gives way after a minute (clocks drift).
@@ -411,6 +415,9 @@ export function useDuo(game, { enabled = true } = {}) {
     // fetches the whole game only when it moved), and the server's clock as best this phone knows it.
     pulse,
     serverNow,
+    lastContact,
+    // Live games: when the other one was last in this game at all (server ms), across a step away.
+    theirSeenAt: data?.them?.seenAt ?? null,
   };
 }
 

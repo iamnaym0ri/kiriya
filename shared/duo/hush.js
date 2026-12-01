@@ -14,8 +14,8 @@ export const BONUS_AFTER = [3, 6];
 export const HIGHEST = 100;
 /** After a card too early, a breath for both before the next play (both phones unlock together). */
 export const MISS_LOCK_MS = 2800;
-/** Plays count only while the other one's heartbeat is this fresh (a frozen hand isn't played into). */
-export const AWAY_MS = 15_000;
+/** Plays count only while both heartbeats are this fresh (a frozen hand isn't played into; kit.js isHere). */
+export const AWAY_MS = 20_000;
 
 const both = (make) => ({ kiriya: make("kiriya"), admin: make("admin") });
 
@@ -69,7 +69,7 @@ export default {
     if (move?.type !== "play") illegal("that move didn’t make sense");
     if (state.phase !== "play") illegal("hold ready together first ♡");
     // Live: never into a hand that's paused away, nor during the breath after a card too early.
-    if (presence !== undefined && !isHere(presence, other(role), now, AWAY_MS)) illegal("paused till you’re both here ♡");
+    if (presence !== undefined && (!isHere(presence, other(role), now, AWAY_MS) || !isHere(presence, role, now, AWAY_MS))) illegal("paused till you’re both here ♡");
     if (state.lockUntil && now < state.lockUntil) illegal("a breath first ♡");
     const hand = state.private[role];
     if (!hand.length) illegal("your hand is empty ♡");
