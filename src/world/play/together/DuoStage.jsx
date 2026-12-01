@@ -125,7 +125,8 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
           </p>
         )}
       </div>
-      {duo.match && <Strip duo={room} card={card} />}
+      {/* A live game may want every pixel mid-race: card.hideStrip(duo) → true. */}
+      {duo.match && !cardSays(card.hideStrip, room) && <Strip duo={room} card={card} />}
       <Burst burst={room.burst} />
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
@@ -195,8 +196,11 @@ function useReveal(duo, card) {
   const openedDone = first?.status === "done";
   // Over before it opened, and this phone never saw how it ended: it still deserves its moment.
   const unseenFinish = openedDone && !first.seen;
+  // Over and already seen here: shown quietly at once. Over but unseen: a game that holds its reveal
+  // replays its last moment and reveals when it lands (with the safety timer behind it).
+  const quietlyDone = openedDone && !unseenFinish;
   // Ended early (given up, stopped): nothing is landing, so the result shows at once.
-  const revealed = !duo.done || !card.holdsReveal || openedDone || Boolean(result?.ended) || revealedId === match?.id;
+  const revealed = !duo.done || !card.holdsReveal || quietlyDone || Boolean(result?.ended) || revealedId === match?.id;
 
   // The scores keep their old numbers until the result shows (they'd give the ending away).
   const heldStats = useRef(duo.stats);
@@ -205,7 +209,7 @@ function useReveal(duo, card) {
   const celebrated = useRef(new Set());
   const celebrate = useCallback(
     (origin) => {
-      if (!match || celebrated.current.has(match.id) || (openedDone && !unseenFinish) || !result) return;
+      if (!match || celebrated.current.has(match.id) || quietlyDone || !result) return;
       celebrated.current.add(match.id);
       const coop = card.kind !== "versus";
       // Real wins only: a win handed over by giving up gets no fireworks.
@@ -221,7 +225,7 @@ function useReveal(duo, card) {
         if (!still) setBurst({ key: match.id, origin: origin ?? null, owners: ["kiriya", "admin"], count: 10 });
       } else haptic("light");
     },
-    [match, openedDone, unseenFinish, result, card.kind, me],
+    [match, quietlyDone, result, card.kind, me],
   );
   const reveal = useCallback(
     (origin) => {
@@ -234,11 +238,9 @@ function useReveal(duo, card) {
   // Games without a held reveal (or a game that never calls back): celebrate as the result arrives.
   useEffect(() => {
     if (!duo.done) return undefined;
-    if (openedDone) {
-      if (unseenFinish && duo.fresh) celebrate(null);
-      return undefined;
-    }
-    if (!card.holdsReveal) {
+    if (quietlyDone) return undefined;
+    if (openedDone && !duo.fresh) return undefined;
+    if (!card.holdsReveal || result?.ended) {
       celebrate(null);
       return undefined;
     }
@@ -272,7 +274,7 @@ function Players({ duo, card }) {
       <div className="duo-players__middle" aria-hidden="true">
         {team ? (
           <span className="duo-players__team">
-            {stats?.best != null ? `best ${stats.best} ♡` : "team us ♡"}
+            {stats?.best != null ? `best ${stats.best} ♡` : card.kind === "fun" ? "just us ♡" : "team us ♡"}
           </span>
         ) : (
           <>
@@ -458,7 +460,8 @@ function Strip({ duo, card }) {
         : stats?.streak > 1
           ? `${stats.streak} in a row together ✨`
           : null;
-    const line = run ?? (nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
+    // Live games have no turns: no "who goes first", just an invitation.
+    const line = run ?? (card.mode === "live" ? (cardSays(card.againLine, duo) ?? "one more? ♡") : nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
         <span className="duo-strip__line duo-strip__line--quiet">{line}</span>

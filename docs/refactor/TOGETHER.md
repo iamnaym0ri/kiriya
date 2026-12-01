@@ -144,6 +144,9 @@ The frame (`DuoStage.jsx`) already draws:
   - `card.chip(stats)` sets the tile's label once played ("3 monsters ♡").
   - `card.again(duo)` passes options to "again ♡".
   - `card.note(duo)` sets the strip's quiet line on your turn (a tip instead of "no rush ♡").
+  - `card.againLine(duo)` sets the strip's line after a live game ends (default "one more? ♡";
+    live games never say who goes first).
+  - `card.hideStrip(duo)` → true hides the bottom strip (a live race needing every pixel).
   - `duo.say(text)` takes the headline for a moment (a cheer, "unfolding… ✨"). `duo.say(null)`
     gives it back. It resets on every new match.
   - `card.revealWithin` (ms) changes the reveal safety timer.
