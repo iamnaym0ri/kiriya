@@ -45,6 +45,8 @@ export default {
   title: "four in a row",
   setup: ({ first }) => ({ board: Array(COLS * ROWS).fill(null), turn: first, first, last: null, line: null }),
   turn: (state) => state.turn,
+  // "Josh dropped a star ★, your turn ♡" (the start and the finish keep the engine's words).
+  notify: ({ by, names, what }) => (what === "move" ? { title: "four in a row ♡", body: `${names[by]} dropped a ${by === "kiriya" ? "heart ♥" : "star ★"}, your turn ♡` } : undefined),
   move(state, { role, move }) {
     if (state.turn !== role) illegal("it’s their turn ♡");
     const col = Number(move?.col);

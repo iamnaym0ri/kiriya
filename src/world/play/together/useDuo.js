@@ -81,10 +81,15 @@ function newest(current, next) {
 export function useDuo(game, { enabled = true } = {}) {
   const queryClient = useQueryClient();
   const key = useMemo(() => duoKey(game), [game]);
+  // When this phone last changed the match (a move, "again ♡", giving up): a read that set off
+  // before then may carry the board from before it, so the match we already have wins.
+  const lastWrite = useRef(0);
   const queryFn = useCallback(
     async ({ signal }) => {
+      const asked = Date.now();
       const next = await api(`/me/duo/games/${game}`, { signal });
-      const current = queryClient.getQueryData(key)?.match;
+      const current = queryClient.getQueryData(key)?.match ?? null;
+      if (asked < lastWrite.current) return { ...next, match: current };
       return { ...next, match: newest(current, next.match) };
     },
     [game, key, queryClient],
@@ -190,6 +195,7 @@ export function useDuo(game, { enabled = true } = {}) {
       await queryClient.cancelQueries({ queryKey: key, exact: true });
       try {
         const next = await api(`/me/duo/matches/${current.id}/move`, { method: "POST", body: { version: current.version, move: value } });
+        lastWrite.current = Date.now();
         matchRef.current = next;
         setMatch(next);
         showError(null);
@@ -219,8 +225,10 @@ export function useDuo(game, { enabled = true } = {}) {
       if (inFlight.current) return null;
       inFlight.current = true;
       setPending(true);
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
       try {
         const next = await api(`/me/duo/games/${game}/start`, { method: "POST", body: options ? { options } : {} });
+        lastWrite.current = Date.now();
         queryClient.setQueryData(key, next);
         refreshList();
         haptic("light");
@@ -239,9 +247,12 @@ export function useDuo(game, { enabled = true } = {}) {
   const end = useCallback(async () => {
     const current = matchRef.current;
     if (!current || current.status !== "active") return null;
+    await queryClient.cancelQueries({ queryKey: key, exact: true });
     try {
       const next = await api(`/me/duo/matches/${current.id}/end`, { method: "POST", body: {} });
+      lastWrite.current = Date.now();
       if (next?.result?.ended === "abandoned") {
+        // Nobody had moved: a fresh start (the lobby), not the last finished one.
         queryClient.setQueryData(key, (old) => (old ? { ...old, match: null } : old));
         refreshList();
       } else {
