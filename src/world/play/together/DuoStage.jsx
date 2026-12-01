@@ -412,7 +412,9 @@ function Strip({ duo, card }) {
     );
   }
   if (duo.myTurn) {
-    return <div className="duo-strip">{duo.here ? here : <span className="duo-strip__line duo-strip__line--quiet">no rush ♡ take your time</span>}</div>;
+    // A game may put its own quiet tip here (letter garden, during its 80 seconds).
+    const note = card.note?.(duo);
+    return <div className="duo-strip">{duo.here && !note ? here : <span className="duo-strip__line duo-strip__line--quiet">{note ?? "no rush ♡ take your time"}</span>}</div>;
   }
   const nudgedRecently = match.nudgedAt && Date.now() - Date.parse(match.nudgedAt) < NUDGE_AGAIN_MS;
   return (

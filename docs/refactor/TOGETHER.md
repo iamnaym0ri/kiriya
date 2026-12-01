@@ -142,6 +142,7 @@ The frame (`DuoStage.jsx`) already draws:
   - `card.result(duo)` replaces the end headline ("meet “sir wobbles” ♡", "3 ♡ together · 2 doodles").
   - `card.chip(stats)` sets the tile's label once played ("3 monsters ♡").
   - `card.again(duo)` passes options to "again ♡".
+  - `card.note(duo)` sets the strip's quiet line on your turn (a tip instead of "no rush ♡").
   - `card.revealWithin` (ms) changes the reveal safety timer.
 - **Typing.** While an input or textarea in the board has focus, the bottom strip hides, so the keyboard has room.
 - **Safety net.** A board that throws is caught by `GameGuard`: "something went wobbly on this board
