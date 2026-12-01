@@ -71,7 +71,7 @@ export default {
   id: "paper-boats", kind: "versus" | "fun" | "team", title: "paper boats",
   concurrent: false,   // true: both act on their own corners at once (rounds); moves skip the version check
   best: "high",        // co-op "best" is the highest score; "low" when fewer is better
-  setup({ first, starter, rng, now, options }) { return state },  // `first` moves first; rng() is [0,1)
+  setup({ first, starter, rng, now, options, previous }) { return state },  // `first` moves first; rng() is [0,1); previous = { first, state, result } of the last finished match (or null)
   turn(state) { return "kiriya" | "admin" | "both" | null | [roles still to act] },
   move(state, { role, move, rng, now }) {           // throw illegal("short kind words") to refuse
     return { state, done?: { winner: "kiriya"|"admin"|"draw"|null, won?: bool, score?: number, ...anything } };
@@ -138,6 +138,15 @@ The frame (`DuoStage.jsx`) already draws:
   result shows at once. A match that was already over when it opened shows quietly.
 - **Avatars.** Her heart and his star are drawn by `Mark` (exported from `DuoStage.jsx`); reuse it
   for "whose" in your game.
+- **Your own words.**
+  - `card.result(duo)` replaces the end headline ("meet “sir wobbles” ♡", "3 ♡ together · 2 doodles").
+  - `card.chip(stats)` sets the tile's label once played ("3 monsters ♡").
+  - `card.again(duo)` passes options to "again ♡".
+  - `card.revealWithin` (ms) changes the reveal safety timer.
+- **Typing.** While an input or textarea in the board has focus, the bottom strip hides, so the keyboard has room.
+- **Safety net.** A board that throws is caught by `GameGuard`: "something went wobbly on this board
+  ♡" with "try again". It also clears `kiriya-duo-draft:*` and `kiriya-duo:<game>:*` from
+  localStorage, so keep anything a game saves on the phone under those prefixes.
 - **Waiting.** `.duo[data-waiting]` is set while it's the other one's turn; let the board rest a
   little, like four in a row's `saturate(.82)` and `opacity(.9)`.
 - **The play tab** shows "your move ♡" at its very top, and a pink dot on the tab instead of a number.
@@ -367,4 +376,4 @@ and the fonts `--font-hand` (titles, big words) and `--font-ui`.
   - app-only pushes;
   - one invite per 10 min per game.
 
-  `scripts/test-duo.mjs` 16/16.
+  `scripts/test-duo.mjs` 15/15.
