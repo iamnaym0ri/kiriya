@@ -340,7 +340,8 @@ test("through the API: a big garden, two rounds, the reveal and the score", asyn
   assert.equal(his.view.rounds.kiriya.words, null);
   assert.equal(his.view.rounds.kiriya.ended, true);
   his = await move(him, his, { type: "begin" });
-  his = await move(him, his, { type: "words", words: [hers[0], words.find((word) => word.length === 3 && !hers.includes(word))] });
+  const short = words.find((word) => word.length === 3 && !hers.includes(word));
+  his = await move(him, his, { type: "words", words: [hers[0], ...(short ? [short] : [])] });
   his = await move(him, his, { type: "done" });
   assert.equal(his.status, "done");
   assert.equal(his.result.winner, "kiriya");

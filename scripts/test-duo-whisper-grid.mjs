@@ -340,7 +340,8 @@ test("through the API: whisper, guess, the turn swaps, a thorn ends it, both key
   assert.equal(seen.view.petals, PETALS - 1);
   seen = await move("admin", seen, { type: "clue", word: clueFor({ cards: seen.view.cards }, 1), count: 1 });
   const hisKey = seen.view.mine;
-  const thorn = [...hisKey].findIndex((mark) => mark === "t");
+  // The thorn on both keys (his other one is one of her blooms, maybe already found).
+  const thorn = [...hisKey].findIndex((mark, at) => mark === "t" && herKey[at] === "t");
   let hers = (await look("kiriya")).match;
   hers = await move("kiriya", hers, { type: "guess", at: thorn });
   assert.equal(hers.status, "done");

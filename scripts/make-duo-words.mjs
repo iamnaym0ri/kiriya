@@ -23,6 +23,9 @@ const MAX = 12;
 const SOFT = "anal anus ass boob boobs butt cock cocks coon coons crap cum damn homo horny mong nude poof poon pubes rape raping rapist scat sex smut snatch spic spunk suck sucks tit tits turd".split(" ");
 // A few the list doesn't have on their own.
 const EXTRA = "chink dyke gook nazi piss retard".split(" ");
+// Words scripts/check-leaks.mjs keeps out of anything a browser can download (the list ships to her
+// phone): left out, so no future encoding of the list can trip it.
+const PRIVATE = /pansexual|panromantic|genderfluid|nonbinary|binder|transtape|pronoun/;
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const enableText = await readFile(enablePath, "utf8");
@@ -34,7 +37,7 @@ const strong = [...new Set([...lines(badText).filter((word) => /^[a-z]+$/.test(w
 const plural = (word) => (/(s|x|z|ch|sh)$/.test(word) ? `${word}es` : `${word}s`);
 const softForms = new Set(SOFT.flatMap((word) => [word, plural(word)]));
 
-const dropped = { length: 0, q: 0, strong: [], soft: [] };
+const dropped = { length: 0, q: 0, strong: [], soft: [], private: 0 };
 const words = [];
 for (const word of lines(enableText)) {
   if (!/^[a-z]+$/.test(word) || word.length < MIN || word.length > MAX) {
@@ -53,6 +56,10 @@ for (const word of lines(enableText)) {
   }
   if (softForms.has(word)) {
     dropped.soft.push(word);
+    continue;
+  }
+  if (PRIVATE.test(word)) {
+    dropped.private += 1;
     continue;
   }
   words.push(word);
@@ -80,7 +87,8 @@ await writeFile(
     "Every word letter garden accepts (and whisper grid's clue check reads): the ENABLE2K word list",
     "(public domain; https://github.com/dolph/dictionary enable1.txt, sha256",
     `${sha(enableText)}), trimmed by scripts/make-duo-words.mjs to ${MIN}–${MAX} letters, without`,
-    "words a board can't spell (q without u) and without the offensive words in blocked.js.",
+    "words a board can't spell (q without u), the offensive words in blocked.js, or the few words",
+    "scripts/check-leaks.mjs keeps out of public files.",
     `${words.length} words, front-coded: a digit (or A = 10, B = 11) for the letters shared with the word`,
     "before, then the rest. Decode with lexicon.js. Generated; don't edit by hand.",
   ])}\nexport default "${packed}";\n`,
@@ -100,6 +108,6 @@ await writeFile(
 );
 
 console.log(`words: ${words.length} (${packed.length} chars packed, ${words.join(" ").length} plain)`);
-console.log(`dropped: ${dropped.length} by length, ${dropped.q} q-without-u, ${dropped.strong.length} holding a blocked word, ${dropped.soft.length} soft`);
+console.log(`dropped: ${dropped.length} by length, ${dropped.q} q-without-u, ${dropped.strong.length} holding a blocked word, ${dropped.soft.length} soft, ${dropped.private} kept private`);
 console.log(`blocked on boards: ${strong.length}`);
 if (process.argv.includes("--show")) console.log(`strong drops: ${rot13(dropped.strong.join(" "))}\nsoft drops: ${rot13(dropped.soft.join(" "))}`);
