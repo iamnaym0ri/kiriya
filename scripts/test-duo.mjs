@@ -210,6 +210,25 @@ test("Invites: start, cancel, start again sends one 'wants to play', not three",
   assert.equal(invites[0].appOnly, true, "game pushes go to the app only");
 });
 
+test("A quick rematch still tells the one whose move it is", async () => {
+  const live = (await look(her)).match;
+  if (live?.status === "active") await request(`me/duo/matches/${live.id}/end`, { method: "POST", cookie: her, body: {} });
+  const sent = [];
+  const send = async (_db, message, options) => sent.push({ ...message, to: options.role });
+  const at = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2026-12-03T09:00:00Z") + seconds * 1000) });
+  // A first game, played to a resignation, then "again" twice within a few minutes.
+  for (let round = 0; round < 3; round += 1) {
+    const started = await duo.startDuo(db, "kiriya", GAME, {}, at(round * 60));
+    let match = started.match;
+    const mover = match.turn;
+    const before = sent.length;
+    match = await duo.moveDuo(db, mover, match.id, { version: match.version, move: { col: 1 } }, at(round * 60 + 5));
+    const other = mover === "kiriya" ? "admin" : "kiriya";
+    assert.ok(sent.slice(before - (mover === "admin" ? 1 : 0)).some((m) => m.to === other), `round ${round}: ${other} hears about the move`);
+    await duo.endDuo(db, other, match.id, at(round * 60 + 10));
+  }
+});
+
 test("A game that stores an odd score can't break the scores", async () => {
   const { schema } = await import("../server/db/schema.js").then((m) => ({ schema: m }));
   await db.insert(schema.duoMatches).values({ game: GAME, status: "done", startedBy: "kiriya", first: "kiriya", state: {}, result: { winner: "kiriya", score: "lots", won: "yes" }, finishedAt: new Date() });
