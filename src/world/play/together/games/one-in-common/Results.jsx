@@ -78,7 +78,7 @@ function TrialRows({ duo, themName }) {
           </div>
         ))}
       </div>
-      {gap != null && result?.winner !== "draw" && <p className="oic-end__note">{gap < 1000 ? `just ${secs(gap)} apart!` : `${secs(gap)} apart`}</p>}
+      {gap != null && result?.winner === "draw" && <p className="oic-end__note">to the tenth of a second ♡</p>}
     </>
   );
 }

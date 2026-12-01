@@ -24,6 +24,13 @@ export default {
     if (view.phase === "ready") return view.ready[duo.me] ? "you’re ready ♡" : "hold to begin ♡";
     return view.mine?.length ? "shh… lowest first ♡" : `${them} has ${view.theirs} left ♡`;
   },
+  // The end headline and the tile's label once played.
+  result: (duo) => {
+    const result = duo.result;
+    if (!result || result.ended === "stopped") return null;
+    return result.won ? "all 8 levels together ✨" : `you reached level ${result.level ?? duo.view?.level} ♡`;
+  },
+  chip: (stats) => (stats.best != null ? `best: level ${stats.best} ♡` : null),
   // The result waits for the last moment (level 8 cleared, or the last heart) — Game.jsx calls duo.reveal.
   holdsReveal: true,
   Icon,

@@ -489,9 +489,20 @@ function End({ duo, themName }) {
         </div>
       )}
       <div className="hush-end">
-        <p className="hush-end__title">
-          <Soft>{won ? "all 8 levels, together ✨" : stopped ? `stopped at level ${reached}` : `you reached level ${reached} together ♡`}</Soft>
-        </p>
+        {/* The headline above says how it ended; this is the keepsake. */}
+        {won ? (
+          <p className="hush-end__hearts" aria-label={`${result.hearts ?? view.hearts} hearts left`}>
+            {Array.from({ length: LEVELS }, (_, i) => (
+              <span key={i} style={{ "--i": i }}>
+                ♥
+              </span>
+            ))}
+          </p>
+        ) : (
+          <p className="hush-end__title">
+            <Soft>{stopped ? `stopped at level ${reached}` : `level ${reached}, together`}</Soft>
+          </p>
+        )}
         <p className="hush-end__sub">
           {won
             ? `with ${result.hearts ?? view.hearts} heart${(result.hearts ?? view.hearts) === 1 ? "" : "s"} to spare · perfectly quiet`

@@ -23,10 +23,34 @@ export default {
       default: (duo) => (duo.here ? "race" : "trial"),
     },
   ],
-  note: (duo, options) => {
+  // The lobby's line under the start button (follows the chosen way to play).
+  lobbyNote: (duo, options) => {
     const them = nameOf(duo);
-    if (options.mode === "trial") return `play your run now, ${them} plays theirs whenever · they get a notification`;
-    return duo.here ? `${them} is here ♡ the race starts right away` : `${them} gets a notification · the race starts when you’re both here`;
+    if (options?.mode === "trial") return `play your run now, ${them} plays theirs whenever ♡`;
+    return duo.here ? `${them} is here ♡ the race starts right away` : `${them} gets a ping · it starts when you’re both here`;
+  },
+  // The strip's quiet line on your turn ("no rush" would be wrong in a time trial).
+  note: (duo) => {
+    const view = duo.view;
+    if (view?.mode !== "trial") return null;
+    if (view.me.startsAt == null) return "a 3 · 2 · 1, then the clock starts";
+    if (view.me.doneAt == null) return "each slip adds 2 s";
+    return null;
+  },
+  // The end headline, with the numbers.
+  result: (duo) => {
+    const { view, result, me } = duo;
+    const them = nameOf(duo);
+    if (!view || !result || result.ended === "resigned" || result.winner === "draw") return null;
+    const won = result.winner === me;
+    if (result.ended === "unfinished") return won ? "you win! ✨" : `${them} wins this one ♡`;
+    if (view.mode === "trial") {
+      const gap = Math.abs((view.me.time ?? 0) - (view.them.time ?? 0)) / 1000;
+      return won ? `you were ${gap.toFixed(1)} s faster! ✨` : `${them} was ${gap.toFixed(1)} s faster ♡`;
+    }
+    const mine = view.taken?.[me] ?? 0;
+    const theirs = view.taken?.[duo.them] ?? 0;
+    return won ? `you won ${mine}–${theirs}! ✨` : `${them} got this one, ${theirs}–${mine} ♡`;
   },
   again: (duo) => ({ mode: duo.view?.mode === "trial" ? "trial" : "race" }),
   // What ending early means right now (shared/duo/one-in-common.js `end`).
