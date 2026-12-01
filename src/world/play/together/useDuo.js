@@ -32,7 +32,18 @@ export function useDuoSummary({ enabled = true } = {}) {
 
 /** How many games are waiting on this person's move (the play tab's count). Light: every 2 min and on focus. */
 export function useDuoTurns({ enabled = true } = {}) {
+  const queryClient = useQueryClient();
   const query = useQuery({ queryKey: duoSummaryKey, queryFn: () => api("/me/duo"), enabled, staleTime: 30_000, refetchInterval: 120_000, refetchOnWindowFocus: true });
+  // A game's notification arriving while the app is open (src/lib/native.js): refresh at once.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const onPush = (event) => {
+      if (event.detail?.kind !== "duo") return;
+      queryClient.invalidateQueries({ queryKey: duoSummaryKey });
+    };
+    window.addEventListener("app:push", onPush);
+    return () => window.removeEventListener("app:push", onPush);
+  }, [enabled, queryClient]);
   const games = query.data?.games ?? {};
   return Object.values(games).filter((game) => game.live?.yourTurn).length;
 }
