@@ -22,7 +22,7 @@ export default function TogetherSection({ onOpen, seen, ready }) {
         <h2 className="duo-section__title" id="duo-section-title">
           play together
         </h2>
-        <span className="duo-section__blurb">{themName ? `games for you and ${themName.toLowerCase()} ♡` : "games for the two of you ♡"}</span>
+        <span className="duo-section__blurb">{themName ? `games for you and ${themName} ♡` : "games for the two of you ♡"}</span>
       </header>
 
       {waiting.length > 0 && (
@@ -39,7 +39,7 @@ export default function TogetherSection({ onOpen, seen, ready }) {
         <button type="button" className="duo-section__waiting" data-tone="them" onClick={() => onOpen(playingNow.id)}>
           <span className="duo-section__ping" aria-hidden="true" />
           <span>
-            {themName.toLowerCase()} is in <strong>{playingNow.title}</strong> right now
+            {themName} is in <strong>{playingNow.title}</strong> right now
           </span>
           <span aria-hidden="true">›</span>
         </button>
@@ -92,7 +92,7 @@ function chipFor(game, entry, { me, them, themName }) {
   if (!entry || !me) return null;
   const live = entry.live;
   if (live?.yourTurn) return { tone: "you", text: live.turn === "both" ? "your move" : "your turn", label: "your turn" };
-  if (live) return { tone: "them", text: `${themName.toLowerCase()}’s turn`, label: `${themName}’s turn` };
+  if (live) return { tone: "them", text: `${themName}’s turn`, label: `${themName}’s turn` };
   const stats = entry.stats;
   if (!stats?.played) return null;
   if (game.kind === "versus") return { tone: "score", text: `${stats[me]} – ${stats[them]}`, label: `you ${stats[me]}, ${themName} ${stats[them]}` };

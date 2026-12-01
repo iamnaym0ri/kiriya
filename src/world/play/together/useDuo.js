@@ -30,6 +30,13 @@ export function useDuoSummary({ enabled = true } = {}) {
   return query;
 }
 
+/** How many games are waiting on this person's move (the play tab's count). Light: every 2 min and on focus. */
+export function useDuoTurns({ enabled = true } = {}) {
+  const query = useQuery({ queryKey: duoSummaryKey, queryFn: () => api("/me/duo"), enabled, staleTime: 30_000, refetchInterval: 120_000, refetchOnWindowFocus: true });
+  const games = query.data?.games ?? {};
+  return Object.values(games).filter((game) => game.live?.yourTurn).length;
+}
+
 /**
  * One game, open on screen. Returns:
  * - `match` (null before the first one), `view` (the rules' view for this person), `me`, `them`,
