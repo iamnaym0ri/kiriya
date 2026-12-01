@@ -11,18 +11,16 @@ export default {
   title: "meet in the middle",
   blurb: "two words, one middle, say the same one",
   how: ["you both type any word in secret, then both show", "now each types a word between those two: show again, and again", "say the same word to win. fewer rounds is better"],
+  // The result waits for the last 3-2-1 and the bloom (Game.jsx calls duo.reveal).
+  holdsReveal: true,
+  revealWithin: 7500,
+  /** The headline above the board while it's being played (the frame says how it ended). */
   status(duo) {
     const view = duo.view;
-    if (!view || !duo.match) return null;
-    if (duo.done) {
-      const result = duo.result;
-      if (result?.ended) return null;
-      return result?.won ? `met in ${result.score} round${result.score === 1 ? "" : "s"} ♡` : "ten rounds of almost ♡";
-    }
-    const mine = view.picked?.[duo.me];
-    const theirs = view.picked?.[duo.them];
-    if (!mine) return theirs ? `${nameOf(duo.names[duo.them])} has picked · your word ♡` : "your word ♡";
-    return `waiting for ${nameOf(duo.names[duo.them])}…`;
+    if (!view || !duo.match || duo.done) return null;
+    const them = nameOf(duo.names[duo.them]);
+    if (!view.picked?.[duo.me]) return view.picked?.[duo.them] ? `${them} picked ♡ your word` : "your word ♡";
+    return `waiting for ${them}…`;
   },
   load: () => import("./Game.jsx"),
   credit: "a word game friends play aloud, made our own: our matching, our words",

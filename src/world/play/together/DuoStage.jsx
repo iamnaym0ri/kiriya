@@ -154,7 +154,8 @@ function useReveal(duo, card) {
       celebrate(null);
       return undefined;
     }
-    const timer = setTimeout(() => reveal(null), REVEAL_SAFETY_MS);
+    // A game whose finish takes longer (a 3-2-1 before the last words show) says how long: `revealWithin`.
+    const timer = setTimeout(() => reveal(null), card.revealWithin ?? REVEAL_SAFETY_MS);
     return () => clearTimeout(timer);
   }, [duo.done, match?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo(() => ({ ...duo, revealed, reveal, burst }), [duo, revealed, reveal, burst]);

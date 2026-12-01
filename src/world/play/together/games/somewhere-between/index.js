@@ -15,13 +15,13 @@ export default {
     "one of you sees the spot and writes a little clue; the other drags the needle there",
     "closer is more points (4, 3, 2), six rounds, one score for both of you",
   ],
+  // The result waits for the last round's dial to land (Game.jsx calls duo.reveal).
+  holdsReveal: true,
+  revealWithin: 4000,
+  /** The headline above the board while it's being played (the frame says how it ended). */
   status(duo) {
     const view = duo.view;
-    if (!view || !duo.match) return null;
-    if (duo.done) {
-      if (duo.result?.ended) return null;
-      return `${view.score} of 24 together ${view.score >= 12 ? "· in sync ♡" : "♡"}`;
-    }
+    if (!view || !duo.match || duo.done) return null;
     const giving = view.giver === duo.me;
     if (view.phase === "clue") return giving ? "your clue ♡" : `${nameOf(duo.names[view.giver])} is writing a clue…`;
     return giving ? `${nameOf(duo.names[duo.them])} is guessing…` : "your guess ♡";

@@ -23,17 +23,15 @@ export default {
   ],
   // "again ♡" keeps the pond you picked.
   again: (duo) => (duo.view?.pond ? { pond: duo.view.pond } : undefined),
+  // The result waits until the last boat has gone under (Battle.jsx calls duo.reveal).
+  holdsReveal: true,
+  revealWithin: 4500,
+  /** The headline above the board while it's being played (the frame says how it ended). */
   status(duo) {
     const view = duo.view;
-    if (!view || !duo.match) return null;
-    if (duo.done) {
-      const result = duo.result;
-      if (result?.ended) return null;
-      const throws = view.shots?.[result?.winner]?.length;
-      return result?.winner === duo.me ? `you won ✨ in ${throws} throws` : `${phrase(duo)} won this one ♡`;
-    }
+    if (!view || !duo.match || duo.done) return null;
     if (view.phase === "place") {
-      if (!view.ready?.[duo.me]) return view.ready?.[duo.them] ? "your boats, then ready ♡" : "fold your boats ♡";
+      if (!view.ready?.[duo.me]) return view.ready?.[duo.them] ? `${phrase(duo)} is ready ♡ you?` : "place your boats ♡";
       return `${phrase(duo)} is folding…`;
     }
     return duo.myTurn ? "your throw ♡" : null;

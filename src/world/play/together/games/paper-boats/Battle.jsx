@@ -84,6 +84,8 @@ export default function Battle({ duo, view }) {
   const [theirAim, setTheirAim] = useState(null);
   const [said, setSaid] = useState("");
   const gesture = useRef(null);
+  const finished = useRef(false);
+  finished.current = done && duo.result?.winner === them && !duo.result?.ended;
 
   const addFx = useCallback((pond, at, kind) => {
     const id = `${pond}-${at}-${Date.now()}`;
@@ -133,7 +135,13 @@ export default function Battle({ duo, view }) {
       if (kind === "sunk") say(`${themName} sank one of yours ♡`, shot.at);
       else if (kind === "hit") say(`${themName} bonked a boat!`, shot.at);
       else say("splash ♡", shot.at);
-      await wait(reduced ? 900 : 1700);
+      if (finished.current) {
+        // Their pebble sank my last boat: the result, once it's under; then their pond, with every boat.
+        await wait(reduced ? 200 : 1300);
+        if (!alive.current) return;
+        duo.reveal?.(centreOf(shot.at));
+        await wait(reduced ? 300 : 900);
+      } else await wait(reduced ? 900 : 1700);
       if (alive.current && focusRef.current === "mine") setFocus("theirs");
     })();
   }, [lastTheirs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -153,6 +161,13 @@ export default function Battle({ duo, view }) {
   };
 
   const spent = (at) => myShots.some((shot) => shot.at === at);
+  /** The middle of square `at` on whichever pond is big, on screen (where the finish bursts from). */
+  const centreOf = (at) => {
+    const pond = root.current?.querySelector('.pb-pond[data-slot="big"]')?.getBoundingClientRect();
+    if (!pond) return null;
+    const cell = pond.width / size;
+    return { x: pond.left + ((at % size) + 0.5) * cell, y: pond.top + (Math.floor(at / size) + 0.5) * cell };
+  };
   const cellAt = (event) => {
     const rect = theirPond.current?.getBoundingClientRect();
     if (!rect) return null;
@@ -183,12 +198,16 @@ export default function Battle({ duo, view }) {
     addFx("theirs", at, kind);
     if (kind === "sunk") markFresh(`theirs-${shot.sunk}`);
     const over = next.status === "done";
-    haptic(over || kind === "sunk" ? "success" : kind === "hit" ? "medium" : "light");
-    if (over) say("you found every boat ✨", at);
-    else if (kind === "sunk") say("you sank a boat! ✨", at);
+    haptic(kind === "sunk" ? "medium" : "light");
+    if (kind === "sunk" && !over) say("you sank a boat! ✨", at);
     else if (kind === "hit") say("bonk! a boat ♡", at);
-    else say("splash!", at);
-    if (over) return;
+    else if (kind === "miss") say("splash!", at);
+    if (over) {
+      // The last boat goes under, then the frame celebrates from that square.
+      await wait(reduced ? 200 : 1300);
+      if (alive.current) duo.reveal?.(centreOf(at));
+      return;
+    }
     await wait(reduced ? 900 : 1700);
     if (alive.current && focusRef.current === "theirs") setFocus("mine");
   };
@@ -247,10 +266,12 @@ export default function Battle({ duo, view }) {
   };
 
   // What each pond shows.
-  const theirBoats = (done ? view.fleets?.[them]?.boats ?? [] : []).map((boat, i) => ({ boat, len: fleet[i], i }));
+  // Their whole fleet shows once the finish has been revealed (the frame's moment comes first).
+  const showAll = done && duo.revealed !== false;
+  const theirBoats = (showAll ? view.fleets?.[them]?.boats ?? [] : []).map((boat, i) => ({ boat, len: fleet[i], i }));
   const sunkTheirs = new Map(sunk[them].map((boat) => [boat.i, boat]));
   const flyingBoat = flying == null ? -1 : [...sunkTheirs.values()].find((boat) => boatCells(boat, boat.len, size).includes(flying))?.i;
-  const theirShown = done
+  const theirShown = showAll
     ? theirBoats.map((entry) => ({ ...entry, sunk: sunkTheirs.has(entry.i), reveal: !sunkTheirs.has(entry.i) }))
     : [...sunkTheirs.values()].filter((boat) => boat.i !== flyingBoat).map((boat) => ({ boat, len: boat.len, i: boat.i, sunk: true }));
   const theirMarks = myShots.map((shot) => ({ ...shot, fresh: false }));
@@ -286,7 +307,9 @@ export default function Battle({ duo, view }) {
   const aimSpent = aim != null && spent(aim);
 
   let act;
-  if (done) {
+  if (done && duo.revealed === false) {
+    act = <p className="pb__note" aria-hidden="true" />;
+  } else if (done) {
     const won = duo.result?.winner === me;
     const resigned = duo.result?.ended === "resigned";
     act = (
@@ -330,8 +353,8 @@ export default function Battle({ duo, view }) {
   } else {
     act = (
       <p className="pb__note">
-        <strong>{flying != null ? "splash…" : duo.here ? `${themName} is aiming…` : `${themName}’s throw`}</strong>
-        <span>{duo.here ? "watch your pond ♡" : "you’ll get a little note ♡"}</span>
+        <strong>{flying != null ? "splash…" : `${myLeft} of ${fleet.length} afloat`}</strong>
+        <span>{flying != null ? " " : focus === "mine" ? "tap the little pond to peek ♡" : "your pond is in the corner ♡"}</span>
       </p>
     );
   }

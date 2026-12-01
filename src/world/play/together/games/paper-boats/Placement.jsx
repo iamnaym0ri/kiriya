@@ -164,8 +164,7 @@ export default function Placement({ duo, view }) {
   return (
     <div className="pb pb--place">
       <header className="pb__head">
-        <strong>fold your boats ♡</strong>
-        <span>drag to move · tap to turn</span>
+        <span>drag a boat to move it · tap it to turn</span>
       </header>
       <Pond
         ref={pond}

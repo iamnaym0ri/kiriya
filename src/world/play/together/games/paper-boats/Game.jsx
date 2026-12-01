@@ -8,13 +8,11 @@ import "./boats.css";
 
 /** Your boats are on the water; theirs aren't yet. */
 function Waiting({ duo, view }) {
-  const themName = duo.names[duo.them] ?? "them";
   const boats = (view.mine?.boats ?? []).map((boat, i) => ({ boat, len: view.fleet[i], i }));
   return (
     <div className="pb pb--place pb--wait">
       <header className="pb__head">
-        <strong>your boats are on the water ♡</strong>
-        <span>waiting for {themName} to fold theirs</span>
+        <span>your boats are on the water ♡</span>
       </header>
       <Pond size={view.size} owner={duo.me} boats={boats} className="pb__big pb-pond--wait" label="your pond, ready" />
       <p className="pb__folding" aria-hidden="true">

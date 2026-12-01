@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MAX_ROUNDS, WORD_MAX, tidyWord, wordProblem } from "../../../../../../shared/duo/meet-in-the-middle.js";
 import { haptic } from "../../../../../lib/native.js";
 import { useDuoSignal } from "../../useDuo.js";
+import { Mark } from "../../DuoStage.jsx";
 import { reducedMotion, useSeen, wait } from "../_tables/seen.js";
 import "./middle.css";
 
@@ -65,7 +66,7 @@ function Bloom({ word, big }) {
 }
 
 /** A round showing: 3-2-1 (in step with the other phone), then both words fly in. */
-function Reveal({ pair, me, them, names, revealAt, onDone, round }) {
+function Reveal({ pair, me, them, names, revealAt, onDone, round, onLanded }) {
   const [count, setCount] = useState(() => {
     const left = (revealAt ?? 0) - Date.now();
     return left > 400 ? Math.min(3, Math.ceil(left / (left > 2100 ? 1000 : COUNT_MS))) : 3;
@@ -87,8 +88,16 @@ function Reveal({ pair, me, them, names, revealAt, onDone, round }) {
       }
       if (!live) return;
       setShown(true);
-      haptic(pair.match ? "success" : "medium");
-      await wait(pair.match ? 2600 : 1900);
+      // The finish is the frame's moment: it taps the phone and bursts from the bloom.
+      if (onLanded) {
+        await wait(pair.match ? 700 : 900);
+        const bloom = document.querySelector(".mim-met .mim-bloom")?.getBoundingClientRect();
+        if (live) onLanded(bloom ? { x: bloom.left + bloom.width / 2, y: bloom.top + bloom.height / 2 } : null);
+        await wait(pair.match ? 1900 : 1000);
+      } else {
+        haptic("medium");
+        await wait(1900);
+      }
       if (live) onDone();
     })();
     return () => {
@@ -109,11 +118,15 @@ function Reveal({ pair, me, them, names, revealAt, onDone, round }) {
       ) : (
         <div className="mim-pair">
           <span className="mim-fly" data-owner={me} data-side="me">
-            <small>you</small>
+            <small>
+              <Mark owner={me} /> you
+            </small>
             {pair[me]}
           </span>
           <span className="mim-fly" data-owner={them} data-side="them">
-            <small>{nameOf(names[them])}</small>
+            <small>
+              <Mark owner={them} /> {nameOf(names[them])}
+            </small>
             {pair[them]}
           </span>
           <em className="mim-line">{LINES[(round * 7 + pair[me].length) % LINES.length]}</em>
@@ -239,7 +252,7 @@ export default function Game({ duo }) {
           <small>your word</small>
           {mine}
         </span>
-        <span className="mim-sealed__wait">{theyPicked ? `${themName} picked too ♡` : typing ? `${themName} is typing…` : `waiting for ${themName}…`}</span>
+        {typing && !theyPicked && <span className="mim-sealed__wait">{themName} is typing…</span>}
         <button type="button" className="mim-link" onClick={takeBack} disabled={duo.pending}>
           change my word
         </button>
@@ -248,8 +261,9 @@ export default function Game({ duo }) {
   } else {
     corner = (
       <form className="mim-form" onSubmit={send}>
-        <span className="mim-them" data-on={theyPicked || typing || undefined} data-owner={them}>
-          {theyPicked ? `${themName} has picked ♡ your turn` : typing ? `${themName} is typing…` : ""}
+        {/* Live only: their keystrokes (the headline already says when they've picked). */}
+        <span className="mim-them" data-on={(typing && !theyPicked) || undefined} data-owner={them}>
+          {typing && !theyPicked ? `${themName} is typing…` : ""}
         </span>
         <div className="mim-form__row">
           <input
@@ -302,7 +316,7 @@ export default function Game({ duo }) {
         {chain.length === 0 && !pair ? (
           <div className="mim-empty" aria-hidden="true">
             <span className="mim-seed" data-owner={me} data-in={mine ? true : undefined}>
-              {mine ? "✓" : "?"}
+              {mine ? <Mark owner={me} /> : "?"}
             </span>
             <span className="mim-empty__path">
               <i />
@@ -312,13 +326,25 @@ export default function Game({ duo }) {
               <i />
             </span>
             <span className="mim-seed" data-owner={them} data-in={theyPicked || undefined}>
-              {theyPicked ? "✓" : "?"}
+              {theyPicked ? <Mark owner={them} /> : "?"}
             </span>
           </div>
         ) : (
           <Chain chain={chain} me={me} them={them} hide={pair != null} max={view.max ?? MAX_ROUNDS} endRef={end} />
         )}
-        {pair && <Reveal key={revealing} pair={pair} me={me} them={them} names={names} revealAt={view.revealAt} round={revealing} onDone={() => setRevealing(null)} />}
+        {pair && (
+          <Reveal
+            key={revealing}
+            pair={pair}
+            me={me}
+            them={them}
+            names={names}
+            revealAt={view.revealAt}
+            round={revealing}
+            onLanded={over && revealing === chain.length - 1 ? (origin) => duo.reveal?.(origin) : null}
+            onDone={() => setRevealing(null)}
+          />
+        )}
       </div>
       <div className="mim-corner" aria-hidden={pair ? true : undefined}>
         {!pair && corner}

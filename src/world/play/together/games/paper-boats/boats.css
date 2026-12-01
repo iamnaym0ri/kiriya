@@ -26,7 +26,7 @@
   padding: 6px 14px 10px;
 }
 .pb--place .pb__big {
-  --s: min(calc(100cqw - 28px), calc(100cqh - 170px));
+  --s: min(calc(100cqw - 28px), calc(100cqh - 150px));
   width: var(--s);
   height: var(--s);
 }
@@ -546,6 +546,13 @@
 }
 .pb-pond[data-aiming] {
   cursor: crosshair;
+}
+/* their turn: the board rests a little (the splash still shows bright) */
+.duo[data-waiting] .pb-pond__water {
+  filter: saturate(0.82) brightness(0.99);
+}
+.duo[data-waiting] .pb-pond__water::after {
+  animation-play-state: paused;
 }
 .pb__mini-hit {
   position: absolute;

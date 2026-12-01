@@ -228,6 +228,24 @@
 .mim-seed:last-child {
   animation-delay: -1.2s;
 }
+.mim-seed .duo-mark {
+  width: 32px;
+  height: 32px;
+  fill: #fff;
+}
+.mim-fly small .duo-mark {
+  width: 12px;
+  height: 12px;
+  margin-right: 2px;
+  fill: var(--owner);
+  vertical-align: -1px;
+}
+/* waiting on their word: the chain rests a little */
+.duo[data-waiting] .mim-chain,
+.duo[data-waiting] .mim-empty {
+  filter: saturate(0.85);
+  opacity: 0.92;
+}
 .mim-seed[data-in] {
   background: var(--owner);
   color: #fff;

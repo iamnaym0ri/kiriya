@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { BANDS, CHANGES, CLUE_MAX, IN_SYNC, MAX_POINTS, SIDE_MAX } from "../../../../../../shared/duo/somewhere-between.js";
 import { haptic } from "../../../../../lib/native.js";
 import { useDuoSignal } from "../../useDuo.js";
+import { Mark } from "../../DuoStage.jsx";
 import { reducedMotion, useSeen, wait } from "../_tables/seen.js";
 import Dial from "./Dial.jsx";
 import "./between.css";
@@ -74,7 +75,10 @@ function ClueBubble({ clue, from, owner, waiting }) {
       ) : (
         <q className="sb-clue__text">{clue}</q>
       )}
-      <span className="sb-clue__from">{waiting ? `${from} is thinking of a clue…` : `a clue from ${from}`}</span>
+      <span className="sb-clue__from">
+        <Mark owner={owner} />
+        {waiting ? "a clue is on its way…" : `a clue from ${from}`}
+      </span>
     </div>
   );
 }
@@ -185,22 +189,16 @@ function Round({ duo, view }) {
   if (view.phase === "clue" && giving) {
     top = (
       <p className="sb-ask">
-        <strong>your clue ♡</strong>
-        <span>what sits right on the pink?</span>
+        <span>what sits right on the pink? one little clue ♡</span>
       </p>
     );
     bottom = <ClueWriter duo={duo} view={view} />;
   } else if (view.phase === "clue") {
     top = <ClueBubble from={nameOf(names[view.giver])} owner={view.giver} waiting />;
-    bottom = <p className="sb-note">you’ll guess once {nameOf(names[view.giver])} sends it ♡</p>;
+    bottom = <p className="sb-note">the needle is yours once the clue lands ♡</p>;
   } else if (giving) {
     top = <ClueBubble clue={view.clue} from="you" owner={me} />;
-    bottom = (
-      <p className="sb-note">
-        <strong>{guesserName} is guessing…</strong>
-        <span>{ghost != null ? "that’s their needle ♡" : duo.here ? "watch the dial ♡" : "you’ll get a little note ♡"}</span>
-      </p>
-    );
+    bottom = <p className="sb-note">{ghost != null ? `that’s ${guesserName}’s needle, wandering ♡` : "the dial swings once they lock in ♡"}</p>;
   } else {
     top = <ClueBubble clue={view.clue} from={giverName} owner={view.giver} />;
     bottom = (
@@ -240,10 +238,11 @@ function Round({ duo, view }) {
 }
 
 /** A round being shown: the needle where it was locked, the target swinging in, the points. */
-function Reveal({ duo, view, index, onNext, nextLabel }) {
+function Reveal({ duo, view, index, onNext, nextLabel, onLanded }) {
   const entry = view.history[index];
   const guesser = entry.giver === "kiriya" ? "admin" : "kiriya";
   const [popped, setPopped] = useState(false);
+  const pop = useRef(null);
   useEffect(() => {
     let live = true;
     setPopped(false);
@@ -251,12 +250,17 @@ function Reveal({ duo, view, index, onNext, nextLabel }) {
       await wait(reducedMotion() ? 150 : 1150);
       if (!live) return;
       setPopped(true);
-      haptic(entry.points >= 4 ? "success" : entry.points >= 3 ? "medium" : "light");
+      // The last round's landing is the frame's moment (it taps the phone itself).
+      if (onLanded) {
+        await wait(260);
+        const box = pop.current?.getBoundingClientRect();
+        if (live) onLanded(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
+      } else haptic(entry.points >= 4 ? "success" : entry.points >= 3 ? "medium" : "light");
     })();
     return () => {
       live = false;
     };
-  }, [index, entry.points]);
+  }, [index, entry.points]); // eslint-disable-line react-hooks/exhaustive-deps
   const who = (role) => (role === duo.me ? "you" : nameOf(duo.names[role]));
   return (
     <div className="sb sb--reveal" data-points={entry.points}>
@@ -270,7 +274,7 @@ function Reveal({ duo, view, index, onNext, nextLabel }) {
           <Ends card={entry.card} />
         </div>
         <div className="sb-bottom sb-result">
-          <div className="sb-result__slot" aria-live="polite">
+          <div className="sb-result__slot" aria-live="polite" ref={pop}>
             {popped && (
               <span className="sb-pop" data-points={entry.points}>
                 <strong>+{entry.points}</strong>
@@ -389,6 +393,7 @@ function Screens({ duo }) {
         view={view}
         index={reveal}
         nextLabel={label}
+        onLanded={duo.done && last ? (origin) => duo.reveal?.(origin) : null}
         onNext={() => {
           setReveal(null);
           setReplay(false);
