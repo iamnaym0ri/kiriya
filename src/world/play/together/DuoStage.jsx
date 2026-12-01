@@ -158,15 +158,19 @@ class GameGuard extends Component {
 /**
  * The finish, timed by the game: `revealed` (false while a `holdsReveal` game's last move is still
  * landing), `reveal(origin)`, and the celebration it sets off. A match that was already over when it
- * opened shows its result at once, quietly.
+ * opened shows its result at once, and is celebrated only if this phone hasn't seen that ending yet
+ * (whoever finished their part first and comes back later still gets their moment).
  */
 function useReveal(duo, card) {
   const { match, me, result } = duo;
   const firstSeen = useRef(new Map());
   const [revealedId, setRevealedId] = useState(null);
   const [burst, setBurst] = useState(null);
-  if (match && !firstSeen.current.has(match.id)) firstSeen.current.set(match.id, match.status);
-  const openedDone = match ? firstSeen.current.get(match.id) === "done" : false;
+  if (match && !firstSeen.current.has(match.id)) firstSeen.current.set(match.id, { status: match.status, seen: match.status === "done" && seenResults().has(match.id) });
+  const first = match ? firstSeen.current.get(match.id) : null;
+  const openedDone = first?.status === "done";
+  // Over before it opened, and this phone never saw how it ended: it still deserves its moment.
+  const unseenFinish = openedDone && !first.seen;
   // Ended early (given up, stopped): nothing is landing, so the result shows at once.
   const revealed = !duo.done || !card.holdsReveal || openedDone || Boolean(result?.ended) || revealedId === match?.id;
 
@@ -177,7 +181,7 @@ function useReveal(duo, card) {
   const celebrated = useRef(new Set());
   const celebrate = useCallback(
     (origin) => {
-      if (!match || celebrated.current.has(match.id) || openedDone || !result) return;
+      if (!match || celebrated.current.has(match.id) || (openedDone && !unseenFinish) || !result) return;
       celebrated.current.add(match.id);
       const coop = card.kind !== "versus";
       // Real wins only: a win handed over by giving up gets no fireworks.
@@ -193,7 +197,7 @@ function useReveal(duo, card) {
         if (!still) setBurst({ key: match.id, origin: origin ?? null, owners: ["kiriya", "admin"], count: 10 });
       } else haptic("light");
     },
-    [match, openedDone, result, card.kind, me],
+    [match, openedDone, unseenFinish, result, card.kind, me],
   );
   const reveal = useCallback(
     (origin) => {
@@ -205,14 +209,18 @@ function useReveal(duo, card) {
   );
   // Games without a held reveal (or a game that never calls back): celebrate as the result arrives.
   useEffect(() => {
-    if (!duo.done || openedDone) return undefined;
+    if (!duo.done) return undefined;
+    if (openedDone) {
+      if (unseenFinish && duo.fresh) celebrate(null);
+      return undefined;
+    }
     if (!card.holdsReveal) {
       celebrate(null);
       return undefined;
     }
     const timer = setTimeout(() => reveal(null), card.revealWithin ?? REVEAL_SAFETY_MS);
     return () => clearTimeout(timer);
-  }, [duo.done, match?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [duo.done, match?.id, duo.fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = revealed ? duo.stats : heldStats.current;
   return useMemo(() => ({ ...duo, stats, revealed, reveal, burst }), [duo, stats, revealed, reveal, burst]);
 }
