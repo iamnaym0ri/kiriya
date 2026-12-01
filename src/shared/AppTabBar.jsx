@@ -146,11 +146,15 @@ export default function AppTabBar() {
           >
             <span className="app-tabs__icon">
               <TabIcon name={icon} />
-              {count > 0 && (
-                <span className="app-tabs__count" aria-hidden="true">
-                  {count > 9 ? "9+" : count}
-                </span>
-              )}
+              {count > 0 &&
+                (tab.key === "play" ? (
+                  // A game waiting on your move: a soft pink dot, not a red number to clear.
+                  <span className="app-tabs__dot" aria-hidden="true" />
+                ) : (
+                  <span className="app-tabs__count" aria-hidden="true">
+                    {count > 9 ? "9+" : count}
+                  </span>
+                ))}
             </span>
             <span className="app-tabs__label" aria-hidden="true">
               {label}

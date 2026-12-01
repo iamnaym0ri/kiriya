@@ -123,6 +123,27 @@ The frame (`DuoStage.jsx`) already draws:
 - the lobby before the first match (icon, title, `how`, `options`, start button);
 - the bottom strip (your turn / their turn + nudge / the result + "again ♡").
 
+**Frame round 3 (after two QC rounds and a UX review, 2026-12-01):**
+- **The headline.** A big hand-font line above the board says whose turn it is, or how it ended:
+  "your turn ♡", "Josh's thinking… (˘･_･˘)", "you won! (ﾉ◕ヮ◕)ﾉ*:・ﾟ✧". `card.status(duo)` now
+  feeds this line (keep it short, about 26 characters). Set `card.headline: false` only if your
+  board truly needs the space.
+- **The strip** at the bottom now carries the secondary bits: "● Josh is here", "Josh gets a ping ♡"
+  plus the nudge, the score line and "again ♡".
+- **Errors** float as a toast over the board, so the strip stays put.
+- **Holding the finish.** With `card.holdsReveal: true`, the result waits until your last move has
+  landed: call `duo.reveal(originXY?)` when it has. The frame then pops the result, taps the
+  winner's phone (`success`), and sends a burst of hearts/stars from `originXY` (screen coordinates,
+  defaulting to the board's middle). Until then `duo.revealed` is false. Without `holdsReveal`, the
+  result shows at once. A match that was already over when it opened shows quietly.
+- **Avatars.** Her heart and his star are drawn by `Mark` (exported from `DuoStage.jsx`); reuse it
+  for "whose" in your game.
+- **Waiting.** `.duo[data-waiting]` is set while it's the other one's turn; let the board rest a
+  little, like four in a row's `saturate(.82)` and `opacity(.9)`.
+- **The play tab** shows "your move ♡" at its very top, and a pink dot on the tab instead of a number.
+- **Signals.** The latest value wins (about 10 a second), so each signal should carry the whole
+  state it describes, such as the full stroke so far, not single points.
+
 **Your game draws only its board, in `.duo__board`** (fill it: `height: 100%`, size with container
 units like four in a row does). Don't add your own back button, player bar, lobby or again button.
 If the reveal needs a bigger moment (a results screen, an unfold), draw it in the board area while
@@ -336,3 +357,14 @@ and the fonts `--font-hand` (titles, big words) and `--font-ui`.
 
 - 2026-11-30: engine, section, frame and four in a row built on branch `together` (tests:
   `scripts/test-duo.mjs` 9/9). Four builders started.
+- 2026-12-01: QC round 1 (24 findings) and round 2 (12 new) fixed, plus a UX review:
+  - a headline;
+  - a held, celebrated finish;
+  - their last move replayed on open;
+  - a "your move" card at the top of play;
+  - avatars as heart/star;
+  - a floating menu;
+  - app-only pushes;
+  - one invite per 10 min per game.
+
+  `scripts/test-duo.mjs` 16/16.
