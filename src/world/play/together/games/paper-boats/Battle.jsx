@@ -288,17 +288,18 @@ export default function Battle({ duo, view }) {
   let act;
   if (done) {
     const won = duo.result?.winner === me;
+    const resigned = duo.result?.ended === "resigned";
     act = (
       <p className="pb__note" data-tone={won ? "won" : "lost"}>
-        {won ? (
+        {resigned ? (
+          <>
+            <strong>{won ? `${themName.toLowerCase()} gave you this one ♡` : "the pond is calm ♡"}</strong>
+            <span>here’s where every boat was</span>
+          </>
+        ) : won ? (
           <>
             <strong>every boat found ✨</strong>
             <span>{sunk[me].length ? `${themName.toLowerCase()} sank ${sunk[me].length} of yours` : "and yours stayed dry ♡"}</span>
-          </>
-        ) : duo.result?.ended === "resigned" ? (
-          <>
-            <strong>the pond is calm ♡</strong>
-            <span>here’s where everything was</span>
           </>
         ) : (
           <>

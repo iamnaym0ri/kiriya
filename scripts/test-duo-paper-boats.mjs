@@ -83,6 +83,7 @@ test("ready: every refusal, then waiting on the other, then the first thrower's 
   refused(() => play(state, "kiriya", { type: "ready", boats: [{ at: 40, dir: "v" }, ...FLEET_A.slice(1)] }), /off the pond/);
   refused(() => play(state, "kiriya", { type: "ready", boats: [{ at: -1, dir: "h" }, ...FLEET_A.slice(1)] }), /off the pond/);
   refused(() => play(state, "kiriya", { type: "ready", boats: [{ at: 1.5, dir: "h" }, ...FLEET_A.slice(1)] }), /off the pond/);
+  refused(() => play(state, "kiriya", { type: "ready", boats: [{ at: "0", dir: "h" }, ...FLEET_A.slice(1)] }), /off the pond/);
   refused(() => play(state, "kiriya", { type: "ready", boats: [{ at: 0, dir: "x" }, ...FLEET_A.slice(1)] }), /lost/);
   refused(() => play(state, "kiriya", { type: "ready", boats: [null, ...FLEET_A.slice(1)] }), /lost/);
   refused(() => play(state, "kiriya", { type: "ready", boats: [{ at: 1, dir: "h" }, { at: 3, dir: "v" }, ...FLEET_A.slice(2)] }), /on each other/);

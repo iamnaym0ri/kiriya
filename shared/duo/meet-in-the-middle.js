@@ -96,7 +96,7 @@ export default {
       return { state: { ...state, picked: { ...state.picked, [role]: false }, private: { ...state.private, [role]: { word: null } }, last: { by: role, what: "unpick" } } };
     }
     if (state.picked[role]) illegal("your word is in ♡");
-    const word = tidyWord(move.word);
+    const word = typeof move.word === "string" ? tidyWord(move.word) : "";
     const problem = wordProblem(word, state.chain);
     if (problem) illegal(problem);
     const theirs = state.private[other(role)].word;

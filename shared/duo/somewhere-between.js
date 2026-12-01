@@ -263,6 +263,7 @@ export default {
       let deck = state.secret.deck;
       if (type === "swap") ({ card, deck } = nextCard(state, rng));
       else {
+        if (typeof move.left !== "string" || typeof move.right !== "string") illegal("write both ends ♡");
         const left = line(move.left);
         const right = line(move.right);
         if (!left || !right) illegal("write both ends ♡");
@@ -276,7 +277,7 @@ export default {
     if (type === "clue") {
       if (state.phase !== "clue") illegal("the clue is already sent ♡");
       if (!giving) illegal("it’s their turn to give the clue ♡");
-      const clue = line(move.text);
+      const clue = typeof move.text === "string" ? line(move.text) : "";
       if (!clue) illegal("write a little clue ♡");
       if (length(clue) > CLUE_MAX) illegal(`keep it under ${CLUE_MAX} letters ♡`);
       if (/^[\d\s.,%/+-]+$/.test(clue)) illegal("words, not numbers ♡");
@@ -286,8 +287,8 @@ export default {
     if (type === "guess") {
       if (state.phase !== "guess") illegal(giving ? "write your clue first ♡" : "wait for their clue ♡");
       if (giving) illegal("they’re the one guessing ♡");
-      const value = Number(move.value);
-      if (!Number.isFinite(value) || value < 0 || value > 100) illegal("move the dial ♡");
+      const value = move.value;
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) illegal("move the dial ♡");
       const guess = Math.round(value);
       const target = state.secret.target;
       const points = pointsFor(guess, target);

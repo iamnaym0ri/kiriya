@@ -21,7 +21,7 @@ export const DEFAULT_POND = "big";
 
 /** The squares a boat covers (row-major indexes), or null if it runs off the pond. */
 export function boatCells(boat, len, size) {
-  const at = Number(boat?.at);
+  const at = boat?.at;
   if (!Number.isInteger(at) || at < 0 || at >= size * size) return null;
   const row = Math.floor(at / size);
   const col = at % size;
@@ -47,7 +47,7 @@ export function fleetProblem(boats, fleet, size) {
 }
 
 /** Just `{ at, dir }` for each boat, in fleet order (whatever else a phone sent is dropped). */
-const tidy = (boats) => boats.map((boat) => ({ at: Number(boat.at), dir: boat.dir }));
+const tidy = (boats) => boats.map((boat) => ({ at: boat.at, dir: boat.dir }));
 
 /**
  * A random fleet. With `apart`, no two boats touch (not even corner to corner), which looks tidy and

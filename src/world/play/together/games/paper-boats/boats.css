@@ -399,7 +399,8 @@
     transform: translateY(-160%) scale(1.2);
   }
 }
-.pb-boat[data-reveal] .pb-boat__art {
+/* the boats they never found pop up once their pond is the big one (so the moment isn't missed) */
+.pb-pond:not([data-slot="mini"]) .pb-boat[data-reveal] .pb-boat__art {
   animation: pb-reveal 700ms cubic-bezier(0.3, 1.4, 0.5, 1) calc(400ms + var(--i) * 140ms) backwards;
 }
 @keyframes pb-reveal {

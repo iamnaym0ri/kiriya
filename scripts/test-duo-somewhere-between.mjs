@@ -65,6 +65,8 @@ test("clue and card changes: every refusal", () => {
   refused(() => play(state, "admin", { type: "clue", text: "hi" }), /their turn to give the clue/);
   refused(() => play(state, "kiriya", { type: "clue", text: "   " }), /write a little clue/);
   refused(() => play(state, "kiriya", { type: "clue" }), /write a little clue/);
+  refused(() => play(state, "kiriya", { type: "clue", text: { evil: true } }), /write a little clue/);
+  refused(() => play(state, "kiriya", { type: "card", left: ["a"], right: "b" }), /both ends/);
   refused(() => play(state, "kiriya", { type: "clue", text: "x".repeat(CLUE_MAX + 1) }), /under 40/);
   refused(() => play(state, "kiriya", { type: "clue", text: "73" }), /not numbers/);
   refused(() => play(state, "kiriya", { type: "clue", text: " 40 % " }), /not numbers/);
@@ -100,6 +102,9 @@ test("clue and card changes: every refusal", () => {
   refused(() => play(state, "admin", { type: "guess", value: -1 }), /move the dial/);
   refused(() => play(state, "admin", { type: "guess", value: "far" }), /move the dial/);
   refused(() => play(state, "admin", { type: "guess" }), /move the dial/);
+  refused(() => play(state, "admin", { type: "guess", value: null }), /move the dial/);
+  refused(() => play(state, "admin", { type: "guess", value: "50" }), /move the dial/);
+  refused(() => play(state, "admin", { type: "guess", value: [50] }), /move the dial/);
 });
 
 test("the target shows only to the clue-giver, until the round is shown", () => {

@@ -92,6 +92,8 @@ test("every refusal, and taking a word back before theirs is in", () => {
   refused(() => pick(state, "kiriya", "hi!!"), /just letters/);
   refused(() => pick(state, "kiriya", "<b>sea</b>"), /just letters/);
   refused(() => pick(state, "kiriya", "a b c d"), /one or two words/);
+  refused(() => play(state, "kiriya", { type: "pick", round: 2, word: { toString: () => "boo" } }), /type a word/);
+  refused(() => play(state, "kiriya", { type: "pick", round: "2", word: "boo" }), /already showed/);
   refused(() => pick(state, "kiriya", "Pancake"), /“pancakes” was already said/);
   refused(() => pick(state, "kiriya", "the oceans"), /“ocean” was already said/);
   refused(() => play(state, "kiriya", { type: "unpick", round: 2 }), /haven’t picked/);
