@@ -380,7 +380,7 @@ function Lobby({ duo, card }) {
   // here) until this person picks one themselves.
   const [picked, setPicked] = useState({});
   const options = Object.fromEntries(
-    (card.options ?? []).map((option) => [option.id, Object.hasOwn(picked, option.id) ? picked[option.id] : typeof option.default === "function" ? option.default(duo) : (option.default ?? option.choices[0]?.value)]),
+    (card.options ?? []).map((option) => [option.id, Object.hasOwn(picked, option.id) ? picked[option.id] : typeof option.default === "function" ? (cardSays(option.default, duo) ?? option.choices[0]?.value) : (option.default ?? option.choices[0]?.value)]),
   );
   const Icon = card.Icon;
   const themName = duo.names[duo.them] ?? "them";
@@ -422,7 +422,7 @@ function Lobby({ duo, card }) {
       <button type="button" className="duo-button duo-button--big" disabled={duo.pending} onClick={() => duo.start(card.options?.length ? options : undefined)}>
         {label}
       </button>
-      <p className="duo-lobby__note">{card.lobbyNote?.(duo, options) ?? (card.mode === "live" ? `best when you’re both here ♡ ${themName} gets a little ping` : `no rush ♡ ${themName} gets a little ping`)}</p>
+      <p className="duo-lobby__note">{cardSays(card.lobbyNote, duo, options) ?? (card.mode === "live" ? `best when you’re both here ♡ ${themName} gets a little ping` : `no rush ♡ ${themName} gets a little ping`)}</p>
       {duo.error && (
         <p className="duo-lobby__error" role="alert">
           {duo.error}
@@ -623,7 +623,7 @@ function Menu({ duo, card, onClose }) {
   const themName = duo.names[duo.them] ?? "them";
   const versus = card.kind === "versus";
   // A game may say what ending means right now (`endText: (duo) => ({ label, confirm })`).
-  const custom = duo.active ? card.endText?.(duo) : null;
+  const custom = duo.active ? cardSays(card.endText, duo) : null;
   useEffect(() => {
     // Escape closes the menu only, not the game behind it (GameSheet listens on the document too).
     const onKey = (event) => {
