@@ -572,7 +572,7 @@ function Round({ duo }) {
             )}
           </span>
         ) : (
-          <span className="garden__hint">{found.length ? "keep going ✿" : "swipe through touching letters"}</span>
+          <span className="garden__hint">{over ? "" : found.length ? "keep going ✿" : "swipe through touching letters"}</span>
         )}
       </div>
 
