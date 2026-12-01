@@ -4,7 +4,8 @@
 // newest match only; storage that isn't there (private mode) just means the reveal plays again.
 import { useCallback, useRef } from "react";
 
-const keyFor = (game, name) => `duo-seen:${game}:${name}`;
+// Under the frame's own prefix, so the board's guard clears it too if the board ever breaks.
+const keyFor = (game, name) => `kiriya-duo:${game}:seen:${name}`;
 
 export function readSeen(game, match, name) {
   try {
