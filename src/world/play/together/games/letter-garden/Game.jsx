@@ -323,6 +323,10 @@ function Round({ duo }) {
     [flush, leftMs],
   );
   useEffect(() => () => clearTimeout(flushTimer.current), []);
+  // Words this phone kept from before a reload (or a dropped connection) go as soon as it's back.
+  useEffect(() => {
+    if (queue.current.length) scheduleFlush(300);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The phone hiding (app switch, lock): send what's found right away.
   useEffect(() => {
