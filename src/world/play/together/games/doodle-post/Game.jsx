@@ -558,8 +558,8 @@ function Finale({ duo }) {
     <div className="doodle__finale">
       {missed ? (
         <div className="doodle__reveal" ref={word}>
-          <span>{missed.by === me ? `${names[them]} couldn’t guess your` : "it was"}</span>
-          <strong>“{missed.word}”{missed.by === me ? " ♡" : ""}</strong>
+          <span>{!passed ? "the last one was" : missed.by === me ? `${names[them]} couldn’t guess your` : "it was"}</span>
+          <strong>“{missed.word}”{passed && missed.by === me ? " ♡" : ""}</strong>
         </div>
       ) : (
         <div className="doodle__reveal" ref={word}>
