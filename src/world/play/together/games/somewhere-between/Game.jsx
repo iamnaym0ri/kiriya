@@ -21,12 +21,15 @@ const PALETTES = [
 ];
 const colorsFor = (round) => PALETTES[round % PALETTES.length];
 const VERDICT = { 4: "bullseye! ✨", 3: "so close ♡", 2: "nearly ♡", 0: "a little far ♡ next one" };
-const lower = (name) => (name ?? "").toLowerCase();
+/** Names as written (Kiriya, Josh). */
+const nameOf = (name) => name ?? "";
 
 function Progress({ view, popping }) {
   const done = view.history.length;
+  // While the newest round is still swinging in, its points aren't in the total yet.
+  const score = popping != null && popping === done - 1 ? view.score - view.history[popping].points : view.score;
   return (
-    <div className="sb-progress" aria-label={`round ${Math.min(done + 1, view.rounds)} of ${view.rounds}, ${view.score} points together`}>
+    <div className="sb-progress" aria-label={`round ${Math.min(done + 1, view.rounds)} of ${view.rounds}, ${score} points together`}>
       <span className="sb-progress__dots" aria-hidden="true">
         {Array.from({ length: view.rounds }, (_, i) => {
           const entry = view.history[i];
@@ -38,7 +41,7 @@ function Progress({ view, popping }) {
         })}
       </span>
       <span className="sb-progress__score" aria-hidden="true">
-        <strong>{view.score}</strong> ♡
+        <strong>{score}</strong> ♡
       </span>
     </div>
   );
@@ -157,8 +160,8 @@ function ClueWriter({ duo, view }) {
 function Round({ duo, view }) {
   const { me, them, names } = duo;
   const giving = view.giver === me;
-  const giverName = giving ? "you" : lower(names[view.giver]);
-  const guesserName = lower(names[giving ? them : me]);
+  const giverName = giving ? "you" : nameOf(names[view.giver]);
+  const guesserName = nameOf(names[giving ? them : me]);
   const colors = colorsFor(view.round);
   const [needle, setNeedle] = useState(50);
   const [ghost, setGhost] = useState(null);
@@ -188,8 +191,8 @@ function Round({ duo, view }) {
     );
     bottom = <ClueWriter duo={duo} view={view} />;
   } else if (view.phase === "clue") {
-    top = <ClueBubble from={lower(names[view.giver])} owner={view.giver} waiting />;
-    bottom = <p className="sb-note">you’ll guess once {lower(names[view.giver])} sends it ♡</p>;
+    top = <ClueBubble from={nameOf(names[view.giver])} owner={view.giver} waiting />;
+    bottom = <p className="sb-note">you’ll guess once {nameOf(names[view.giver])} sends it ♡</p>;
   } else if (giving) {
     top = <ClueBubble clue={view.clue} from="you" owner={me} />;
     bottom = (
@@ -254,7 +257,7 @@ function Reveal({ duo, view, index, onNext, nextLabel }) {
       live = false;
     };
   }, [index, entry.points]);
-  const who = (role) => (role === duo.me ? "you" : lower(duo.names[role]));
+  const who = (role) => (role === duo.me ? "you" : nameOf(duo.names[role]));
   return (
     <div className="sb sb--reveal" data-points={entry.points}>
       <Progress view={view} popping={popped ? null : index} />
@@ -286,7 +289,7 @@ function Reveal({ duo, view, index, onNext, nextLabel }) {
 
 /** The end: the shared score and every round, as a little keepsake. Tap a round to see it again. */
 function Summary({ duo, view, onReplay }) {
-  const who = (role) => (role === duo.me ? "you" : lower(duo.names[role]));
+  const who = (role) => (role === duo.me ? "you" : nameOf(duo.names[role]));
   const score = view.score;
   const stopped = duo.result?.ended === "stopped";
   return (

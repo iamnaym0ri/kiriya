@@ -1,4 +1,4 @@
-import { Pond } from "./Pond.jsx";
+import { PaperBoat, Pond } from "./Pond.jsx";
 import Placement from "./Placement.jsx";
 import Battle from "./Battle.jsx";
 import "./boats.css";
@@ -14,11 +14,13 @@ function Waiting({ duo, view }) {
     <div className="pb pb--place pb--wait">
       <header className="pb__head">
         <strong>your boats are on the water ♡</strong>
-        <span>waiting for {themName.toLowerCase()} to fold theirs</span>
+        <span>waiting for {themName} to fold theirs</span>
       </header>
       <Pond size={view.size} owner={duo.me} boats={boats} className="pb__big pb-pond--wait" label="your pond, ready" />
       <p className="pb__folding" aria-hidden="true">
-        <span className="pb__folding-boat" data-owner={duo.them} />
+        <span className="pb__folding-boat" data-owner={duo.them}>
+          <PaperBoat len={2} />
+        </span>
         <span className="pb__dots">
           <i />
           <i />

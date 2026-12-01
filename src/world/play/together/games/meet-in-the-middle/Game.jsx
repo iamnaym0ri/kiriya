@@ -13,7 +13,8 @@ import "./middle.css";
 
 const LINES = ["ooh, closer ♡", "hmm, interesting…", "getting warmer ♡", "so close!", "almost there ✨", "ooh, nearly ♡", "you two ♡", "warmer… warmer…", "one more ♡"];
 const COUNT_MS = 700;
-const lower = (name) => (name ?? "").toLowerCase();
+/** Names as written (Kiriya, Josh). */
+const nameOf = (name) => name ?? "";
 /** The word you both said, the same on both phones (the shorter spelling: "watermelon", not "watermelons"). */
 const metWord = (pair) => (pair.kiriya.length <= pair.admin.length ? pair.kiriya : pair.admin);
 
@@ -112,7 +113,7 @@ function Reveal({ pair, me, them, names, revealAt, onDone, round }) {
             {pair[me]}
           </span>
           <span className="mim-fly" data-owner={them} data-side="them">
-            <small>{lower(names[them])}</small>
+            <small>{nameOf(names[them])}</small>
             {pair[them]}
           </span>
           <em className="mim-line">{LINES[(round * 7 + pair[me].length) % LINES.length]}</em>
@@ -133,7 +134,7 @@ export default function Game({ duo }) {
   const [said, setSaid] = useState("");
   const input = useRef(null);
   const end = useRef(null);
-  const themName = lower(names[them]);
+  const themName = nameOf(names[them]);
   const mine = view.mine?.word ?? null;
   const theyPicked = Boolean(view.picked?.[them]);
   const last = chain.at(-1);

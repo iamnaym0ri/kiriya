@@ -1,6 +1,7 @@
 import Icon from "./Icon.jsx";
 
-const lower = (name) => (name ?? "").toLowerCase();
+/** Names as written (Kiriya, Josh). */
+const nameOf = (name) => name ?? "";
 
 export default {
   id: "meet-in-the-middle",
@@ -20,8 +21,8 @@ export default {
     }
     const mine = view.picked?.[duo.me];
     const theirs = view.picked?.[duo.them];
-    if (!mine) return theirs ? `${lower(duo.names[duo.them])} has picked · your word ♡` : "your word ♡";
-    return `waiting for ${lower(duo.names[duo.them])}…`;
+    if (!mine) return theirs ? `${nameOf(duo.names[duo.them])} has picked · your word ♡` : "your word ♡";
+    return `waiting for ${nameOf(duo.names[duo.them])}…`;
   },
   load: () => import("./Game.jsx"),
   credit: "a word game friends play aloud, made our own: our matching, our words",

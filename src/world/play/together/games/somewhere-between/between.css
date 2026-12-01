@@ -563,6 +563,8 @@
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* a soft edge says there's more below */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
 }
 .sb-row {
   display: grid;

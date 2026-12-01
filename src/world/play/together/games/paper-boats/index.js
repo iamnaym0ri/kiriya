@@ -1,6 +1,6 @@
 import Icon from "./Icon.jsx";
 
-const phrase = (duo) => (duo.names?.[duo.them] ?? "them").toLowerCase();
+const phrase = (duo) => duo.names?.[duo.them] ?? "them";
 
 export default {
   id: "paper-boats",

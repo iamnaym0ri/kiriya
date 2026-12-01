@@ -257,22 +257,18 @@
   margin: 0;
 }
 .pb__folding-boat {
-  width: 34px;
-  height: 22px;
-  background: var(--owner-soft);
-  clip-path: polygon(0 45%, 22% 100%, 78% 100%, 100% 45%, 50% 45%, 50% 0);
-  animation: pb-fold 1.8s ease-in-out infinite;
+  display: grid;
+  width: 64px;
+  height: 32px;
+  animation: pb-rock 2s ease-in-out infinite;
 }
-@keyframes pb-fold {
+@keyframes pb-rock {
   0%,
   100% {
-    transform: scaleX(1);
+    transform: rotate(-6deg) translateY(0);
   }
-  40% {
-    transform: scaleX(0.4) rotate(-6deg);
-  }
-  60% {
-    transform: scaleX(0.4) rotate(6deg);
+  50% {
+    transform: rotate(6deg) translateY(-3px);
   }
 }
 .pb__dots {

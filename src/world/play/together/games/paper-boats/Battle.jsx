@@ -14,7 +14,7 @@ import { Pond, Splash, cellBox } from "./Pond.jsx";
 
 const ARC_MS = 520;
 const HEAD = 34;
-const GAP = 10;
+const GAP = 18;
 const DOCK_MIN = 92;
 const MINI_MAX = 116;
 
@@ -130,8 +130,8 @@ export default function Battle({ duo, view }) {
       addFx("mine", shot.at, kind);
       if (kind === "sunk") markFresh(`mine-${shot.sunk}`);
       haptic(kind === "miss" ? "light" : "medium");
-      if (kind === "sunk") say(`${themName.toLowerCase()} sank one of yours ♡`, shot.at);
-      else if (kind === "hit") say(`${themName.toLowerCase()} bonked a boat!`, shot.at);
+      if (kind === "sunk") say(`${themName} sank one of yours ♡`, shot.at);
+      else if (kind === "hit") say(`${themName} bonked a boat!`, shot.at);
       else say("splash ♡", shot.at);
       await wait(reduced ? 900 : 1700);
       if (alive.current && focusRef.current === "mine") setFocus("theirs");
@@ -280,7 +280,7 @@ export default function Battle({ duo, view }) {
     setFocus(focusRef.current === "theirs" ? "mine" : "theirs");
     haptic("light");
   };
-  const miniLabel = focus === "theirs" ? "your pond" : `${themName.toLowerCase()}’s pond`;
+  const miniLabel = focus === "theirs" ? "your pond" : `${themName}’s pond`;
   const myLeft = fleet.length - sunk[me].length;
   const theirLeft = fleet.length - sunk[them].length;
   const aimSpent = aim != null && spent(aim);
@@ -293,18 +293,18 @@ export default function Battle({ duo, view }) {
       <p className="pb__note" data-tone={won ? "won" : "lost"}>
         {resigned ? (
           <>
-            <strong>{won ? `${themName.toLowerCase()} gave you this one ♡` : "the pond is calm ♡"}</strong>
+            <strong>{won ? `${themName} gave you this one ♡` : "the pond is calm ♡"}</strong>
             <span>here’s where every boat was</span>
           </>
         ) : won ? (
           <>
             <strong>every boat found ✨</strong>
-            <span>{sunk[me].length ? `${themName.toLowerCase()} sank ${sunk[me].length} of yours` : "and yours stayed dry ♡"}</span>
+            <span>{sunk[me].length ? `${themName} sank ${sunk[me].length} of yours` : "and yours stayed dry ♡"}</span>
           </>
         ) : (
           <>
-            <strong>{themName.toLowerCase()} found yours first ♡</strong>
-            <span>{theirLeft === fleet.length ? `${themName.toLowerCase()}’s boats stayed dry this time` : `you sank ${fleet.length - theirLeft} of ${fleet.length} ♡`}</span>
+            <strong>{themName} found yours first ♡</strong>
+            <span>{theirLeft === fleet.length ? `${themName}’s boats stayed dry this time` : `you sank ${fleet.length - theirLeft} of ${fleet.length} ♡`}</span>
           </>
         )}
       </p>
@@ -330,7 +330,7 @@ export default function Battle({ duo, view }) {
   } else {
     act = (
       <p className="pb__note">
-        <strong>{flying != null ? "splash…" : duo.here ? `${themName.toLowerCase()} is aiming…` : `${themName.toLowerCase()}’s throw`}</strong>
+        <strong>{flying != null ? "splash…" : duo.here ? `${themName} is aiming…` : `${themName}’s throw`}</strong>
         <span>{duo.here ? "watch your pond ♡" : "you’ll get a little note ♡"}</span>
       </p>
     );
@@ -339,7 +339,7 @@ export default function Battle({ duo, view }) {
   return (
     <div ref={root} className="pb pb--battle" data-focus={focus} data-ready={box.width > 0 || undefined} style={vars}>
       <header className="pb__head pb__head--battle">
-        <strong>{focus === "theirs" ? `${themName.toLowerCase()}’s pond` : "your pond"}</strong>
+        <strong>{focus === "theirs" ? `${themName}’s pond` : "your pond"}</strong>
         {focus === "theirs" ? <FleetLine fleet={fleet} sunk={sunk[them]} owner={them} label={`${themName}’s boats`} /> : <FleetLine fleet={fleet} sunk={sunk[me]} owner={me} label="your boats" />}
       </header>
 

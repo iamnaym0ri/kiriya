@@ -1,6 +1,7 @@
 import Icon from "./Icon.jsx";
 
-const lower = (name) => (name ?? "").toLowerCase();
+/** Names as written (Kiriya, Josh). */
+const nameOf = (name) => name ?? "";
 
 export default {
   id: "somewhere-between",
@@ -22,8 +23,8 @@ export default {
       return `${view.score} of 24 together ${view.score >= 12 ? "· in sync ♡" : "♡"}`;
     }
     const giving = view.giver === duo.me;
-    if (view.phase === "clue") return giving ? "your clue ♡" : `${lower(duo.names[view.giver])} is writing a clue…`;
-    return giving ? `${lower(duo.names[duo.them])} is guessing…` : "your guess ♡";
+    if (view.phase === "clue") return giving ? "your clue ♡" : `${nameOf(duo.names[view.giver])} is writing a clue…`;
+    return giving ? `${nameOf(duo.names[duo.them])} is guessing…` : "your guess ♡";
   },
   load: () => import("./Game.jsx"),
   credit: "a spectrum-guessing party game, played our own way; all 163 cards written for this app",
