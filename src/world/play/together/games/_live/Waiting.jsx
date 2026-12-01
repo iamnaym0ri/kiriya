@@ -1,3 +1,4 @@
+import { Mark } from "../../DuoStage.jsx";
 import Soft from "./Heart.jsx";
 import "./live.css";
 
@@ -17,13 +18,13 @@ export default function Waiting({ duo, title, line, overlay = false, children })
       <div className="live-wait__card">
         <div className="live-wait__pair" aria-hidden="true" data-here={here || undefined}>
           <span className="live-wait__dot" data-owner={me}>
-            {(names[me] ?? "?").slice(0, 1).toUpperCase()}
+            <Mark owner={me} />
           </span>
           <span className="live-wait__path">
             <span className="live-wait__heart">♥</span>
           </span>
           <span className="live-wait__dot" data-owner={them} data-away={!here || undefined}>
-            {(names[them] ?? "?").slice(0, 1).toUpperCase()}
+            <Mark owner={them} />
           </span>
         </div>
         <p className="live-wait__title">

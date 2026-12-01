@@ -413,8 +413,8 @@ export default {
     const name = names?.[by] ?? "they";
     if (what === "start")
       return state.mode === "trial"
-        ? { title: "one in common ⏱", body: `${name} sent you a time trial · play it whenever you like ♡` }
-        : { title: "one in common ⚡", body: `${name} wants to race you · come in ♡` };
+        ? { title: "one in common ♡", body: `${name} sent you a time trial · play it whenever you like ♡` }
+        : { title: "one in common ♡", body: `${name} wants to race you · come in ♡` };
     if (what === "done" && done) {
       if (done.mode === "trial") {
         const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -425,7 +425,7 @@ export default {
       return { title: "one in common", body: done.winner === to ? `you won ${line} ✨ rematch?` : `${name} won ${done.taken[by]}–${done.taken[to]} ♡ rematch?` };
     }
     if (state.mode === "trial" && state.runs[by]?.doneAt != null && state.runs[to]?.doneAt == null)
-      return { title: "one in common ⏱", body: `${name} finished the run ♡ your turn, can you beat it?` };
+      return { title: "one in common ♡", body: `${name} finished the run ♡ your turn, can you beat it?` };
     return null;
   },
 };

@@ -14,10 +14,10 @@ export default {
   options: [
     {
       id: "mode",
-      label: "how to play",
+      label: "play it as",
       choices: [
-        { value: "race", label: "race ⚡" },
-        { value: "trial", label: "time trial ⏱" },
+        { value: "race", label: "race" },
+        { value: "trial", label: "time trial" },
       ],
       default: (duo) => (duo.here ? "race" : "trial"),
     },
@@ -58,7 +58,7 @@ export default {
   // "again ♡" plays the same way again, with its own line; the strip steps aside during a live race
   // (more room for the cards).
   again: (duo) => ({ mode: duo.view?.mode === "trial" ? "trial" : "race" }),
-  againLine: (duo) => (duo.view?.mode === "trial" ? "another run? ⏱" : "another race? ⚡"),
+  againLine: (duo) => (duo.view?.mode === "trial" ? "another run? ♡" : "another race? ♡"),
   hideStrip: (duo) => {
     const view = duo.view;
     if (!view || (duo.done && duo.revealed !== false)) return false;
@@ -102,7 +102,7 @@ export default {
     }
     if (view.me.startsAt == null) return view.them.started ? (view.them.finished ? `${them} played · your go ♡` : `${them} is playing now`) : "your run is ready ♡";
     if (view.me.doneAt == null) return "go go go! ✨";
-    return view.them.started ? `${them} is playing now…` : `waiting for ${them}’s run`;
+    return view.them.started ? `${them} is playing now…` : `waiting for ${them}’s run ♡`;
   },
   // The result waits for the last card to fly (Race.jsx / Trial.jsx call duo.reveal).
   holdsReveal: true,

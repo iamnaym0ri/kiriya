@@ -647,7 +647,7 @@ function Menu({ duo, card, onClose }) {
         )}
         {confirming ? (
           <div className="duo-menu__confirm">
-            <span>{custom?.confirm ?? (duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "end this round for both of you?")}</span>
+            <span>{custom?.confirm ?? (duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "stop here for both of you? ♡")}</span>
             <button type="button" className="duo-button" onClick={onClose}>
               no, keep playing ♡
             </button>
@@ -659,7 +659,7 @@ function Menu({ duo, card, onClose }) {
                 onClose();
               }}
             >
-              {custom ? "yes, end it" : duo.match?.version === 0 ? "yes, cancel it" : versus ? `yes, ${themName} wins this one` : "yes, end it"}
+              {custom ? "yes, end it" : duo.match?.version === 0 ? "yes, cancel it" : versus ? `yes, ${themName} wins this one` : "yes, stop here"}
             </button>
           </div>
         ) : (
@@ -667,9 +667,10 @@ function Menu({ duo, card, onClose }) {
             <button type="button" className="duo-button" onClick={onClose}>
               {duo.active ? "keep playing ♡" : "close"}
             </button>
-            {duo.active && (
+            {/* Josh peeking at her side can't end anything (the server would refuse anyway). */}
+            {duo.active && !duo.preview && (
               <button type="button" className="duo-text-button" onClick={() => setConfirming(true)}>
-                {custom?.label ?? (duo.match?.version === 0 ? "cancel this game" : versus ? `let ${themName} have this one` : "end this round")}
+                {custom?.label ?? (duo.match?.version === 0 ? "cancel this game" : versus ? `let ${themName} have this one` : "stop this game")}
               </button>
             )}
           </>

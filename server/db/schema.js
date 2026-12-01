@@ -428,6 +428,7 @@ export const duoMatches = pgTable(
     turn: text("turn"), // whose move it is: kiriya | admin | both | null
     version: integer("version").notNull().default(0),
     result: jsonb("result"), // { winner: kiriya | admin | draw | null, coop, score, scores, ended, line }
+    lastBy: text("last_by"), // who made the latest move (or started it): "Josh played" vs "you're mid-game"
     nudgedAt: timestamp("nudged_at", { withTimezone: true }),
     notified: jsonb("notified").notNull().default({}), // { kiriya, admin }: when each last got a push about it
     createdAt: createdAt(),

@@ -25,7 +25,7 @@ export default function TogetherSection({ onOpen, seen, ready }) {
         <h2 className="duo-section__title" id="duo-section-title">
           play together
         </h2>
-        <span className="duo-section__blurb">{themName ? `games for you and ${themName} · play live, or take turns whenever you like ♡` : "play live, or take turns whenever you like ♡"}</span>
+        <span className="duo-section__blurb">{themName ? `games for you and ${themName} ♡ live, or turn by turn` : "games for the two of you ♡ live, or turn by turn"}</span>
       </header>
 
       {rows.map((row) => (
@@ -45,7 +45,7 @@ export default function TogetherSection({ onOpen, seen, ready }) {
               const isNew = ready && !entry?.live && !entry?.stats?.played && !seen?.has(game.id);
               return (
                 <li key={game.id}>
-                  <button type="button" className="play-tile duo-tile" onClick={() => onOpen(game.id)} aria-label={`${game.title}. ${chip?.label ?? game.blurb ?? ""}`}>
+                  <button type="button" className="play-tile duo-tile" onClick={() => onOpen(game.id)} aria-label={`${game.title}${isNew ? ", new" : ""}. ${chip?.label ? `${chip.label}. ` : ""}${game.blurb ?? ""}`}>
                     <span className="play-tile__art" aria-hidden="true">
                       {Icon ? <Icon /> : <span className="play-tile__glyph">{row.mark}</span>}
                       {isNew && <span className="play-tile__new">new</span>}
@@ -137,8 +137,10 @@ export function TogetherWaiting({ onOpen }) {
   let detail;
   if (yours) {
     title = "your move ♡";
-    const what = live?.version === 0 ? (live.startedBy === me ? "you started it" : `${themName} started it`) : `${themName} played`;
-    detail = `${game.title} · ${what} ${ago(live?.updatedAt)}${waiting.length > 1 ? ` · +${waiting.length - 1} more` : ""}`;
+    // Who made the latest move: theirs ("Josh played"), or yours with it still your turn ("you're mid-game").
+    const by = live?.lastBy ?? live?.startedBy;
+    const what = live?.version === 0 ? (live.startedBy === me ? "you started it" : `${themName} started it`) : by === me ? "you’re mid-game ♡" : `${themName} played`;
+    detail = `${game.title} · ${what}${by === me && live?.version ? "" : ` ${ago(live?.updatedAt)}`}${waiting.length > 1 ? ` · +${waiting.length - 1} more` : ""}`;
   } else if (live) {
     // Their move, and they're in it: no "come play" for a game she can't move in yet.
     title = `${themName} is playing ♡`;

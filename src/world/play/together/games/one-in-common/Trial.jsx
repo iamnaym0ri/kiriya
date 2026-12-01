@@ -5,6 +5,7 @@ import Waiting from "../_live/Waiting.jsx";
 import { useMoment, useReached, useToLocal } from "../_live/live.js";
 import { Clock, Countdown } from "./Bits.jsx";
 import Card from "./Card.jsx";
+import Icon from "./Icon.jsx";
 import Results from "./Results.jsx";
 
 // The time trial (async): the same 20 cards for each of you, played alone whenever you like. "start
@@ -154,7 +155,7 @@ export default function Trial({ duo }) {
     return (
       <div className="oic-intro">
         <span className="oic-intro__art" aria-hidden="true">
-          ⏱
+          <Icon />
         </span>
         <p className="oic-intro__title">your run</p>
         <ul className="oic-intro__how">
