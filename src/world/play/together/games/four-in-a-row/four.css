@@ -1,24 +1,34 @@
-/* Four in a row (Game.jsx). The board fits whatever room the frame leaves (container units). */
+/* Four in a row (Game.jsx). The board fits whatever room the frame leaves (container units). Layers,
+   back to front: the hole colour + pieces (.four__grid), the board's front with real holes
+   (.four__panel, a mask), the aimed column's glow, the column buttons. Pieces fall from the aim row
+   behind the front, so they show through the holes on the way down. */
 .four {
   container-type: size;
   display: grid;
   place-items: center;
   align-content: center;
-  gap: 10px;
+  gap: 12px;
   height: 100%;
   min-height: 0;
   padding: 4px 0 8px;
   box-sizing: border-box;
 }
 .four__frame {
-  --size: min(92cqw, calc((100cqh - 44px) * 7 / 7.2));
+  --size: min(92cqw, calc((100cqh - 48px) * 7 / 7.25));
+  --pad: calc(var(--size) * 0.024);
+  --cw: calc((var(--size) - 2 * var(--pad)) / 7);
+  --ch: calc((var(--size) * 6 / 7 - 2 * var(--pad)) / 6);
   width: var(--size);
   display: grid;
   gap: 4px;
 }
 .four__aim {
   position: relative;
-  height: calc(var(--size) / 7);
+  height: var(--cw);
+}
+.four__track {
+  position: absolute;
+  inset: 0 var(--pad);
 }
 .four__ghost {
   position: absolute;
@@ -27,13 +37,12 @@
   width: calc(100% / 7);
   height: 100%;
   display: grid;
-  place-items: center;
-  opacity: 0.85;
-  transition: left 90ms ease-out;
+  transition: left 80ms ease-out;
 }
 .four__ghost .four__piece {
-  width: 78%;
-  height: 78%;
+  margin: 7.5%;
+  width: 85%;
+  height: 85%;
   animation: four-hover 900ms ease-in-out infinite alternate;
 }
 @keyframes four-hover {
@@ -43,62 +52,102 @@
 }
 .four__board {
   position: relative;
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  grid-template-rows: repeat(6, 1fr);
   aspect-ratio: 7 / 6;
-  padding: 2.4%;
-  box-sizing: border-box;
   border-radius: 22px;
-  background:
-    radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.28), transparent 60%),
-    #b9a3e3;
+  background: #b9a3e3;
+  isolation: isolate;
   box-shadow:
     inset 0 -4px 0 rgb(84 56 140 / 0.25),
     0 6px 16px rgb(84 56 95 / 0.18);
   touch-action: none;
-  overflow: hidden;
 }
 .four[data-can-play] .four__board {
   cursor: pointer;
 }
+.four__grid,
+.four__panel,
+.four__columns {
+  position: absolute;
+  inset: var(--pad);
+}
+.four__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: repeat(6, 1fr);
+}
+/* The holes' colour, only where the holes are (a solid fill would peek out at the edges). */
+.four__holes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #f6f0fb;
+}
 .four__cell {
   position: relative;
-  display: grid;
-  place-items: center;
 }
-.four__cell::before {
+.four__panel {
+  width: calc(100% - 2 * var(--pad));
+  height: calc(100% - 2 * var(--pad));
+  overflow: visible;
+  fill: #b9a3e3;
+  pointer-events: none;
+}
+/* Each hole's cut edge. */
+.four__rims {
+  fill: none;
+  stroke: rgb(84 56 140 / 0.24);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+/* A soft gloss over the whole front, rim included, so the board reads as one piece of plastic. */
+.four__board::after {
   content: "";
   position: absolute;
-  inset: 9%;
-  border-radius: 50%;
-  background: #f6f0fb;
-  box-shadow: inset 0 2.5px 0 rgb(84 56 140 / 0.22);
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: radial-gradient(130% 100% at 28% 0%, rgb(255 255 255 / 0.26), transparent 58%);
+  pointer-events: none;
 }
-.four__cell[data-aim]::before {
-  background: color-mix(in srgb, #f6f0fb 82%, var(--owner, #ec5f95));
-}
-.four[data-can-play] .four__cell[data-aim]::before {
-  background: color-mix(in srgb, #f6f0fb 86%, #b9a3e3);
+.four__glow {
+  position: absolute;
+  top: var(--pad);
+  bottom: var(--pad);
+  left: calc(var(--pad) + var(--col) * var(--cw));
+  width: var(--cw);
+  border-radius: 99px;
+  background: linear-gradient(rgb(255 255 255 / 0.32), rgb(255 255 255 / 0.12));
+  pointer-events: none;
+  transition: left 80ms ease-out;
 }
 .four__fall {
   position: absolute;
-  inset: 9%;
-  z-index: 1;
+  /* A touch bigger than the hole, so the board's front always overlaps the piece's edge. */
+  inset: 7.5%;
   display: grid;
 }
+.four__fall[data-preview] {
+  opacity: 0.32;
+}
 .four__fall[data-fresh] {
-  animation: four-drop calc(160ms + var(--rows) * 55ms) cubic-bezier(0.5, 0, 1, 1) backwards, four-bounce 260ms 0ms ease-out backwards;
-  animation-delay: 0ms, calc(160ms + var(--rows) * 55ms);
+  /* From the aim row (where the ghost was) down to this cell. */
+  --from: calc(-1 * ((var(--row) + 0.5) * var(--ch) + var(--pad) + 4px + var(--cw) / 2));
+  animation:
+    four-drop calc(150ms + var(--row) * 45ms) cubic-bezier(0.45, 0, 1, 0.75) backwards,
+    four-bounce 280ms cubic-bezier(0.3, 0.6, 0.4, 1) calc(150ms + var(--row) * 45ms) backwards;
 }
 @keyframes four-drop {
   from {
-    transform: translateY(calc(var(--rows) * -118% - 140%));
+    transform: translateY(var(--from));
   }
 }
 @keyframes four-bounce {
-  40% {
-    transform: translateY(-9%) scaleY(0.94);
+  30% {
+    transform: translateY(-10%) scale(1.02, 0.96);
+  }
+  60% {
+    transform: translateY(0) scale(0.99, 1.02);
   }
 }
 .four__piece {
@@ -120,23 +169,26 @@
 .four__fall[data-last] .four__piece {
   box-shadow:
     inset 0 -3px 0 rgb(0 0 0 / 0.14),
-    0 0 0 2.5px #fff;
+    inset 0 0 0 2.5px rgb(255 255 255 / 0.85);
+}
+.four__fall[data-win] {
+  z-index: 3;
 }
 .four__fall[data-win] .four__piece {
   animation: four-win 1.1s ease-in-out infinite alternate;
   box-shadow:
     inset 0 -3px 0 rgb(0 0 0 / 0.14),
-    0 0 0 3px #fff,
-    0 0 14px 4px color-mix(in srgb, var(--owner) 70%, #fff);
+    inset 0 0 0 3px #fff;
 }
 @keyframes four-win {
+  from {
+    filter: brightness(1);
+  }
   to {
-    transform: scale(1.08);
+    filter: brightness(1.15) drop-shadow(0 0 6px color-mix(in srgb, var(--owner) 70%, #fff));
   }
 }
 .four__columns {
-  position: absolute;
-  inset: 0;
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   pointer-events: none;
@@ -174,5 +226,19 @@
   .four__fall[data-win] .four__piece,
   .four__ghost .four__piece {
     animation: none;
+  }
+  .four__ghost,
+  /* A soft gloss over the whole front, rim included, so the board reads as one piece of plastic. */
+.four__board::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: radial-gradient(130% 100% at 28% 0%, rgb(255 255 255 / 0.26), transparent 58%);
+  pointer-events: none;
+}
+.four__glow {
+    transition: none;
   }
 }
