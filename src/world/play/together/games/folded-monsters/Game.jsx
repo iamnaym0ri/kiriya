@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { INKS, joinMarks } from "../../../../../../shared/duo/drawing.js";
 import { LIMITS, NAME_MAX, PANEL, PARTS, STRIP } from "../../../../../../shared/duo/folded-monsters.js";
 import { api } from "../../../../../lib/api.js";
+import { Mark } from "../../DuoStage.jsx";
 import { haptic } from "../../../../../lib/native.js";
 import Sketch, { paintThumb } from "../_draw/Sketch.jsx";
 import Studio from "../_draw/Studio.jsx";
@@ -87,7 +88,10 @@ function Names({ given, me, them, names }) {
     <div className="fold__names">
       {[me, them].map((role) => (
         <span key={role} className="fold__tag" data-owner={role}>
-          <span>{role === me ? "you" : names[role]}</span>
+          <span>
+            <Mark owner={role} />
+            {role === me ? "you" : names[role]}
+          </span>
           <strong>{given[role] ? `“${given[role]}”` : "…"}</strong>
         </span>
       ))}
@@ -123,9 +127,6 @@ function DrawPart({ duo }) {
       label={`paper for the ${PARTS[part]}`}
       header={
         <div className="fold__head">
-          <h3>
-            draw the {PARTS[part]} <span aria-hidden="true">✎</span>
-          </h3>
           <p>{HINTS[part](names[them])}</p>
         </div>
       }
@@ -150,7 +151,7 @@ function DrawPart({ duo }) {
       sendLabel={last ? "unfold ✨" : "fold & pass ✂"}
       sending={pending}
       onSend={onSend}
-      onFull={() => duo.showError(`out of ink ♡ undo a little, or ${last ? "unfold it" : "fold it over"}`)}
+      fullNote={`out of ink ♡ undo a little, or ${last ? "unfold it" : "fold it over"}`}
     />
   );
 }
@@ -177,10 +178,7 @@ function Folded({ duo, onBook }) {
           );
         })}
       </div>
-      <p className="fold__wait-line">
-        {names[them]} is drawing the {PARTS[part]} ✎
-      </p>
-      <p className="fold__wait-sub">{here ? "it unfolds when all three parts are done ♡" : `you’ll get a notification when it’s your turn ♡`}</p>
+      <p className="fold__wait-sub">{here ? "it unfolds when all three parts are done ♡" : `${names[them]} gets a little ping ♡ it unfolds when all three are done`}</p>
       <button type="button" className="fold__book-button" onClick={onBook}>
         monster book <span aria-hidden="true">📖</span>
       </button>
@@ -190,6 +188,10 @@ function Folded({ duo, onBook }) {
 
 /** A match stopped before the legs: there's no monster to show. */
 function Unfinished({ duo, onBook }) {
+  const reveal = duo.reveal;
+  useEffect(() => {
+    if (duo.revealed === false) reveal?.();
+  }, [duo.revealed, reveal]);
   return (
     <div className="fold__wait">
       <p className="fold__wait-line">this one stayed folded ♡</p>
@@ -254,6 +256,17 @@ function Reveal({ duo, onBook }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const parts = view.order;
+  const namesRef = useRef(null);
+  const reveal = duo.reveal;
+  // Both names are in: let them land, then the frame celebrates from there.
+  useEffect(() => {
+    if (!done || duo.revealed !== false || !ready) return undefined;
+    const timer = setTimeout(() => {
+      const box = namesRef.current?.getBoundingClientRect();
+      reveal?.(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
+    }, reducedMotion() ? 0 : 420);
+    return () => clearTimeout(timer);
+  }, [done, duo.revealed, ready, reveal]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -271,7 +284,9 @@ function Reveal({ duo, onBook }) {
   if (done) {
     below = (
       <>
-        <Names given={view.names ?? duo.result?.names ?? {}} me={me} them={them} names={names} />
+        <div ref={namesRef}>
+          <Names given={view.names ?? duo.result?.names ?? {}} me={me} them={them} names={names} />
+        </div>
         <p className="fold__credits">
           {PARTS.map((part, index) => `${part} by ${whoLabel(parts[index], me, names)}`).join(" · ")}
         </p>
@@ -302,7 +317,9 @@ function Reveal({ duo, onBook }) {
   } else {
     below = (
       <form className="fold__name" onSubmit={submit}>
-        <label htmlFor="fold-name">what’s its name?</label>
+        <label htmlFor="fold-name" className="sr-only">
+          what’s its name?
+        </label>
         <div className="fold__name-row">
           <input
             id="fold-name"

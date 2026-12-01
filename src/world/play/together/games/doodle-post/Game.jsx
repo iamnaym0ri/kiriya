@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { LIMITS, SIDE, TIERS } from "../../../../../../shared/duo/doodle-post.js";
 import { haptic } from "../../../../../lib/native.js";
 import { useDuoSignal } from "../../useDuo.js";
+import { Mark } from "../../DuoStage.jsx";
 import Sketch from "../_draw/Sketch.jsx";
 import Studio from "../_draw/Studio.jsx";
 import { applyInk, emptyInk, inkMessage } from "../_draw/live.js";
@@ -89,15 +90,6 @@ function RunLine({ view }) {
   );
 }
 
-function TierChip({ tier }) {
-  const points = pointsOf(tier);
-  return (
-    <span className="doodle__chip" data-tier={tier}>
-      {tier} · {points} ♡
-    </span>
-  );
-}
-
 /** How the last word went, on top of the next pick. */
 function LastRound({ duo }) {
   const { view, me, names } = duo;
@@ -134,7 +126,6 @@ function Pick({ duo }) {
     <div className="doodle__pick">
       <RunLine view={view} />
       <LastRound duo={duo} />
-      <h3 className="doodle__title">pick a word to draw ✎</h3>
       <div className="doodle__choices">
         {(view.choices ?? []).map((word, index) => {
           const tier = TIERS[index];
@@ -166,11 +157,16 @@ function DrawTurn({ duo }) {
   const strokes = useRef([]);
   const duoRef = useRef(duo);
   duoRef.current = duo;
-  // Live ink, only while they're here (signals are dropped quietly without the live connection).
-  const send = (kind, message) => duoRef.current.here && duoRef.current.signal(kind, message);
+  // Live ink, only while they're watching: they're here, or they said hello a moment ago (presence
+  // can lag a heartbeat behind; a hello can't). Signals are dropped quietly without the live connection.
+  const hello = useRef(0);
+  const watching = () => duoRef.current.here || Date.now() - hello.current < 45_000;
+  const send = (kind, message) => watching() && duoRef.current.signal(kind, message);
   // Someone just came in while you draw (or missed a bit): send them everything so far.
   useDuoSignal(duo, "ink-hello", (data) => {
-    if (data?.r === r) send("ink-all", { r, all: strokes.current });
+    if (data?.r !== r) return;
+    hello.current = Date.now();
+    send("ink-all", { r, all: strokes.current });
   });
   const onSend = async (all) => {
     const ms = all.reduce((sum, stroke) => {
@@ -189,13 +185,6 @@ function DrawTurn({ duo }) {
       height={SIDE}
       limits={LIMITS}
       label={`drawing paper: draw ${view.word}`}
-      header={
-        <div className="doodle__drawing">
-          <span>draw</span>
-          <strong>{view.word}</strong>
-          <TierChip tier={view.tier} />
-        </div>
-      }
       sendLabel={`send to ${names[them]} ✉`}
       sending={duo.pending}
       onSend={onSend}
@@ -204,7 +193,7 @@ function DrawTurn({ duo }) {
         send("ink", inkMessage(r, after));
       }}
       onLive={({ stroke }) => send("ink", inkMessage(r, strokes.current, stroke))}
-      onFull={() => duo.showError("out of ink ♡ undo a little, or send it")}
+      fullNote="out of ink ♡ undo a little, or send it"
     />
   );
 }
@@ -239,7 +228,10 @@ function Waiting({ duo }) {
   // Coming in while they draw (or having missed a stroke): ask for everything so far.
   const signal = duo.signal;
   useEffect(() => {
-    if (drawing && here && duo.live) signal("ink-hello", { r });
+    if (!drawing || !here || !duo.live) return undefined;
+    signal("ink-hello", { r });
+    const timer = setInterval(() => signal("ink-hello", { r }), 20_000);
+    return () => clearInterval(timer);
   }, [drawing, here, duo.live, ink.behind, r, signal]);
   const watching = drawing && (ink.strokes.length > 0 || ink.live);
   useEffect(() => {
@@ -256,8 +248,8 @@ function Waiting({ duo }) {
       ) : (
         <Envelope />
       )}
-      <p className="doodle__wait-line">{view.phase === "pick" ? `${name} is picking a word…` : `${name} is drawing ${aTier(view.tier)} word ✎`}</p>
-      <p className="doodle__wait-sub">{here ? "you’ll see it the moment it’s posted ♡" : "you’ll get a notification when it’s posted ♡"}</p>
+      {drawing && <p className="doodle__wait-line">{`${aTier(view.tier)} word, worth ${pointsOf(view.tier)} ♡`}</p>}
+      <p className="doodle__wait-sub">{here ? "you’ll see it the moment it’s posted ♡" : `you’ll get a little ping when ${name} posts it ♡`}</p>
     </div>
   );
 }
@@ -428,7 +420,7 @@ function TheyGuess({ duo }) {
         <span className="doodle__posted">posted ✉</span>
       </Sketch>
       <p className="doodle__wait-line">
-        {here ? `${name} is guessing your` : `${name} will guess your`} <strong>“{view.word}”</strong>
+        your <strong>“{view.word}”</strong> is in the post ✉
       </p>
       {tries.length > 0 ? (
         <p className="doodle__their-tries">
@@ -438,7 +430,7 @@ function TheyGuess({ duo }) {
           ))}
         </p>
       ) : (
-        <p className="doodle__wait-sub">{here ? "their guesses show up here ♡" : "you’ll get a notification when they guess ♡"}</p>
+        <p className="doodle__wait-sub">{here ? `${name}’s guesses pop up here ♡` : `${name} gets a little ping ♡`}</p>
       )}
     </div>
   );
@@ -490,21 +482,31 @@ function Finale({ duo }) {
   const [open, setOpen] = useState(null);
   const passed = result?.ended === "passed";
   const missed = passed ? rounds.at(-1) : null;
+  const word = useRef(null);
+  const reveal = duo.reveal;
+  useEffect(() => {
+    if (duo.revealed !== false) return undefined;
+    const timer = setTimeout(() => {
+      const box = word.current?.getBoundingClientRect();
+      reveal?.(box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null);
+    }, reducedMotion() ? 0 : 520);
+    return () => clearTimeout(timer);
+  }, [duo.revealed, reveal]);
   return (
     <div className="doodle__finale">
       {missed ? (
-        <div className="doodle__reveal">
+        <div className="doodle__reveal" ref={word}>
           <span>it was</span>
           <strong>“{missed.word}”</strong>
         </div>
       ) : (
-        <div className="doodle__reveal">
+        <div className="doodle__reveal" ref={word}>
           <span>run finished</span>
           <strong>{guessed ? "what a run ♡" : "a little run ♡"}</strong>
         </div>
       )}
       <p className="doodle__score">
-        {guessed} {guessed === 1 ? "doodle" : "doodles"} guessed · <strong>{view.points} ♡</strong> together
+        {guessed} {guessed === 1 ? "doodle" : "doodles"} guessed{rounds.some((round) => round.drawing) ? " · tap one to watch it again ↻" : ""}
       </p>
       {rounds.length > 0 ? (
         <ul className="doodle__gallery" aria-label="this run’s doodles">
@@ -516,7 +518,10 @@ function Finale({ duo }) {
                   {round.guessed ? "✓ " : ""}
                   {round.word}
                 </span>
-                <span className="doodle__thumb-by">by {round.by === me ? "you" : names[round.by]}</span>
+                <span className="doodle__thumb-by">
+                  <Mark owner={round.by} />
+                  {round.by === me ? "you" : names[round.by]}
+                </span>
               </button>
             </li>
           ))}

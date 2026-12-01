@@ -30,15 +30,10 @@
 .fold__head {
   display: grid;
   justify-items: center;
-  gap: 2px;
   max-width: min(100%, 360px);
-  min-height: 64px;
+  min-height: 36px;
   align-content: center;
   text-align: center;
-}
-.fold__head h3 {
-  margin: 0;
-  font: 700 26px/1.1 var(--font-hand);
 }
 .fold__head p {
   color: var(--theme-muted, #7a6583);
@@ -48,7 +43,7 @@
   --stack: 1.19;
   flex: none;
   position: relative;
-  width: min(100cqw - 24px, (100cqh - 194px) * var(--stack));
+  width: min(100cqw - 24px, (100cqh - 166px) * var(--stack));
   border-radius: 18px;
   overflow: hidden;
   box-shadow:
@@ -124,6 +119,14 @@
 .fold__strip-page {
   border-radius: 0;
   box-shadow: none;
+  /* opening your turn: the last part's edge peeks out from behind the fold */
+  animation: fold-peek 650ms 150ms cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards;
+}
+@keyframes fold-peek {
+  from {
+    transform: translateY(-70%);
+    opacity: 0;
+  }
 }
 .fold__strip-empty {
   position: absolute;
@@ -145,7 +148,7 @@
   border-top: 9px solid var(--ink);
   transform: translateX(-50%);
   filter: drop-shadow(0 0 1.5px #fff);
-  animation: fold-tick 1.6s ease-in-out infinite;
+  animation: fold-tick 1.6s 800ms ease-in-out infinite;
   pointer-events: none;
 }
 @keyframes fold-tick {
@@ -276,7 +279,7 @@
   flex: none;
 }
 .unfold {
-  --w: min(100cqw - 72px, (100cqh - 182px) / 2.25, 300px);
+  --w: min(100cqw - 72px, (100cqh - 156px) / 2.25, 300px);
   position: relative;
   width: var(--w);
   height: calc(var(--w) * 2.25);
@@ -557,8 +560,16 @@
   color: var(--owner-ink);
 }
 .fold__tag > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font: 600 11.5px/1.3 var(--font-ui);
   opacity: 0.85;
+}
+.fold__tag .duo-mark {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
 }
 .fold__tag strong {
   max-width: 100%;
@@ -698,4 +709,9 @@
   .unfold__sparkles {
     display: none;
   }
+}
+
+/* While it's the other one's turn the paper rests a little. */
+.duo[data-waiting] .fold__stack {
+  filter: saturate(0.82) opacity(0.9);
 }

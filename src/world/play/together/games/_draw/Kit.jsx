@@ -70,14 +70,22 @@ export default function Kit({ ink, size, eraser, onInk, onSize, onEraser, onUndo
   );
 }
 
-/** A slim gauge along the bottom of the paper once a drawing is getting big (from 60% of the limit). */
-export function InkLevel({ level }) {
-  if (level < 0.6) return null;
+/**
+ * A slim gauge along the bottom of the paper once a drawing is getting big (from 60% of the limit),
+ * and `alert` (a stroke that didn't fit) said right there, with a little wiggle.
+ */
+export function InkLevel({ level, alert = null, alertKey = 0 }) {
+  if (level < 0.6 && !alert) return null;
   const left = Math.max(0, 1 - level);
+  const note = alert ?? (level >= 0.9 ? (left >= 0.04 ? "almost out of ink ♡" : "out of ink ♡") : null);
   return (
-    <span className="ink-level" data-low={level >= 0.9 || undefined} role="meter" aria-label="ink left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(left * 100)}>
-      {level >= 0.9 && <span className="ink-level__note">{left >= 0.04 ? "almost out of ink ♡" : "out of ink ♡"}</span>}
-      <span className="ink-level__bar" style={{ "--left": `${left * 100}%` }} />
+    <span className="ink-level" data-low={level >= 0.9 || undefined}>
+      {note && (
+        <span className="ink-level__note" key={alertKey} data-alert={alert ? true : undefined} role={alert ? "alert" : undefined}>
+          {note}
+        </span>
+      )}
+      {level >= 0.6 && <span className="ink-level__bar" role="meter" aria-label="ink left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(left * 100)} style={{ "--left": `${left * 100}%` }} />}
     </span>
   );
 }

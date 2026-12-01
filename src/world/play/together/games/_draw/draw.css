@@ -234,6 +234,22 @@
   font: 600 11.5px/1.3 var(--font-ui);
   box-shadow: 0 1px 4px rgb(84 56 95 / 0.14);
 }
+.ink-level__note[data-alert] {
+  padding: 6px 12px;
+  background: #fff;
+  font-size: 13px;
+  animation: ink-wiggle 420ms ease;
+}
+@keyframes ink-wiggle {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
 .ink-level__bar {
   position: relative;
   width: 100%;

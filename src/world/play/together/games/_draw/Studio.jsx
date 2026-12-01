@@ -9,8 +9,9 @@ import { dropDraft, loadDraft, saveDraft } from "./draft.js";
  * A drawing turn: the paper (with anything the game puts above it or over it), the kit, and the
  * game's send button. The drawing in progress is kept on this phone (`draftKey`) until `onSend`
  * (given the strokes) resolves truthy. `onStrokes(before, after)` and `onLive` feed live ink.
+ * `fullNote` is what the paper says when a stroke doesn't fit any more.
  */
-export default function Studio({ draftKey, height, limits, header = null, above = null, overlay = null, sendLabel, sending = false, onSend, onStrokes, onLive, onFull, className = "", label }) {
+export default function Studio({ draftKey, height, limits, header = null, above = null, overlay = null, sendLabel, sending = false, onSend, onStrokes, onLive, fullNote = "out of ink ♡ undo a little", className = "", label }) {
   const pad = useRef(null);
   const draft = useMemo(() => loadDraft(draftKey), [draftKey]);
   const [ink, setInk] = useState(draft?.ink ?? 0);
@@ -19,6 +20,13 @@ export default function Studio({ draftKey, height, limits, header = null, above 
   const [strokes, setStrokes] = useState(() => draft?.strokes ?? []);
   const latest = useRef(strokes);
   const level = inkUsed(strokes, limits);
+  // A stroke the page had no room for: said on the paper itself (a toast would cover the kit).
+  const [full, setFull] = useState(0);
+  useEffect(() => {
+    if (!full) return undefined;
+    const timer = setTimeout(() => setFull(0), 2800);
+    return () => clearTimeout(timer);
+  }, [full]);
   // A drawing brought back from this phone counts as drawn (live ink starts from it).
   useEffect(() => {
     if (latest.current.length) onStrokes?.([], latest.current);
@@ -54,11 +62,14 @@ export default function Studio({ draftKey, height, limits, header = null, above 
           limits={limits}
           onChange={changed}
           onLive={onLive}
-          onFull={onFull}
+          onFull={() => {
+            setFull(Date.now());
+            haptic("warning");
+          }}
           label={label}
         >
           {overlay}
-          <InkLevel level={level} />
+          <InkLevel level={level} alert={full ? fullNote : null} alertKey={full} />
         </Pad>
       </div>
       <Kit
