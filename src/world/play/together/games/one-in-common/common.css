@@ -136,6 +136,15 @@
 .oic__banner[data-tone="me"] {
   font-size: 25px;
 }
+/* "who got it" sits on a soft pill, so the card flying past never muddles the words. */
+.oic__banner[data-tone="me"],
+.oic__banner[data-tone="them"],
+.oic__banner[data-tone="cold"] {
+  padding: 3px 14px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--theme-paper, #fff9fd) 90%, transparent);
+  box-shadow: 0 2px 10px rgb(84 56 95 / 0.1);
+}
 .oic__who {
   display: inline-grid;
   place-items: center;

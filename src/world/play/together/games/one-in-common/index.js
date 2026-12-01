@@ -1,7 +1,6 @@
 import Icon from "./Icon.jsx";
 
 const nameOf = (duo) => duo.names?.[duo.them] ?? "them";
-const secs = (ms) => (ms == null ? "?" : `${(ms / 1000).toFixed(1)} s`);
 
 export default {
   id: "one-in-common",
@@ -37,39 +36,22 @@ export default {
     if (view.me.doneAt == null) return "each slip adds 2 s";
     return null;
   },
-  // The end headline, with the numbers.
+  // The end headline, with the numbers. Reads only the result (the frame also uses this for "last
+  // game" when a new match has already started, so the board's view may be the new one's).
   result: (duo) => {
-    const { view, result, me } = duo;
+    const { result, me } = duo;
     const them = nameOf(duo);
-    if (!view || !result || result.ended === "resigned" || result.winner === "draw") return null;
+    if (!result || result.ended === "resigned" || result.winner === "draw") return null;
     const won = result.winner === me;
     if (result.ended === "unfinished") return won ? "you win! ✨" : `${them} wins this one ♡`;
-    if (view.mode === "trial") {
-      const gap = Math.abs((view.me.time ?? 0) - (view.them.time ?? 0)) / 1000;
+    if (result.times) {
+      const gap = Math.abs(result.times.kiriya - result.times.admin) / 1000;
       return won ? `you were ${gap.toFixed(1)} s faster! ✨` : `${them} was ${gap.toFixed(1)} s faster ♡`;
     }
-    const mine = view.taken?.[me] ?? 0;
-    const theirs = view.taken?.[duo.them] ?? 0;
+    if (!result.taken) return null;
+    const mine = result.taken[me] ?? 0;
+    const theirs = result.taken[duo.them] ?? 0;
     return won ? `you won ${mine}–${theirs}! ✨` : `${them} got this one, ${theirs}–${mine} ♡`;
-  },
-  again: (duo) => ({ mode: duo.view?.mode === "trial" ? "trial" : "race" }),
-  // What ending early means right now (shared/duo/one-in-common.js `end`).
-  endText: (duo) => {
-    const view = duo.view;
-    const them = nameOf(duo);
-    if (view?.mode === "race") {
-      if (view.phase !== "play") return { label: "cancel the race", confirm: "nobody has raced yet, so it just goes away. sure?" };
-      const mine = view.taken[duo.me];
-      const theirs = view.taken[duo.them];
-      if (mine === theirs) return { label: "end the race here", confirm: `it’s ${mine}–${theirs}, so it won’t count. end it?` };
-      return { label: "end the race here", confirm: mine > theirs ? `you lead ${mine}–${theirs}, so it’s your win. end it?` : `${them} leads ${theirs}–${mine}, so it’s their win. end it?` };
-    }
-    if (view?.mode === "trial") {
-      if (!view.them.started) return { label: "cancel this time trial", confirm: `${them} hasn’t played yet, so it just goes away. sure?` };
-      if (view.me.doneAt != null && !view.them.finished)
-        return { label: "end it here", confirm: duo.here ? `${them} is playing right now. end it anyway? your time wins` : `${them} started but didn’t finish, so it’s your win. end it?` };
-    }
-    return null;
   },
   // The headline above the board (short: about 26 characters at most).
   status: (duo) => {
