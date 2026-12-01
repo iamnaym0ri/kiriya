@@ -373,7 +373,8 @@ function Reveal({ duo, onBook }) {
               haptic("light");
             }}
           >
-            ↻
+            {/* A little die (a text symbol, never emoji), so it isn't mistaken for "unfold again" ↻. */}
+            {"\u2684\uFE0E"}
           </button>
           <button type="submit" className="ink-send" disabled={!name.trim() || pending} onPointerDown={keepTyping}>
             name it ♡
