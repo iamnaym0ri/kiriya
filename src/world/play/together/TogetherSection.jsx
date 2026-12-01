@@ -25,7 +25,7 @@ export default function TogetherSection({ onOpen, seen, ready }) {
         <h2 className="duo-section__title" id="duo-section-title">
           play together
         </h2>
-        <span className="duo-section__blurb">{themName ? `games for you and ${themName}, take turns whenever you like ♡` : "take turns whenever you like ♡"}</span>
+        <span className="duo-section__blurb">{themName ? `games for you and ${themName} · play live, or take turns whenever you like ♡` : "play live, or take turns whenever you like ♡"}</span>
       </header>
 
       {rows.map((row) => (

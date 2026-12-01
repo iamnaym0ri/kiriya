@@ -125,7 +125,8 @@ function DuoRoom({ card, Game, open, menu, onMenu }) {
           </p>
         )}
       </div>
-      {duo.match && <Strip duo={room} card={card} />}
+      {/* A live game may want every pixel mid-race: card.hideStrip(duo) → true. */}
+      {duo.match && !cardSays(card.hideStrip, room) && <Strip duo={room} card={card} />}
       <Burst burst={room.burst} />
       {menu && <Menu duo={duo} card={card} onClose={() => onMenu(false)} />}
     </div>
@@ -454,7 +455,8 @@ function Strip({ duo, card }) {
         : stats?.streak > 1
           ? `${stats.streak} in a row together ✨`
           : null;
-    const line = run ?? (nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
+    // Live games have no turns: no "who goes first", just an invitation.
+    const line = run ?? (card.mode === "live" ? (cardSays(card.againLine, duo) ?? "one more? ♡") : nextFirst === me ? "you go first next ♡" : `${themName} goes first next ♡`);
     return (
       <div className="duo-strip" data-tone="done">
         <span className="duo-strip__line duo-strip__line--quiet">{line}</span>
