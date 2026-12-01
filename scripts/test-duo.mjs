@@ -153,6 +153,14 @@ test("Two starts at the same moment make one match", async () => {
   assert.equal(ids.size, 1);
 });
 
+test("The pulse: the live match's version, presence and the server's clock, cheaply", async () => {
+  const pulse = await request(`me/duo/games/${GAME}/pulse`, { cookie: her }).then((r) => json(r));
+  assert.ok(Number.isFinite(pulse.serverNow));
+  assert.ok("live" in pulse && "them" in pulse);
+  const game = await look(her);
+  assert.ok(Number.isFinite(game.serverNow));
+});
+
 test("Unknown games and bad ids are 404s", async () => {
   await request("me/duo/games/no-such-game", { cookie: her }).then((r) => json(r, 404));
   await request("me/duo/matches/not-a-uuid/move", { method: "POST", cookie: her, body: { version: 0, move: {} } }).then((r) => json(r, 404));
