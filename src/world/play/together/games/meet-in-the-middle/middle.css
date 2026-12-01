@@ -5,17 +5,19 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  /* prompt, chain and word sit together in the middle; a long chain fills the room and scrolls */
-  grid-template-rows: auto minmax(0, auto) auto;
-  align-content: center;
+  /* The prompt right under the headline, your word at the bottom of the box (card.maxHeight keeps
+     it near the other games' buttons on a tall phone), the chain centred between; a long one scrolls. */
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
   padding: 8px 16px 10px;
   box-sizing: border-box;
   color: var(--theme-ink, #54385f);
 }
+/* Once it's over: the chain and how it ended, right under the headline. */
 .mim[data-over] {
   grid-template-rows: minmax(0, auto) auto;
+  align-content: start;
 }
 
 /* While a round's 3-2-1 plays, the headline above (already the next round's) steps aside. */
@@ -40,7 +42,7 @@
 }
 .mim-round i {
   font-style: normal;
-  opacity: 0.6;
+  color: var(--theme-muted, #7a6583);
 }
 .mim-prompt {
   display: grid;

@@ -251,7 +251,7 @@ export default function Game({ duo }) {
     corner = (
       <div className="mim-end" data-won={won || undefined}>
         {/* The headline says how many steps and the bloom shows the word; this is just a kind line. */}
-        <strong>{won ? (chain.length <= 3 ? "one brain, two hearts ✨" : "a little path, all your own ♡") : "every step still counts ♡"}</strong>
+        <strong>{won ? (chain.length <= 3 ? "same word, same heart ✨" : "a little path, all your own ♡") : "every step still counts ♡"}</strong>
         {!won && <span>{duo.result?.ended === "stopped" ? "a little path so far" : "try again together?"}</span>}
       </div>
     );

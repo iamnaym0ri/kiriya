@@ -292,7 +292,8 @@ function Reveal({ duo, view, index, onNext, nextLabel, onLanded }) {
               </span>
             )}
           </div>
-          <button type="button" className="duo-button duo-button--big sb-next" data-shown={popped || undefined} onClick={onNext}>
+          {/* Once it's over the frame's "again ♡" is the one main button; this one steps back. */}
+          <button type="button" className={`duo-button duo-button--big sb-next${duo.done ? " duo-button--soft" : ""}`} data-shown={popped || undefined} onClick={onNext}>
             {nextLabel}
           </button>
         </div>

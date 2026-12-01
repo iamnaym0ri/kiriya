@@ -331,16 +331,21 @@ export default function Battle({ duo, view }) {
   } else if (done) {
     const won = duo.result?.winner === me;
     const resigned = duo.result?.ended === "resigned";
+    // "Stayed dry" only when no pebble touched them at all; hit but afloat is "none sank".
+    const mineHit = theirShots.some((shot) => shot.hit);
+    const theirsHit = myShots.some((shot) => shot.hit);
+    const mineLine = sunk[me].length ? `${themName} sank ${sunk[me].length} of yours` : mineHit ? "and none of yours sank ♡" : "and yours stayed dry ♡";
+    const theirsLine = theirsHit ? `none of ${themName}’s boats sank` : `${themName}’s boats stayed dry`;
     act = (
       <p className="pb__note" data-tone={won ? "won" : "lost"}>
         {won && !resigned ? (
           <>
             <strong>every boat found ✨</strong>
-            <span>{sunk[me].length ? `${themName} sank ${sunk[me].length} of yours` : "and yours stayed dry ♡"}</span>
+            <span>{mineLine}</span>
           </>
         ) : (
           <>
-            <strong>{fleet.length - theirLeft ? `you sank ${fleet.length - theirLeft} of ${fleet.length}` : resigned ? "every boat, shown ♡" : `${themName}’s boats stayed dry`}</strong>
+            <strong>{fleet.length - theirLeft ? `you sank ${fleet.length - theirLeft} of ${fleet.length}` : resigned ? "every boat, shown ♡" : theirsLine}</strong>
             <span>{won ? "here’s where every boat was ♡" : fleet.length - theirLeft ? "here’s where the rest were ♡" : "here’s where they were ♡"}</span>
           </>
         )}
