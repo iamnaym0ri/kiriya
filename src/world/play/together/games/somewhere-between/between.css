@@ -215,7 +215,7 @@
 }
 .sb-dial {
   /* as wide as fits, and never taller than the room the rest leaves */
-  width: min(100cqw - 32px, 440px, (100cqh - 330px) * 1.8);
+  width: min(100cqw - 32px, 440px, (100cqh - 300px) * 1.8);
   min-width: 180px;
   height: auto;
   overflow: visible;
@@ -684,7 +684,7 @@
 }
 
 /* a short board (the keyboard is up): keep the dial, its ends and the field; drop the extras */
-@container (max-height: 440px) {
+@container (max-height: 330px) {
   .sb {
     gap: 0;
     padding-block: 4px 6px;
