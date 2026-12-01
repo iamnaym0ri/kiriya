@@ -163,7 +163,8 @@ function useReveal(duo, card) {
   const [burst, setBurst] = useState(null);
   if (match && !firstSeen.current.has(match.id)) firstSeen.current.set(match.id, match.status);
   const openedDone = match ? firstSeen.current.get(match.id) === "done" : false;
-  const revealed = !duo.done || !card.holdsReveal || openedDone || revealedId === match?.id;
+  // Ended early (given up, stopped): nothing is landing, so the result shows at once.
+  const revealed = !duo.done || !card.holdsReveal || openedDone || Boolean(result?.ended) || revealedId === match?.id;
 
   // The scores keep their old numbers until the result shows (they'd give the ending away).
   const heldStats = useRef(duo.stats);
