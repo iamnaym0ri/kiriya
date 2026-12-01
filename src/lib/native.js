@@ -257,6 +257,12 @@ export async function listenForNotifications(open) {
     const id = enrolledDevice();
     if (id && value) api(`/app/devices/${id}/push`, { method: "PUT", body: { token: value } }).catch(() => {});
   });
+  // A notification arriving while the app is open shows nothing (KiriyaNotifications.swift willPresent),
+  // but the screens that care still hear of it: play together's turn counts refresh at once.
+  await PushNotifications.addListener("pushNotificationReceived", (notification) => {
+    const data = notification?.data ?? {};
+    window.dispatchEvent(new CustomEvent("app:push", { detail: { kind: data.kind ?? null, navigate: data.navigate ?? null } }));
+  });
   await PushNotifications.addListener("pushNotificationActionPerformed", ({ actionId, notification }) => {
     // "♡ back" and Reply are sent by the app's Swift code in the background (AppDelegate), so the
     // app never has to open for them; only a tap on the notification or "Open" lands here.
