@@ -367,4 +367,4 @@ and the fonts `--font-hand` (titles, big words) and `--font-ui`.
   - app-only pushes;
   - one invite per 10 min per game.
 
-  `scripts/test-duo.mjs` 16/16.
+  `scripts/test-duo.mjs` 15/15.

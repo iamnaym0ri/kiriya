@@ -233,6 +233,8 @@ export default function Game({ duo }) {
                       onAnimationEnd={(event) => {
                         if (event.animationName !== "four-bounce") return;
                         known.current?.add(at);
+                        // Their move, replayed on open: VoiceOver hears it too.
+                        if (at === replay.current) setSaid(`${names[owner]} dropped a ${pieceName(owner)} in column ${(at % COLS) + 1}`);
                         finishOnLanding(at);
                       }}
                     >

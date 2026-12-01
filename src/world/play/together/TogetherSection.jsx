@@ -121,34 +121,51 @@ export function TogetherWaiting({ onOpen }) {
   const them = other(me);
   const themName = data.names?.[them] ?? "";
   const waiting = DUO_GAMES.filter((game) => data.games?.[game.id]?.live?.yourTurn).sort((a, b) => Date.parse(data.games[b.id].live.updatedAt) - Date.parse(data.games[a.id].live.updatedAt));
-  const playing = data.them?.game ? DUO_GAMES.find((game) => game.id === data.them.game) : null;
+  // "here" only from a fresh answer (the list is kept on the phone and may be a little old).
+  const fresh = Date.now() - summary.dataUpdatedAt < 30_000;
+  const playing = fresh && data.them?.game ? DUO_GAMES.find((game) => game.id === data.them.game) : null;
   const game = waiting[0] ?? playing;
   if (!game) return null;
   const live = data.games?.[game.id]?.live;
   const theyreHere = playing?.id === game.id;
   const Icon = game.Icon;
   const yours = Boolean(waiting.length);
-  const detail = yours
-    ? `${game.title} · ${live?.version === 0 ? `${themName} started it` : `${themName} played`} ${ago(live?.updatedAt)}${waiting.length > 1 ? ` · +${waiting.length - 1} more` : ""}`
-    : `${themName} is in ${game.title} right now`;
+  let title;
+  let detail;
+  if (yours) {
+    title = "your move ♡";
+    const what = live?.version === 0 ? (live.startedBy === me ? "you started it" : `${themName} started it`) : `${themName} played`;
+    detail = `${game.title} · ${what} ${ago(live?.updatedAt)}${waiting.length > 1 ? ` · +${waiting.length - 1} more` : ""}`;
+  } else if (live) {
+    // Their move, and they're in it: no "come play" for a game she can't move in yet.
+    title = `${themName} is playing ♡`;
+    detail = `${game.title} · ${themName}’s turn · come watch?`;
+  } else {
+    title = "come play? ♡";
+    detail = `${themName} is looking at ${game.title}`;
+  }
   return (
-    <button type="button" className="duo-waiting" data-me={me} data-tone={yours ? "you" : "them"} onClick={() => onOpen(game.id)}>
-      <span className="duo-waiting__art" aria-hidden="true">
-        {Icon ? <Icon /> : null}
-      </span>
-      <span className="duo-waiting__words">
-        <strong>{yours ? "your move ♡" : "come play? ♡"}</strong>
-        <span>{detail}</span>
-      </span>
-      {theyreHere && (
-        <span className="duo-waiting__here">
-          <span className="duo-strip__dot" aria-hidden="true" />
-          here
+    <div className="duo-waiting-wrap">
+      <button type="button" className="duo-waiting" data-me={me} data-tone={yours ? "you" : "them"} onClick={() => onOpen(game.id)}>
+        <span className="duo-waiting__art" aria-hidden="true">
+          {Icon ? <Icon /> : null}
         </span>
-      )}
-      <span className="duo-waiting__go" aria-hidden="true">
-        ›
-      </span>
-    </button>
+        <span className="duo-waiting__words">
+          <span className="duo-waiting__title">
+            <strong>{title}</strong>
+            {theyreHere && (
+              <span className="duo-waiting__here">
+                <span className="duo-strip__dot" aria-hidden="true" />
+                {themName} is here
+              </span>
+            )}
+          </span>
+          <span className="duo-waiting__detail">{detail}</span>
+        </span>
+        <span className="duo-waiting__go" aria-hidden="true">
+          ›
+        </span>
+      </button>
+    </div>
   );
 }

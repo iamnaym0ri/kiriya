@@ -28,7 +28,8 @@ export function failureText(failure, fallback = "that didn’t go through, try a
 /** The play-together list: every game's live match and scores (kept fresh by live events while shown). */
 export function useDuoSummary({ enabled = true } = {}) {
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: duoSummaryKey, queryFn: () => api("/me/duo"), enabled, staleTime: 15_000, refetchOnWindowFocus: true });
+  // Always asked again when the play tab shows: the copy kept on the phone may predate their move.
+  const query = useQuery({ queryKey: duoSummaryKey, queryFn: () => api("/me/duo"), enabled, staleTime: 15_000, refetchOnMount: "always", refetchOnWindowFocus: true });
   const live = Boolean(query.data?.live);
   useEffect(() => {
     if (!enabled || !live) return undefined;
@@ -333,7 +334,11 @@ export function useDuo(game, { enabled = true } = {}) {
     myTurn: Boolean(match?.yourTurn),
     theirTurn: Boolean(match && match.status === "active" && !match.preview && !match.yourTurn && (match.turn === them || match.turn === "both")),
     stats: data?.stats ?? null,
-    here: Boolean(data?.them?.here),
+    // The last finished match, when a new one is already under way (so its ending isn't lost).
+    last: data?.last ?? null,
+    // False until this screen has heard from the server once (what's kept on the phone may be old).
+    fresh: query.isFetchedAfterMount,
+    here: Boolean(data?.them?.here) && query.isFetchedAfterMount,
     live: connected,
     pending,
     error,
