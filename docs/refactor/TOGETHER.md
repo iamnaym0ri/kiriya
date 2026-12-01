@@ -152,10 +152,15 @@ The frame (`DuoStage.jsx`) already draws:
   - `card.revealWithin` (ms) changes the reveal safety timer.
 - **Typing.** While an input or textarea in the board has focus, the bottom strip hides, so the keyboard has room.
 - **Live games.** These tools are for games played with both of you there:
-  - `presence: true` in the rules gives `move()` and `end()` a `presence` argument: when each of you
-    last said "I'm here" in this game, in ms. Check it with `isHere(presence, role, now)` from kit.js.
-    Use it to refuse live taps or plays while the other one has dropped away, and to judge an early
-    end fairly.
+  - `presence: true` in the rules gives `move()` and `end()` a `presence` argument:
+    - `presence.kiriya` / `presence.admin` is that player's heartbeat in this game (null once they
+      step away). `isHere(presence, role, now)` (20 s) decides whether to pause or refuse live taps,
+      and should check both players.
+    - `presence.seen` is the last time each was in this game at all, across stepping away.
+      `isGone(presence, role, now)` (30 s) is the fair test for "they've really left", for early
+      ends. A glance at another app is not gone.
+    - Phones beat every 8 s. Any read, pulse or move from a live game also refreshes the sender
+      when their last beat is more than 4 s old, and a phone beats at once when it comes back online.
   - `duo.serverNow()` is the server's clock as this phone estimates it. It's learned from every
     answer (reads, heartbeats, moves and refusals carry `serverNow`), keeping the shortest round trip.
   - `duo.pulse()` is a cheap "anything new?" (`GET /me/duo/games/:game/pulse`). It never stacks up

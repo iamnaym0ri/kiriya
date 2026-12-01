@@ -101,7 +101,9 @@ function theirPresence(all, role, game, now) {
 export async function setHere(db, role, game, { now = new Date() } = {}) {
   if (game != null) mustRules(game);
   const before = (await readHere(db))[role];
-  const value = { game: game ?? null, at: now.toISOString() };
+  // A leave keeps when they were last in that game (`was`, `wasAt`): stepping away for a moment
+  // isn't the same as being gone (live games judge an early end by it).
+  const value = game != null ? { game, at: now.toISOString() } : { game: null, at: now.toISOString(), was: before?.game ?? before?.was ?? null, wasAt: before?.game ? before.at : (before?.wasAt ?? null) };
   await db
     .insert(schema.kv)
     .values({ key: HERE_KEY[role], value, updatedAt: now })
@@ -123,6 +125,7 @@ export async function setHere(db, role, game, { now = new Date() } = {}) {
  */
 export async function duoPulse(db, role, game, { now = new Date() } = {}) {
   mustRules(game);
+  await stillHere(db, role, game, { now });
   const m = schema.duoMatches;
   const [row] = await db.select({ id: m.id, version: m.version, status: m.status }).from(m).where(and(eq(m.game, game), eq(m.status, "active")));
   return { live: row ? { id: row.id, version: row.version } : null, them: theirPresence(await readHere(db), role, game, now.getTime()), serverNow: now.getTime() };
@@ -137,7 +140,22 @@ async function presenceFor(db, rules, game) {
   if (!rules.presence) return undefined;
   const all = await readHere(db);
   const at = (entry) => (entry?.game === game ? Date.parse(entry.at) : null);
-  return { kiriya: at(all.kiriya), admin: at(all.admin) };
+  const seen = (entry) => (entry?.game === game ? Date.parse(entry.at) : entry?.was === game && entry.wasAt ? Date.parse(entry.wasAt) : null);
+  // `kiriya`/`admin`: their heartbeat in this game (null once they've stepped away: pause now).
+  // `seen`: the last time each was in this game at all, across a step away (gone = long ago).
+  return { kiriya: at(all.kiriya), admin: at(all.admin), seen: { kiriya: seen(all.kiriya), admin: seen(all.admin) } };
+}
+
+/**
+ * Any request from an open game (a read, a pulse, a move) also says "I'm still here" when the last
+ * heartbeat is a few seconds old, so one lost heartbeat never makes a player look away.
+ */
+const STILL_HERE_EVERY_MS = 4000;
+export async function stillHere(db, role, game, { now = new Date() } = {}) {
+  const entry = (await readHere(db))[role];
+  if (entry?.game !== game || now - Date.parse(entry.at) < STILL_HERE_EVERY_MS) return;
+  const value = { game, at: now.toISOString() };
+  await db.update(schema.kv).set({ value, updatedAt: now }).where(and(eq(schema.kv.key, HERE_KEY[role]), sql`${schema.kv.value}->>'game' = ${game}`));
 }
 
 // ---------- scores ----------
@@ -218,6 +236,7 @@ export async function duoSummary(db, role, { now = new Date() } = {}) {
 /** One game: its live match (or the last one, for a week, so the result and "again?" stay), scores and presence. */
 export async function duoGame(db, role, game, { now = new Date(), preview = false } = {}) {
   const rules = mustRules(game);
+  if (rules.presence && !preview) await stillHere(db, role, game, { now });
   const m = schema.duoMatches;
   const [live] = await db.select().from(m).where(and(eq(m.game, game), eq(m.status, "active")));
   let row = live ?? null;
@@ -386,6 +405,7 @@ export async function moveDuo(db, role, id, input = {}, { now = new Date(), rng 
   let [row] = await db.select().from(m).where(eq(m.id, id));
   if (!row) throw fail("that game isn’t here any more ♡", 404);
   const rules = mustRules(row.game);
+  if (rules.presence) await stillHere(db, role, row.game, { now });
   const latest = async () => (await duoGame(db, role, row.game, { now })).match;
   // Games whose two players act on their own corners at the same time (`concurrent: true`, e.g.
   // each playing their own round) take a move against any board; the rules check it still fits.
