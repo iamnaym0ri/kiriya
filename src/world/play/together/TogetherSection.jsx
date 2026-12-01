@@ -78,6 +78,9 @@ function chipFor(game, entry, { me, them, themName }) {
   if (live) return { tone: "them", text: `${themName}’s turn`, label: `${themName}’s turn` };
   const stats = entry.stats;
   if (!stats?.played) return null;
+  // A game may say it its own way ("3 monsters ♡").
+  const own = game.chip?.(stats);
+  if (own) return { tone: "score", text: own, label: own };
   if (game.kind === "versus") {
     return {
       tone: "score",
@@ -94,7 +97,7 @@ function chipFor(game, entry, { me, them, themName }) {
       label: `you ${stats[me]}, ${themName} ${stats[them]}`,
     };
   }
-  if (stats.best != null) return { tone: "score", text: `best ${stats.best}`, label: `best together ${stats.best}` };
+  if (stats.best != null) return { tone: "score", text: `best ${stats.best} ♡`, label: `best together ${stats.best}` };
   return { tone: "score", text: `played ${stats.played}`, label: `played ${stats.played} times` };
 }
 

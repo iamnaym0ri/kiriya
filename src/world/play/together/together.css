@@ -520,6 +520,10 @@
 .duo-strip__line {
   min-width: 0;
 }
+/* Typing in a game (a name, a clue, a word): the keyboard needs the room, so the strip steps aside. */
+.duo:has(.duo__board :is(input, textarea):focus) .duo-strip {
+  display: none;
+}
 .duo-strip__line--quiet {
   color: var(--theme-muted, #7a6583);
   font: 500 14px/1.3 var(--font-ui);

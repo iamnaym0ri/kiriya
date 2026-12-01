@@ -235,7 +235,7 @@ function Players({ duo, card }) {
       <div className="duo-players__middle" aria-hidden="true">
         {team ? (
           <span className="duo-players__team">
-            {stats?.best != null ? `best ${stats.best}` : "team us ♡"}
+            {stats?.best != null ? `best ${stats.best} ♡` : "team us ♡"}
             {stats?.streak > 1 ? ` · ${stats.streak} in a row` : ""}
           </span>
         ) : (

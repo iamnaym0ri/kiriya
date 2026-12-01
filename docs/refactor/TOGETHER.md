@@ -138,6 +138,12 @@ The frame (`DuoStage.jsx`) already draws:
   result shows at once. A match that was already over when it opened shows quietly.
 - **Avatars.** Her heart and his star are drawn by `Mark` (exported from `DuoStage.jsx`); reuse it
   for "whose" in your game.
+- **Your own words.**
+  - `card.result(duo)` replaces the end headline ("meet “sir wobbles” ♡", "3 ♡ together · 2 doodles").
+  - `card.chip(stats)` sets the tile's label once played ("3 monsters ♡").
+  - `card.again(duo)` passes options to "again ♡".
+  - `card.revealWithin` (ms) changes the reveal safety timer.
+- **Typing.** While an input or textarea in the board has focus, the bottom strip hides, so the keyboard has room.
 - **Safety net.** A board that throws is caught by `GameGuard`: "something went wobbly on this board
   ♡" with "try again". It also clears `kiriya-duo-draft:*` and `kiriya-duo:<game>:*` from
   localStorage, so keep anything a game saves on the phone under those prefixes.
