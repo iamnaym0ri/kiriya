@@ -14,11 +14,18 @@ const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
 const lower = (name) => (name ?? "they").toLowerCase();
 const HIT_WORD = { bloom: "a bloom ✿", leaf: "a leaf", thorn: "a thorn" };
 
+/** A thorn: a little prickly burr (reads at 14 px, where a stem's thorns don't). */
 function Thorn({ className }) {
+  const spikes = Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * Math.PI * 2;
+    const p = (r, da) => `${(12 + r * Math.cos(a + da)).toFixed(2)} ${(12 + r * Math.sin(a + da)).toFixed(2)}`;
+    return `M${p(5.6, -0.3)}L${p(11.4, 0)}L${p(5.6, 0.3)}Z`;
+  }).join("");
   return (
     <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M6 21c3-5 6.5-11 12-17" stroke="#b5476f" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-      <path d="M9.2 15.4 5 14.6l3.1-2.5zM12.6 10.4l-.3-4.4 3.2 2zM14.5 12.6l4.3.3-2.7 2.8z" fill="#b5476f" />
+      <path d={spikes} fill="#c2416a" />
+      <circle cx="12" cy="12" r="6.6" fill="#d9577f" />
+      <circle cx="10.2" cy="10.2" r="1.7" fill="#fff" opacity="0.45" />
     </svg>
   );
 }
@@ -58,6 +65,7 @@ export default function Game({ duo }) {
   const [said, setSaid] = useState("");
   const [theirPeek, setTheirPeek] = useState(null);
   const [fresh, setFresh] = useState(null); // the card just picked, for its little moment
+  const [typing, setTyping] = useState(false);
   const done = duo.done;
   const phase = view?.phase;
   const giver = view?.giver;
@@ -123,7 +131,7 @@ export default function Game({ duo }) {
   };
 
   return (
-    <div className="wg" data-me={me} data-phase={phase} data-done={done || undefined}>
+    <div className="wg" data-me={me} data-phase={phase} data-guessing={iGuess || undefined} data-typing={(iGive && typing) || undefined} data-done={done || undefined}>
       <p className="wg-sr" aria-live="polite">
         {said}
       </p>
@@ -131,7 +139,7 @@ export default function Game({ duo }) {
       <Grid duo={duo} lifted={lifted} theirPeek={iGuess ? null : theirPeek} fresh={fresh} onTap={tapCard} canTap={iGuess && !pending} />
       {!done && (
         <div className="wg-actions">
-          {iGive && <Compose duo={duo} />}
+          {iGive && <Compose duo={duo} typing={typing} onTyping={setTyping} />}
           {iGuess &&
             (lifted != null ? (
               <div className="wg-pickbar">
@@ -177,10 +185,10 @@ function Header({ duo, found }) {
             </span>
           </div>
         ) : (
-          <p className="wg-head__line">{view.giver === me ? "your turn to whisper ✿" : `${lower(names[them])} is thinking of a whisper…`}</p>
+          <p className="wg-head__line">{view.giver === me ? "your turn to whisper" : `${lower(names[them])}’s turn to whisper`}</p>
         )}
         <p className="wg-head__count">
-          <strong>{found}</strong> of {TOTAL_BLOOMS} blooms found
+          <strong>{found}</strong> of {TOTAL_BLOOMS} blooms found · {view.petals} {view.petals === 1 ? "petal" : "petals"} left
         </p>
       </div>
     </div>
@@ -200,7 +208,8 @@ function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
         const mark = view.mine[at];
         const bloomedBy = view.bloomed[at];
         const triedFor = ["kiriya", "admin"].filter((role) => view.tried[role].includes(at));
-        const blocked = Boolean(bloomedBy) || view.tried[giver]?.includes(at);
+        // A leaf for this whisperer can't be picked again: it fades. Blooms stay bright (no tapping them either).
+        const blocked = !bloomedBy && view.tried[giver]?.includes(at);
         const keys = done && view.keys ? { [me]: view.keys[me][at], [them]: view.keys[them][at] } : null;
         const label = [
           word,
@@ -259,12 +268,11 @@ function Grid({ duo, lifted, theirPeek, fresh, onTap, canTap }) {
 }
 const keyWord = (mark) => (mark === "b" ? "bloom" : mark === "t" ? "thorn" : "leaf");
 
-function Compose({ duo }) {
+function Compose({ duo, typing, onTyping }) {
   const { view, me } = duo;
   const left = [...view.mine].filter((mark, at) => mark === "b" && !view.bloomed[at]).length;
   const [text, setText] = useState("");
   const [count, setCount] = useState(Math.min(2, left));
-  const [typing, setTyping] = useState(false);
   const input = useRef(null);
   const clue = cleanClue(text);
   const problem = text.trim() ? (clueShape(clue) ?? (clueClash(clue, view.cards) ? `too close to “${clueClash(clue, view.cards)}” ♡` : null)) : null;
@@ -275,10 +283,7 @@ function Compose({ duo }) {
     if (count > left) setCount(Math.max(1, left));
   }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
   // While the keyboard is up there's no room for the grid: a short list of what to aim for instead.
-  useEffect(() => {
-    document.querySelector(".wg")?.toggleAttribute("data-typing", typing);
-    return () => document.querySelector(".wg")?.removeAttribute("data-typing");
-  }, [typing]);
+  useEffect(() => () => onTyping(false), [onTyping]);
   const send = async (event) => {
     event.preventDefault();
     if (!ready) return;
@@ -309,8 +314,8 @@ function Compose({ duo }) {
             ref={input}
             value={text}
             onChange={(event) => setText(event.target.value.slice(0, CLUE_MAX + 4))}
-            onFocus={() => setTyping(true)}
-            onBlur={() => setTyping(false)}
+            onFocus={() => onTyping(true)}
+            onBlur={() => onTyping(false)}
             placeholder="one word…"
             autoCapitalize="none"
             autoCorrect="off"
@@ -344,13 +349,22 @@ function Waiting({ duo }) {
   const { view, me, names } = duo;
   const them = other(me);
   const clue = view.clue;
+  const last = view.turns[view.turns.length - 1];
   if (view.phase === "guess" && view.giver === me && clue)
     return (
       <p className="wg-waiting">
         {lower(names[them])} is guessing your <strong>“{clue.word}” · {clue.count}</strong>
       </p>
     );
-  return <p className="wg-waiting">{lower(names[them])} is thinking of a whisper for you ♡</p>;
+  if (!last) return <p className="wg-waiting">{lower(names[them])} goes first · you’ll hear the whisper ♡</p>;
+  const blooms = last.picks.filter((pick) => pick.hit === "bloom").length;
+  return (
+    <p className="wg-waiting">
+      {last.giver === me ? "your" : `${lower(names[them])}’s`} <strong>“{last.word}”</strong> found {blooms ? `${blooms} ${blooms === 1 ? "bloom" : "blooms"} ✿` : "a leaf"}
+      <br />
+      now {lower(names[them])} is thinking of one for you
+    </p>
+  );
 }
 
 function Ending({ duo }) {
@@ -371,15 +385,16 @@ function Ending({ duo }) {
         </>
       ) : (
         <>
+          {thorn && <Thorn className="wg-ending__flower" />}
           <h3>{stopped ? "the round was ended" : thorn ? "a thorn… so close" : "out of petals"}</h3>
+          {thorn && <p>“{thorn}” was a thorn</p>}
           <p>
-            {thorn ? `“${thorn}” was a thorn · ` : ""}
-            {result?.found ?? view.bloomed.filter(Boolean).length} of {TOTAL_BLOOMS} blooms found together
+            {result?.found ?? view.bloomed.filter(Boolean).length} of {TOTAL_BLOOMS} blooms found together ♡
           </p>
         </>
       )}
       <p className="wg-ending__legend">
-        <span data-owner={me}>your key</span> · <span data-owner={them}>{lower(names[them])}’s key</span> on every card
+        on each card · left: <span data-owner={me}>your key</span> · right: <span data-owner={them}>{lower(names[them])}’s</span>
       </p>
     </div>
   );

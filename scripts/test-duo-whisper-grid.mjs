@@ -240,7 +240,18 @@ test("notifications: the whisper itself, the turn coming back, and the ending", 
   assert.deepEqual(rules.notify({ state, by: "admin", to: "kiriya", names: NAMES, what: "start" }), { title: "whisper grid ♡", body: "Josh wants to play ♡ you whisper first" });
   const word = clueFor(state);
   state = play(state, "kiriya", { type: "clue", word, count: 2 }).state;
-  assert.equal(rules.notify({ state, by: "kiriya", to: "admin", names: NAMES, what: "move" }).body, `Kiriya whispered “${word}” · 2 ♡`);
+  // Her first whisper carries the invite (the engine held the "wants to play" back for it).
+  assert.deepEqual(rules.notify({ state, by: "kiriya", to: "admin", names: NAMES, what: "move" }), { title: "Kiriya wants to play whisper grid ♡", body: `she whispered “${word}” · 2 · your guess ♡` });
+  // Picks don't buzz anyone (the engine sends whatever text the rules give, so they give none).
+  const bloom = marks(state, "kiriya", "b")[0];
+  const picked = play(state, "admin", { type: "guess", at: bloom }).state;
+  assert.equal(rules.notify({ state: picked, by: "admin", to: "kiriya", names: NAMES, what: "move" }), undefined);
+  // He ends his turn: now it's his to whisper, and she has nothing to do: no text for her.
+  let turn = play(picked, "admin", { type: "stop" }).state;
+  assert.equal(rules.notify({ state: turn, by: "admin", to: "kiriya", names: NAMES, what: "move" }), undefined);
+  const word2 = clueFor(turn, 1);
+  turn = play(turn, "admin", { type: "clue", word: word2, count: 1 }).state;
+  assert.deepEqual(rules.notify({ state: turn, by: "admin", to: "kiriya", names: NAMES, what: "move" }), { title: "whisper grid ♡", body: `Josh whispered “${word2}” · 1 ♡` });
   const names = { ...NAMES };
   const won = { won: true, score: 1, found: 13, total: 13 };
   assert.equal(rules.notify({ state, by: "admin", to: "kiriya", names, what: "done", done: won }).body, "you found every bloom together ♡ 1 petal left");

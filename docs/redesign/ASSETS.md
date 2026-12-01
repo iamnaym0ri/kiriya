@@ -135,3 +135,13 @@ Four games in `src/world/play/games/artsy/`. No maintained, permissively license
 | Photo and video viewer (`src/world/chat/viewer.js`) | [PhotoSwipe](https://github.com/dimsemenov/PhotoSwipe) 5.4.4 © Dmytro Semenov (MIT) with [photoswipe-video-plugin](https://github.com/dimsemenov/photoswipe-video-plugin) 1.0.2 (ISC), unmodified npm packages | Full-screen viewer for chat photos and videos: pinch and double-tap zoom, swipe between a message's photos, swipe down to close. Styled in `Chat.css` (`.chat-viewer`). |
 | GIFs | [GIPHY](https://developers.giphy.com) API (key server-side); "Powered by GIPHY" shown in the picker as GIPHY's terms ask | The picker shows GIPHY's 200w WebP previews; sent GIFs play GIPHY's own MP4 rendition with its 480w still. `scripts/fixtures/giphy-search.json` is a local-development stand-in shaped like GIPHY's responses (real public media.giphy.com links). |
 | Chat icons (paper clip, reply, edit, trash, copy, save, expand, search) | Original line icons drawn for this site | `src/world/chat/parts.jsx` `ChatIcon`. |
+
+## Play together: the word games (2026-12-01)
+
+Letter garden and whisper grid (`shared/duo/letter-garden.js`, `shared/duo/whisper-grid.js`, `shared/duo/_words/`, screens in `src/world/play/together/games/`). Lists are rebuilt with `scripts/make-duo-words.mjs`; game code, flowers and icons are original.
+
+| List | Source and licence | Use |
+| --- | --- | --- |
+| Word list (`shared/duo/_words/enable.js`) | The [ENABLE2K word list](https://github.com/dolph/dictionary) (`enable1.txt`), public domain | 151,532 words of 3–12 letters (no q without u, none holding a blocked word), front-coded into one 478 kB string (about 197 kB gzipped). Letter garden's server plants and checks gardens with it; its screen loads the same file lazily to check words as she traces them; whisper grid's server uses it to spot compound clues. |
+| Board blocklist (`shared/duo/_words/blocked.js`) | English list of [LDNOOBW](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words) (List of Dirty, Naughty, Obscene, and Otherwise Bad Words), CC BY 4.0, plus six slurs it leaves out | 247 single words (rot13 in the file). No garden is planted that spells one in any direction, so none can be found or shown in the reveal; 34 short ones that hide inside sweet words (g-rape, co-coon, spic-e) are kept out of the word list instead. |
+| Whisper grid's cards (`shared/duo/_words/nouns.js`) | Original list written for this app (no card game's list copied) | 434 short, concrete, cute nouns of up to nine letters. |

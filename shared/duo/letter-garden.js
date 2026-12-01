@@ -45,11 +45,12 @@ function finish(state) {
   return { state, done: { winner, scores, found, total: state.secret.words.length } };
 }
 
-/** The best words nobody found: longest first (the garden's hidden treasures). */
+/** The best words nobody found: longest first (the garden's hidden treasures), plain plurals left out. */
 function missedWords(state) {
   const found = new Set(ROLES.flatMap((role) => state.rounds[role].words));
+  const garden = new Set(state.secret.words);
   return state.secret.words
-    .filter((word) => !found.has(word))
+    .filter((word) => !found.has(word) && !(word.endsWith("s") && garden.has(word.slice(0, -1))))
     .sort((a, b) => b.length - a.length || a.localeCompare(b))
     .slice(0, MISSED_SHOWN);
 }
@@ -79,8 +80,9 @@ export default {
 
   move(state, { role, move, now }) {
     const before = state;
-    state = settle(state, now);
     const type = move?.type;
+    // `last` remembers what just happened, so the notification goes out once, for a finished round.
+    state = { ...settle(state, now), last: { role, type } };
     const round = state.rounds[role];
     const save = (next) => finish({ ...state, rounds: { ...state.rounds, [role]: next } });
 
@@ -118,7 +120,7 @@ export default {
     }
 
     if (type === "settle") {
-      if (state === before) illegal("still growing ♡");
+      if (ROLES.every((who) => (state.rounds[who].ended != null) === (before.rounds[who].ended != null))) illegal("still growing ♡");
       return finish(state);
     }
 
@@ -162,9 +164,9 @@ export default {
         done.winner === "draw" ? `a draw, ${mine} each ♡ come see the garden` : done.winner === to ? `you won ${mine} to ${theirs} ✨ come see the garden` : `${byName} won ${theirs} to ${mine} ♡ come see the garden`;
       return { title: "letter garden ♡", body };
     }
-    const round = state.rounds[by];
-    if (round.ended == null) return undefined;
-    const n = round.words.length;
+    // Only the move that closed their round says so (the engine sends any text we return).
+    if (state.last?.role !== by || state.last.type !== "done") return undefined;
+    const n = state.rounds[by].words.length;
     return { title: "letter garden ♡", body: `${byName} played ${pronoun(by)} garden${n ? `: ${countWords(n)}` : ""}. your turn ♡` };
   },
 };

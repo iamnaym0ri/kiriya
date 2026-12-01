@@ -84,17 +84,21 @@ export default function Game({ duo }) {
 
 // ---------- the garden bed (every stage draws its plots with this) ----------
 
-function Bed({ size, grid, path = [], result = null, glow = null, growth = null, blooms = [], small = false, enter = false, bedRef, handlers, label }) {
+function Bed({ size, grid, path = [], result = null, glow = null, growth = null, blooms = [], small = false, enter = false, bedRef, handlers, label, onPlot = null }) {
   const on = new Map(path.map((at, index) => [at, index]));
   const centre = (at) => [(at % size) + 0.5, Math.floor(at / size) + 0.5];
+  // While you play, each plot is also a button, so VoiceOver and keyboards can spell by tapping
+  // letters in turn (a finger swipes instead: those clicks are ignored).
+  const Plot = onPlot ? "button" : "span";
   return (
-    <div className="garden-bed" data-size={size} data-small={small || undefined} data-covered={!grid || undefined} role={grid ? "img" : undefined} aria-label={label}>
+    <div className="garden-bed" data-size={size} data-small={small || undefined} data-covered={!grid || undefined} role={onPlot ? "group" : grid ? "img" : undefined} aria-label={label}>
       <div className="garden-bed__plots" ref={bedRef} {...handlers}>
         {Array.from({ length: size * size }, (_, at) => {
           const index = on.get(at);
           return (
-            <span
+            <Plot
               key={at}
+              {...(onPlot ? { type: "button", "aria-label": `${shownTile(grid[at])}, row ${Math.floor(at / size) + 1}${index != null ? ", chosen" : ""}`, onClick: (event) => event.detail === 0 && onPlot(at) } : {})}
               className="garden-plot"
               data-on={index != null || undefined}
               data-glow={(index != null && glow) || undefined}
@@ -108,7 +112,7 @@ function Bed({ size, grid, path = [], result = null, glow = null, growth = null,
                 <Growth level={1} tone={at} className="garden-plot__seed" />
               )}
               {growth?.[at] > 0 && <Growth level={growth[at]} tone={at} className="garden-plot__growth" />}
-            </span>
+            </Plot>
           );
         })}
       </div>
@@ -138,21 +142,44 @@ function growthOf(grid, size, words, known) {
   return levels;
 }
 
-function TheirLine({ duo, before }) {
+/** Their round's time ran out (their phone went away before it said "done"). */
+const ranOut = (round) => round.began != null && !round.ended && round.began + ROUND_MS + GRACE_MS < Date.now() + (Number(store.read(OFFSET_KEY, 0)) || 0);
+
+/** When their round runs out without a "done" from their phone, tell the server, so the turn moves on. */
+function useSettle(duo) {
+  const duoRef = useRef(duo);
+  duoRef.current = duo;
+  const theirs = duo.view.rounds[other(duo.me)];
+  const deadline = theirs.began != null && !theirs.ended ? theirs.began + ROUND_MS + GRACE_MS : null;
+  useEffect(() => {
+    if (deadline == null) return undefined;
+    const offset = Number(store.read(OFFSET_KEY, 0)) || 0;
+    let tries = 0;
+    let timer = 0;
+    const attempt = async () => {
+      const current = duoRef.current;
+      if (!current.active) return;
+      if (!(await current.move({ type: "settle" }, { quiet: true })) && (tries += 1) < 6) timer = setTimeout(attempt, 10_000);
+    };
+    timer = setTimeout(attempt, Math.max(0, deadline - (Date.now() + offset)) + 2500);
+    return () => clearTimeout(timer);
+  }, [deadline]);
+}
+
+function TheirLine({ duo, after = false }) {
   const { view, me, names } = duo;
   const them = other(me);
   const theirs = view.rounds[them];
   const name = (names[them] ?? "they").toLowerCase();
-  const pronoun = them === "kiriya" ? "she" : "he";
-  let text;
-  if (theirs.ended) text = before ? `${name} has played ♡ your turn` : `${name} has played ♡`;
-  else if (theirs.began != null) text = `${name} is in the garden right now ✿`;
-  else text = before ? `${name} hasn’t played yet` : `${name} hasn’t played yet. ${pronoun}’ll get a little note ♡`;
+  const text = theirs.ended || ranOut(theirs) ? `${name} has played ♡` : theirs.began != null ? `${name} is in the garden right now ✿` : `${name} hasn’t played yet`;
   return (
-    <p className="garden__their" data-owner={them}>
-      <span className="garden__their-dot" aria-hidden="true" />
-      {text}
-    </p>
+    <div className="garden__their-wrap" aria-live="polite">
+      <p className="garden__their" data-owner={them}>
+        <span className="garden__their-dot" aria-hidden="true" />
+        {text}
+      </p>
+      {after && theirs.began == null && <p className="garden__their-note">we sent {them === "kiriya" ? "her" : "him"} a little note ♡</p>}
+    </div>
   );
 }
 
@@ -160,6 +187,7 @@ function TheirLine({ duo, before }) {
 
 function Seedbed({ duo, lexicon }) {
   const { view, me } = duo;
+  useSettle(duo);
   const [starting, setStarting] = useState(false);
   const { lex, failed, retry } = lexicon;
   const begin = async () => {
@@ -176,12 +204,13 @@ function Seedbed({ duo, lexicon }) {
   };
   return (
     <div className="garden garden--seedbed" data-owner={me}>
-      <TheirLine duo={duo} before />
+      <TheirLine duo={duo} />
       <Bed size={view.size} label="your garden, still covered" />
       <p className="garden__tips">
-        same letters for you both · <strong>80 seconds</strong>
-        <br />
-        swipe across letters that touch ✿
+        <span>
+          same letters for you both · <strong>80 seconds</strong>
+        </span>
+        <span>swipe across letters that touch ✿</span>
       </p>
       {failed ? (
         <button type="button" className="duo-button duo-button--big garden__go" onClick={retry}>
@@ -216,7 +245,9 @@ function Round({ duo, lex }) {
   const offset = useMemo(() => Number(store.read(OFFSET_KEY, 0)) || 0, []);
   const deadline = mine.began + ROUND_MS;
   const leftMs = useCallback(() => deadline - (Date.now() + offset), [deadline, offset]);
-  const [remaining, setRemaining] = useState(() => Math.max(0, leftMs()));
+  // Whole seconds only (one render a second); the bar drains smoothly on its own (CSS).
+  const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil(leftMs() / 1000)));
+  const elapsed = useRef(Math.min(ROUND_MS, Math.max(0, ROUND_MS - leftMs()))).current;
   const [over, setOver] = useState(() => leftMs() <= 0);
   const [stuck, setStuck] = useState(false);
   const enter = useRef(Date.now() + offset - mine.began < 1500).current;
@@ -322,7 +353,7 @@ function Round({ duo, lex }) {
     let warned = leftMs() <= 10_000;
     const timer = setInterval(() => {
       const ms = leftMs();
-      setRemaining(Math.max(0, ms));
+      setSeconds(Math.max(0, Math.ceil(ms / 1000)));
       if (ms <= 10_000 && !warned) {
         warned = true;
         haptic("light");
@@ -436,14 +467,31 @@ function Round({ duo, lex }) {
     trace.current = null;
     setPath([]);
   };
+  // VoiceOver and keyboards: choose letters one by one, then "plant it".
+  const [tapPath, setTapPath] = useState([]);
+  const onPlot = (at) => {
+    if (!canTrace) return;
+    setTapPath((now) => {
+      if (now.at(-1) === at) return now.slice(0, -1);
+      if (now.includes(at) || (now.length && !touching(size, now.at(-1), at)) || wordOf(grid, [...now, at]).length > MAX_LETTERS) {
+        say({ kind: "far", word: "" });
+        return now;
+      }
+      return [...now, at];
+    });
+  };
+  const plantTapped = () => {
+    trace.current = { id: "keys", path: tapPath };
+    setTapPath([]);
+    onPointerUp({ pointerId: "keys" });
+  };
 
-  const live = path.length ? wordOf(grid, path) : "";
+  const spelling = path.length ? path : tapPath;
+  const live = spelling.length ? wordOf(grid, spelling) : "";
   const liveState = live.length >= MIN_LETTERS && lex ? (foundSet.has(live) ? "have" : lex.has(live) ? "new" : null) : null;
-  const shownPath = path.length ? path : (settled?.tiles ?? []);
-  const seconds = Math.ceil(remaining / 1000);
+  const shownPath = path.length ? path : tapPath.length ? tapPath : (settled?.tiles ?? []);
   const score = scoreOf(found);
   const newest = [...found].reverse();
-  const elapsed = Math.min(ROUND_MS, Math.max(0, ROUND_MS - remaining));
 
   return (
     <div className="garden garden--round" data-owner={me} data-over={over || undefined}>
@@ -454,8 +502,8 @@ function Round({ duo, lex }) {
         <span className="garden__seconds">{over ? "0" : seconds}</span>
       </div>
 
-      <div className="garden__word" aria-live="polite" data-kind={path.length ? liveState || "tracing" : flash?.kind}>
-        {path.length ? (
+      <div className="garden__word" aria-live="polite" data-kind={spelling.length ? liveState || "tracing" : flash?.kind}>
+        {spelling.length ? (
           <>
             <span className="garden__letters">{live}</span>
             {liveState === "new" && <span className="garden__points">+{points(live)}</span>}
@@ -471,6 +519,8 @@ function Round({ duo, lex }) {
               `you have “${flash.word}” ✿`
             ) : flash.kind === "short" ? (
               "3 letters or more ♡"
+            ) : flash.kind === "far" ? (
+              "pick a letter touching the last one"
             ) : (
               `“${flash.word}” isn’t a word here`
             )}
@@ -485,8 +535,9 @@ function Round({ duo, lex }) {
           size={size}
           grid={grid}
           path={shownPath}
-          result={path.length ? null : settled?.kind}
-          glow={path.length ? liveState : null}
+          result={spelling.length ? null : settled?.kind}
+          glow={spelling.length ? liveState : null}
+          onPlot={canTrace ? onPlot : null}
           growth={growth}
           blooms={blooms}
           enter={enter}
@@ -519,6 +570,16 @@ function Round({ duo, lex }) {
       </div>
 
       <div className="garden__found">
+        {tapPath.length > 0 && (
+          <div className="garden__keys">
+            <button type="button" className="duo-button" onClick={plantTapped} disabled={tapPath.length < 2}>
+              plant “{live}”
+            </button>
+            <button type="button" className="duo-button duo-button--soft" onClick={() => setTapPath([])}>
+              clear
+            </button>
+          </div>
+        )}
         <p className="garden__tally">
           <strong>{found.length}</strong> {found.length === 1 ? "word" : "words"} · <strong>{score}</strong> {score === 1 ? "point" : "points"}
         </p>
@@ -541,30 +602,13 @@ function Waiting({ duo }) {
   const { view, me } = duo;
   const { size, grid } = view;
   const mine = view.rounds[me];
-  const them = other(me);
-  const theirs = view.rounds[them];
   const [picked, setPicked] = useState(null);
   const words = useMemo(() => [...mine.words].sort(byPoints), [mine.words]);
   const growth = useMemo(() => (grid ? growthOf(grid, size, mine.words) : null), [grid, size, mine.words]);
   const path = picked && grid ? (findPath(grid, size, picked) ?? []) : [];
 
   // Their round ran out with their phone away: tell the server, so the garden can be revealed.
-  const duoRef = useRef(duo);
-  duoRef.current = duo;
-  const theirDeadline = theirs.began != null && !theirs.ended ? theirs.began + ROUND_MS + GRACE_MS : null;
-  useEffect(() => {
-    if (theirDeadline == null) return undefined;
-    const offset = Number(store.read(OFFSET_KEY, 0)) || 0;
-    let tries = 0;
-    let timer = 0;
-    const attempt = async () => {
-      const current = duoRef.current;
-      if (!current.active) return;
-      if (!(await current.move({ type: "settle" }, { quiet: true })) && (tries += 1) < 6) timer = setTimeout(attempt, 10_000);
-    };
-    timer = setTimeout(attempt, Math.max(0, theirDeadline - (Date.now() + offset)) + 2500);
-    return () => clearTimeout(timer);
-  }, [theirDeadline]);
+  useSettle(duo);
 
   return (
     <div className="garden garden--after" data-owner={me}>
@@ -573,7 +617,7 @@ function Waiting({ duo }) {
       </p>
       {grid && <Bed size={size} grid={grid} path={path} result={path.length ? "pick" : null} growth={growth} small label="your garden" />}
       <WordList words={words} owner={me} picked={picked} onPick={setPicked} empty="no words this time, that’s okay ♡" />
-      <TheirLine duo={duo} />
+      <TheirLine duo={duo} after />
     </div>
   );
 }

@@ -240,8 +240,11 @@ test("notifications: nothing at planting; 'played her garden' to the other; the 
   state = play(state, "kiriya", { type: "words", words: state.secret.words.slice(0, 14) }).state;
   state = play(state, "kiriya", { type: "done" }).state;
   assert.deepEqual(rules.notify({ state, by: "kiriya", to: "admin", names: NAMES, what: "move" }), { title: "letter garden ♡", body: "Kiriya played her garden: 14 words. your turn ♡" });
-  state = play(state, "admin", { type: "begin" }).state;
-  state = play(state, "admin", { type: "words", words: state.secret.words.slice(0, 2) }).state;
+  // The engine sends any text the rules give, so only the move that closed her round has one.
+  const again = play(state, "admin", { type: "begin" }).state;
+  assert.equal(rules.notify({ state: again, by: "admin", to: "kiriya", names: NAMES, what: "move" }), undefined);
+  state = play(again, "admin", { type: "words", words: state.secret.words.slice(0, 2) }).state;
+  assert.equal(rules.notify({ state, by: "admin", to: "kiriya", names: NAMES, what: "move" }), undefined);
   const { state: end, done } = play(state, "admin", { type: "done" });
   const result = { ...done, coop: false };
   assert.match(rules.notify({ state: end, by: "admin", to: "kiriya", names: NAMES, what: "done", done: result }).body, /^you won \d+ to \d+ ✨/);

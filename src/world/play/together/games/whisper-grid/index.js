@@ -9,11 +9,11 @@ function status(duo) {
   const themName = names[other(me)] ?? "they";
   if (duo.done) {
     if (!result || result.ended) return null;
-    if (result.won) return `every bloom found ♡ ${result.score} ${result.score === 1 ? "petal" : "petals"} left`;
+    if (result.won) return `found them all ♡ ${result.score} ${result.score === 1 ? "petal" : "petals"} left`;
     return `so close ♡ ${result.found} of ${result.total} blooms`;
   }
-  if (view.phase === "clue") return view.giver === me ? "your turn to whisper ✿" : `${themName} is thinking of a whisper…`;
-  if (view.phase === "guess") return view.giver === me ? `${themName} is guessing…` : "your turn to guess ✿";
+  if (view.phase === "clue") return view.giver === me ? "one word, one number ♡" : `${themName}’s turn to whisper`;
+  if (view.phase === "guess") return view.giver === me ? `${themName} is guessing` : "your turn to guess ✿";
   return null;
 }
 

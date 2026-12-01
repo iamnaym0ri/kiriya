@@ -205,7 +205,7 @@ function Strip({ duo, card }) {
     return (
       <div className="duo-strip" data-tone="done" role="status">
         <span className="duo-strip__line">{custom ?? resultLine(duo, card)}</span>
-        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start()}>
+        <button type="button" className="duo-button" disabled={duo.pending} onClick={() => duo.start(card.again?.(duo))}>
           again ♡
         </button>
       </div>

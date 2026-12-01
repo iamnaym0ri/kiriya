@@ -69,11 +69,12 @@ export default {
   title: "whisper grid",
   best: "high",
 
-  setup({ first, rng }) {
+  setup({ first, starter, rng }) {
     const { cards, keys } = deal(rng);
     return {
       cards,
       first,
+      starter,
       giver: first,
       phase: "clue",
       clue: null,
@@ -160,7 +161,12 @@ export default {
       if (done.thorn != null) return { title, body: `oh no, a thorn ♡ ${done.found} of ${done.total} blooms. again?` };
       return { title, body: `out of petals: ${done.found} of ${done.total} blooms ♡ again?` };
     }
-    if (state.phase === "guess" && state.clue) return { title, body: `${byName} whispered “${state.clue.word}” · ${state.clue.count} ♡` };
+    // A new whisper (no picks on it yet). The starter's very first one carries the invite.
+    if (state.phase === "guess" && state.clue && !lastTurn(state).picks.length) {
+      const whispered = `“${state.clue.word}” · ${state.clue.count}`;
+      if (state.turns.length === 1 && by === state.starter) return { title: `${byName} wants to play whisper grid ♡`, body: `${by === "kiriya" ? "she" : "he"} whispered ${whispered} · your guess ♡` };
+      return { title, body: `${byName} whispered ${whispered} ♡` };
+    }
     if (state.phase === "clue" && state.giver === to) {
       const found = (lastTurn(state)?.picks ?? []).filter((pick) => pick.hit === "bloom").length;
       return { title, body: `${byName} found ${found ? `${found} bloom${found === 1 ? "" : "s"}` : "a leaf"} ✿ your turn to whisper` };
