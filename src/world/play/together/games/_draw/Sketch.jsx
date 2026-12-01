@@ -8,7 +8,8 @@ import "./draw.css";
  * - `mode="still"`: the finished drawing;
  * - `mode="replay"`: drawn again stroke by stroke at the speed it was made, a little pen dot at the
  *   tip; a tap skips to the end (`onEnd` either way). A new `playKey` plays it again;
- * - `mode="live"`: `strokes` plus the stroke in progress (`live`, a compact stroke), as it streams in.
+ * - `mode="live"`: `strokes` plus the stroke in progress (`live`, a compact stroke), as it streams in;
+ * - `mode="blank"`: just the paper (before a replay begins, so nothing is given away).
  * `height` is the page's height in units (the width is always 1000).
  */
 export default function Sketch({ strokes, height = 1000, mode = "still", live = null, playKey = 0, onEnd, label = "a drawing", className = "", children }) {
@@ -28,13 +29,17 @@ export default function Sketch({ strokes, height = 1000, mode = "still", live = 
     return () => observer.disconnect();
   }, []);
 
-  // Still and live: paint everything whenever it changes.
+  // Still, live and blank: paint everything whenever it changes.
   useEffect(() => {
     if (mode === "replay" || !size || !canvas.current) return;
     scale.current = fitCanvas(canvas.current, size, height);
     const ctx = canvas.current.getContext("2d");
-    paintAll(ctx, list, scale.current);
-    if (mode === "live" && live?.length >= 4) paintStroke(ctx, decodeStroke(live));
+    paintAll(ctx, mode === "blank" ? [] : list, scale.current);
+    if (mode === "live" && live?.length >= 4) {
+      const stroke = decodeStroke(live);
+      paintStroke(ctx, stroke);
+      penAt(ctx, stroke.points.at(-1), stroke);
+    }
   }, [mode, size, height, list, live]);
 
   return (
@@ -97,16 +102,7 @@ function Replay({ canvas, strokes, size, height, playKey, onEnd }) {
           const eraser = item.stroke.eraser;
           tctx.setTransform(scale, 0, 0, scale, 0, 0);
           paintStroke(eraser ? ctx : tctx, item.stroke, count, tail);
-          // The pen: a soft glow in the ink's colour at the tip, so it feels like someone is drawing now.
-          tctx.beginPath();
-          tctx.arc(tip[0], tip[1], eraser ? 38 : 20, 0, Math.PI * 2);
-          tctx.globalAlpha = eraser ? 0.5 : 0.24;
-          tctx.fillStyle = eraser ? "#ffffff" : INKS[item.stroke.ink];
-          tctx.fill();
-          tctx.globalAlpha = 1;
-          tctx.lineWidth = 3.5;
-          tctx.strokeStyle = eraser ? "rgb(84 56 95 / 0.4)" : "rgb(255 255 255 / 0.95)";
-          tctx.stroke();
+          penAt(tctx, tip, item.stroke);
         }
       }
       if (bar.current) bar.current.style.transform = `scaleX(${plan.total ? Math.min(1, t / plan.total) : 1})`;
@@ -159,11 +155,27 @@ function Replay({ canvas, strokes, size, height, playKey, onEnd }) {
           <span ref={bar} />
         </span>
         <span className="ink-page__hint" aria-hidden="true">
-          tap to skip ⏭
+          tap to see it all ♡
         </span>
       </button>
     </>
   );
+}
+
+/** The pen: a soft glow in the ink's colour at the tip, so it feels like someone is drawing right now. */
+function penAt(ctx, tip, stroke) {
+  if (!tip) return;
+  const eraser = stroke.eraser;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.beginPath();
+  ctx.arc(tip[0], tip[1], eraser ? 40 : 28, 0, Math.PI * 2);
+  ctx.globalAlpha = eraser ? 0.5 : 0.24;
+  ctx.fillStyle = eraser ? "#ffffff" : INKS[stroke.ink];
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = eraser ? "rgb(84 56 95 / 0.4)" : "rgb(255 255 255 / 0.95)";
+  ctx.stroke();
 }
 
 /** Paints a drawing (or a few stacked on one page) once into a plain canvas: thumbnails. */

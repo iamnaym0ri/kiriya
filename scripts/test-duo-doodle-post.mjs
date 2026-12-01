@@ -298,6 +298,16 @@ test("Giving up ends the run: the word is shown, the points stay", () => {
   assert.equal(play(zero, "admin", { type: "pass" }).done.won, false);
 });
 
+test("The next run starts with the one who didn't draw last", () => {
+  for (const lastDrawer of ["kiriya", "admin"]) {
+    const previous = { first: "kiriya", state: { drawer: lastDrawer }, result: { won: true, score: 2 } };
+    const state = rules.setup({ first: lastDrawer, starter: "kiriya", rng: seeded(3), previous });
+    assert.equal(state.drawer, lastDrawer === "kiriya" ? "admin" : "kiriya");
+  }
+  assert.equal(rules.setup({ first: "admin", rng: seeded(3), previous: null }).drawer, "admin");
+  assert.equal(rules.setup({ first: "admin", rng: seeded(3), previous: { state: {} } }).drawer, "admin");
+});
+
 test("Ending from the menu keeps the run's points", () => {
   let state = rules.setup({ first: "kiriya", rng: seeded(8) });
   assert.deepEqual(rules.end(state, { role: "kiriya" }), { score: 0, won: null, rounds: 0 }, "an empty run neither counts nor breaks a streak");
@@ -319,7 +329,7 @@ test("Notifications: the invite, the posted doodle, the end — and never the wo
   assert.equal(said(state, "admin"), undefined, "his pick is no news for her");
   state = play(state, "admin", { type: "draw", strokes: doodle() }).state;
   const posted = said(state, "admin");
-  assert.deepEqual(posted, { title: "Josh sent you a doodle ✎", body: "a medium one (2 ♡), can you guess it?" });
+  assert.deepEqual(posted, { title: "Josh sent you a doodle ✉︎", body: "a medium one (2 ♡), can you guess it?" });
   const wrong = [...word.replace(/ /g, "")].reverse().join("");
   if (wrong !== word.replace(/ /g, "")) {
     const tried = play(state, "kiriya", { type: "guess", guess: wrong }).state;
@@ -367,6 +377,8 @@ test("A whole run: many rounds, swapping, the word always hidden, the state stay
     assert.ok(size < 100_000, `round ${round}: the state is ${size} characters`);
   }
   assert.ok(state.rounds.some((r) => r.drawing === null), "the oldest doodles gave up their drawings to stay small");
+  assert.ok(view(state, "kiriya").rounds.every((r) => r.drawing === null), "mid-run, the gallery's drawings stay on the server");
+  assert.ok(JSON.stringify(view(state, "admin")).length < 12_000, "so a move's answer stays small");
   assert.ok(state.rounds.at(-1).drawing, "the newest keep theirs");
   assert.equal(new Set(state.rounds.map((r) => r.word)).size, 24, "no word twice in a run");
   const drawer = state.drawer;

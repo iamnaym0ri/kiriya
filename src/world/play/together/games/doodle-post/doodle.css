@@ -267,7 +267,11 @@
   display: grid;
   place-items: center;
   width: var(--slot);
-  height: 42px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  color: var(--theme-ink, #54385f);
+  -webkit-tap-highlight-color: transparent;
   box-sizing: border-box;
   border-bottom: 3px solid color-mix(in srgb, var(--theme-line, #d5bedf) 90%, var(--theme-ink, #54385f) 10%);
   background: color-mix(in srgb, var(--theme-paper, #fff9fd) 70%, transparent);
@@ -276,6 +280,7 @@
   transition: background 120ms ease;
 }
 .doodle__blank[data-filled] {
+  cursor: pointer;
   border-bottom-color: var(--owner);
   background: var(--owner-soft);
   color: var(--owner-ink);
@@ -299,7 +304,7 @@
   border-radius: 13px;
   background: #fff;
   color: var(--theme-ink, #54385f);
-  font: 700 24px/1 var(--font-hand);
+  font: 700 28px/1 var(--font-hand);
   box-shadow:
     inset 0 0 0 1.5px color-mix(in srgb, var(--theme-line, #d5bedf) 70%, transparent),
     0 2.5px 0 color-mix(in srgb, var(--theme-line, #d5bedf) 95%, #54385f 10%);
@@ -343,21 +348,46 @@
   font-weight: 500;
 }
 
+/* The doodle arriving: the envelope opens, then slips away for the replay. */
+.doodle__opening {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #fffaf3;
+  pointer-events: none;
+  animation: doodle-open-away 620ms ease forwards;
+}
+.doodle__opening svg {
+  width: 46%;
+  overflow: visible;
+}
+.doodle__flap {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: doodle-flap 280ms 60ms ease-in forwards;
+}
+@keyframes doodle-flap {
+  to {
+    transform: scaleY(-1);
+  }
+}
+@keyframes doodle-open-away {
+  0%,
+  55% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(16%) scale(0.92);
+  }
+}
+
 /* ---------- the drawer waiting on a guess ---------- */
 .doodle__theirs .doodle__page {
   flex: none;
   width: min(100cqw - 24px, 100cqh - 150px, 360px);
-}
-.doodle__posted {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  padding: 4px 10px;
-  border-radius: 99px;
-  background: rgb(255 255 255 / 0.9);
-  color: var(--owner-ink);
-  font: 700 12px/1.2 var(--font-ui);
-  box-shadow: 0 1px 4px rgb(84 56 95 / 0.14);
 }
 .doodle__their-tries {
   display: flex;
@@ -469,9 +499,10 @@
 }
 .doodle__gallery {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 120px));
+  justify-content: center;
   gap: 10px;
-  width: min(100%, 380px);
+  width: min(100%, 400px);
   margin: 8px 0 0;
   padding: 0 0 8px;
   list-style: none;

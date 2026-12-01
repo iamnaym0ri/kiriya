@@ -6,6 +6,7 @@ import { Mark } from "../../DuoStage.jsx";
 import Sketch from "../_draw/Sketch.jsx";
 import Studio from "../_draw/Studio.jsx";
 import { applyInk, emptyInk, inkMessage } from "../_draw/live.js";
+import { dropDraft } from "../_draw/draft.js";
 import { reducedMotion } from "../_draw/ink.js";
 import "./doodle.css";
 
@@ -79,13 +80,19 @@ function useAnnouncements({ view, me, names, them, done, result }) {
   return said;
 }
 
-/** "2 doodles · 3 ♡ together": the run so far. */
-function RunLine({ view }) {
-  const guessed = view.rounds?.filter((round) => round.guessed).length ?? 0;
-  if (!guessed) return <p className="doodle__run">doodle {view.round}</p>;
+/** "doodle 3 · 4 ♡ together": the run so far (every round before this one was guessed). */
+function RunLine({ view, extra = null }) {
+  const guessed = view.round - 1;
   return (
     <p className="doodle__run">
-      doodle {view.round} · <strong>{view.points} ♡</strong> together
+      doodle {view.round}
+      {guessed > 0 && (
+        <>
+          {" "}
+          · <strong>{view.points} ♡</strong> together
+        </>
+      )}
+      {extra && ` · ${extra}`}
     </p>
   );
 }
@@ -185,7 +192,7 @@ function DrawTurn({ duo }) {
       height={SIDE}
       limits={LIMITS}
       label={`drawing paper: draw ${view.word}`}
-      sendLabel={`send to ${names[them]} ✉`}
+      sendLabel={`send to ${names[them]} ✉︎`}
       sending={duo.pending}
       onSend={onSend}
       onStrokes={(before, after) => {
@@ -200,17 +207,33 @@ function DrawTurn({ duo }) {
 
 // ---------- waiting for them to pick or draw ----------
 
-function Envelope() {
+/** The envelope a doodle travels in; the pencil scribbles only while they're here drawing. */
+function Envelope({ pencil = false }) {
   return (
     <svg className="doodle__envelope" viewBox="0 0 120 96" aria-hidden="true">
       <rect x="10" y="22" width="100" height="66" rx="10" fill="#fff4e6" stroke="#e9c9a8" strokeWidth="2.5" />
       <path d="M12 28 60 62 108 28" fill="none" stroke="#e9c9a8" strokeWidth="2.5" strokeLinejoin="round" />
       <path d="M60 58c-6-4.2-9.5-7.6-9.5-11.6 0-2.7 2.1-4.9 4.8-4.9 1.9 0 3.6 1 4.7 2.7 1.1-1.7 2.8-2.7 4.7-2.7 2.7 0 4.8 2.2 4.8 4.9 0 4-3.5 7.4-9.5 11.6z" fill="#f0649a" />
-      <g className="doodle__pencil">
-        <rect x="76" y="2" width="9" height="34" rx="2" transform="rotate(32 80 19)" fill="#f7c63e" />
-        <path d="M71.2 33.6 69 41l6.2-4.4z" fill="#46304f" />
-      </g>
+      {pencil && (
+        <g className="doodle__pencil">
+          <rect x="76" y="2" width="9" height="34" rx="2" transform="rotate(32 80 19)" fill="#f7c63e" />
+          <path d="M71.2 33.6 69 41l6.2-4.4z" fill="#46304f" />
+        </g>
+      )}
     </svg>
+  );
+}
+
+/** The doodle arriving: the envelope's flap opens and it slips away (about 600 ms) before the replay. */
+function Opening() {
+  return (
+    <span className="doodle__opening" aria-hidden="true">
+      <svg viewBox="0 0 120 96">
+        <rect x="10" y="22" width="100" height="66" rx="10" fill="#fff4e6" stroke="#e9c9a8" strokeWidth="2.5" />
+        <path className="doodle__flap" d="M12 24 60 60 108 24Z" fill="#fde9d4" stroke="#e9c9a8" strokeWidth="2.5" strokeLinejoin="round" />
+        <path d="M60 58c-6-4.2-9.5-7.6-9.5-11.6 0-2.7 2.1-4.9 4.8-4.9 1.9 0 3.6 1 4.7 2.7 1.1-1.7 2.8-2.7 4.7-2.7 2.7 0 4.8 2.2 4.8 4.9 0 4-3.5 7.4-9.5 11.6z" fill="#f0649a" />
+      </svg>
+    </span>
   );
 }
 
@@ -225,14 +248,19 @@ function Waiting({ duo }) {
   };
   useDuoSignal(duo, "ink", take);
   useDuoSignal(duo, "ink-all", take);
-  // Coming in while they draw (or having missed a stroke): ask for everything so far.
+  // Coming in while they draw, or missing strokes: ask once for everything so far.
   const signal = duo.signal;
+  const asked = useRef(null);
+  const canAsk = drawing && here && duo.live;
   useEffect(() => {
-    if (!drawing || !here || !duo.live) return undefined;
-    signal("ink-hello", { r });
-    const timer = setInterval(() => signal("ink-hello", { r }), 20_000);
-    return () => clearInterval(timer);
-  }, [drawing, here, duo.live, ink.behind, r, signal]);
+    if (canAsk && asked.current !== r) {
+      asked.current = r;
+      signal("ink-hello", { r });
+    }
+  }, [canAsk, r, signal]);
+  useEffect(() => {
+    if (canAsk && ink.behind) signal("ink-hello", { r });
+  }, [ink.behind]); // eslint-disable-line react-hooks/exhaustive-deps
   const watching = drawing && (ink.strokes.length > 0 || ink.live);
   useEffect(() => {
     if (watching) watched.add(r);
@@ -246,10 +274,10 @@ function Waiting({ duo }) {
           <span className="doodle__live">live ✎</span>
         </Sketch>
       ) : (
-        <Envelope />
+        <Envelope pencil={drawing && here} />
       )}
       {drawing && <p className="doodle__wait-line">{`${aTier(view.tier)} word, worth ${pointsOf(view.tier)} ♡`}</p>}
-      <p className="doodle__wait-sub">{here ? "you’ll see it the moment it’s posted ♡" : `you’ll get a little ping when ${name} posts it ♡`}</p>
+      <p className="doodle__wait-sub">{here ? "you’ll see it the moment it’s posted ♡" : "the doodle comes to you by post ✉︎"}</p>
     </div>
   );
 }
@@ -264,7 +292,16 @@ function Guess({ duo }) {
   const total = pattern.reduce((sum, n) => sum + n, 0);
   const [play, setPlay] = useState(() => (watched.has(r) ? 0 : 1));
   const [playing, setPlaying] = useState(() => !watched.has(r));
-  const [filled, setFilled] = useState([]);
+  // A first look: the envelope opens (about 600 ms), then the doodle replays.
+  const [opening, setOpening] = useState(() => !watched.has(r) && !reducedMotion());
+  useEffect(() => {
+    if (!opening) return undefined;
+    const timer = setTimeout(() => setOpening(false), 620);
+    return () => clearTimeout(timer);
+  }, [opening]);
+  // One slot per letter of the word: the bank tile in it, or null.
+  const [filled, setFilled] = useState(() => Array(total).fill(null));
+  const placed = filled.filter((index) => index != null);
   const [order, setOrder] = useState(() => bank.map((_, index) => index));
   const [shake, setShake] = useState(0);
   const [asking, setAsking] = useState(false);
@@ -272,6 +309,7 @@ function Guess({ duo }) {
   useEffect(() => () => clearTimeout(clearTimer.current), []);
   const busy = pending || shake > 0;
 
+  const empty = () => Array(total).fill(null);
   const submit = async (next) => {
     const guess = next.map((index) => bank[index]).join("");
     const answer = await duo.move({ type: "guess", guess });
@@ -280,22 +318,30 @@ function Guess({ duo }) {
       haptic("warning");
       setShake((n) => n + 1);
       clearTimer.current = setTimeout(() => {
-        setFilled([]);
+        setFilled(empty());
         setShake(0);
       }, 720);
-    } else if (!answer) setFilled([]);
+    } else if (!answer) setFilled(empty());
   };
   const tap = (index) => {
-    if (busy || filled.includes(index) || filled.length >= total) return;
-    const next = [...filled, index];
+    const slot = filled.indexOf(null);
+    if (busy || filled.includes(index) || slot < 0) return;
+    const next = filled.slice();
+    next[slot] = index;
     setFilled(next);
     haptic("light");
-    if (next.length === total) submit(next);
+    if (!next.includes(null)) submit(next);
+  };
+  /** A letter in a blank goes back to the bank. */
+  const lift = (slot) => {
+    if (busy || filled[slot] == null) return;
+    const next = filled.slice();
+    next[slot] = null;
+    setFilled(next);
+    haptic("light");
   };
   const back = () => {
-    if (busy || !filled.length) return;
-    setFilled(filled.slice(0, -1));
-    haptic("light");
+    for (let slot = filled.length - 1; slot >= 0; slot -= 1) if (filled[slot] != null) return lift(slot);
   };
   const mix = () => {
     const next = [...order];
@@ -318,7 +364,7 @@ function Guess({ duo }) {
       <Sketch
         className="doodle__page"
         strokes={view.drawing}
-        mode={playing ? "replay" : "still"}
+        mode={opening ? "blank" : playing ? "replay" : "still"}
         playKey={play}
         onEnd={() => {
           setPlaying(false);
@@ -326,6 +372,7 @@ function Guess({ duo }) {
         }}
         label={`${names[them]}’s doodle`}
       >
+        {opening && <Opening />}
         {!playing && (
           <button
             type="button"
@@ -340,13 +387,21 @@ function Guess({ duo }) {
           </button>
         )}
       </Sketch>
-      <div className="doodle__blanks" role="group" data-shake={shake || undefined} aria-label={`${total} letters: ${filled.map((index) => bank[index]).join(" ") || "empty"}`} data-size={total > 8 ? "small" : undefined}>
+      <div className="doodle__blanks" role="group" data-shake={shake || undefined} aria-label={`${total} letters`} data-size={total > 8 ? "small" : undefined}>
         {groups.map((group, g) => (
           <span className="doodle__word" key={g}>
             {group.map((slot) => (
-              <span key={slot} className="doodle__blank" data-filled={filled[slot] != null || undefined}>
+              <button
+                key={slot}
+                type="button"
+                className="doodle__blank"
+                data-filled={filled[slot] != null || undefined}
+                disabled={busy || filled[slot] == null}
+                onClick={() => lift(slot)}
+                aria-label={filled[slot] != null ? `${bank[filled[slot]]}, tap to take it back` : `blank ${slot + 1}`}
+              >
                 {filled[slot] != null ? bank[filled[slot]] : ""}
-              </span>
+              </button>
             ))}
           </span>
         ))}
@@ -359,7 +414,7 @@ function Guess({ duo }) {
         ))}
       </div>
       <div className="doodle__tools">
-        <button type="button" className="doodle__tool" onClick={back} disabled={busy || !filled.length} aria-label="take back a letter">
+        <button type="button" className="doodle__tool" onClick={back} disabled={busy || !placed.length} aria-label="take back a letter">
           ⌫
         </button>
         <button type="button" className="doodle__tool" onClick={mix} disabled={busy} aria-label="mix the letters">
@@ -368,13 +423,12 @@ function Guess({ duo }) {
         <span className="doodle__tries" aria-label={tries.length ? `tried ${tries.join(", ")}` : undefined}>
           {tries.length > 0 && (
             <>
-              not <s>{tries.at(-1)}</s>
-              {view.triesCount > 1 ? ` +${view.triesCount - 1}` : ""}
+              not <s>{tries.at(-1)}</s> ♡ try again
             </>
           )}
         </span>
         <button type="button" className="doodle__tool doodle__tool--soft" onClick={() => setAsking(true)} disabled={busy}>
-          I give up
+          give up
         </button>
       </div>
       {asking && (
@@ -410,17 +464,17 @@ function Guess({ duo }) {
 // ---------- the drawer, waiting for the guess ----------
 
 function TheyGuess({ duo }) {
-  const { view, names, them, here } = duo;
+  const { view, names, them, here, match } = duo;
   const name = names[them];
   const tries = view.tries ?? [];
+  // Posted: whatever this phone still kept for this doodle (a reply lost on the way) can go.
+  useEffect(() => dropDraft(`doodle:${match.id}:${view.round}`), [match.id, view.round]);
   return (
     <div className="doodle__theirs">
-      <RunLine view={view} />
-      <Sketch className="doodle__page" strokes={view.drawing} label={`your doodle of ${view.word}`}>
-        <span className="doodle__posted">posted ✉</span>
-      </Sketch>
+      <RunLine view={view} extra="posted ✉︎" />
+      <Sketch className="doodle__page" strokes={view.drawing} label={`your doodle of ${view.word}`} />
       <p className="doodle__wait-line">
-        your <strong>“{view.word}”</strong> is in the post ✉
+        your <strong>“{view.word}”</strong> is in the post ✉︎
       </p>
       {tries.length > 0 ? (
         <p className="doodle__their-tries">
@@ -430,7 +484,7 @@ function TheyGuess({ duo }) {
           ))}
         </p>
       ) : (
-        <p className="doodle__wait-sub">{here ? `${name}’s guesses pop up here ♡` : `${name} gets a little ping ♡`}</p>
+        here && <p className="doodle__wait-sub">{`${name}’s guesses pop up here ♡`}</p>
       )}
     </div>
   );
@@ -476,12 +530,19 @@ function Cheer({ duo }) {
 // ---------- the end of a run ----------
 
 function Finale({ duo }) {
-  const { view, result, names, me } = duo;
-  const rounds = useMemo(() => view.rounds ?? [], [view.rounds]);
-  const guessed = rounds.filter((round) => round.guessed).length;
-  const [open, setOpen] = useState(null);
+  const { view, result, names, me, them } = duo;
   const passed = result?.ended === "passed";
-  const missed = passed ? rounds.at(-1) : null;
+  // A doodle still in the post when the run was stopped (⋯ menu) joins the gallery, unguessed.
+  const rounds = useMemo(() => {
+    const kept = view.rounds ?? [];
+    if (passed || !view.drawing) return kept;
+    return [...kept, { word: view.word, by: view.drawer, tier: view.tier, points: 0, guessed: false, tries: view.triesCount ?? 0, drawing: view.drawing }];
+  }, [passed, view.rounds, view.drawing, view.word, view.drawer, view.tier, view.triesCount]);
+  // The gallery keeps the last 40; the count comes from the run itself.
+  const guessed = result?.rounds ?? Math.max(0, view.round - 1);
+  const [open, setOpen] = useState(null);
+  const lastOne = rounds.at(-1);
+  const missed = lastOne && !lastOne.guessed ? lastOne : null;
   const word = useRef(null);
   const reveal = duo.reveal;
   useEffect(() => {
@@ -492,12 +553,13 @@ function Finale({ duo }) {
     }, reducedMotion() ? 0 : 520);
     return () => clearTimeout(timer);
   }, [duo.revealed, reveal]);
+  const watchable = rounds.some((round) => round.drawing);
   return (
     <div className="doodle__finale">
       {missed ? (
         <div className="doodle__reveal" ref={word}>
-          <span>it was</span>
-          <strong>“{missed.word}”</strong>
+          <span>{missed.by === me ? `${names[them]} couldn’t guess your` : "it was"}</span>
+          <strong>“{missed.word}”{missed.by === me ? " ♡" : ""}</strong>
         </div>
       ) : (
         <div className="doodle__reveal" ref={word}>
@@ -506,9 +568,11 @@ function Finale({ duo }) {
         </div>
       )}
       <p className="doodle__score">
-        {guessed} {guessed === 1 ? "doodle" : "doodles"} guessed{rounds.some((round) => round.drawing) ? " · tap one to watch it again ↻" : ""}
+        {guessed
+          ? `${guessed} ${guessed === 1 ? "doodle" : "doodles"} guessed${watchable ? " · tap one to watch it again ↻" : ""}`
+          : "this one got away ♡ start a new run?"}
       </p>
-      {rounds.length > 0 ? (
+      {rounds.length > 0 && (
         <ul className="doodle__gallery" aria-label="this run’s doodles">
           {rounds.map((round, index) => (
             <li key={`${index}-${round.word}`}>
@@ -526,8 +590,6 @@ function Finale({ duo }) {
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="doodle__wait-sub">no doodles this time, start a new run ♡</p>
       )}
       {open != null && rounds[open] && <Viewer round={rounds[open]} names={names} me={me} onClose={() => setOpen(null)} />}
     </div>

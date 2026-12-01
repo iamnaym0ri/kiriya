@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomBytes } from "node:crypto";
-import rules, { LIMITS, NAME_MAX, PANEL, PARTS, STRIP, cleanName } from "../shared/duo/folded-monsters.js";
+import rules, { LIMITS, NAME_MAX, PANEL, PARTS, STRIP, STRIP_CHARS, cleanName } from "../shared/duo/folded-monsters.js";
 import { DuoMoveError } from "../shared/duo/kit.js";
-import { ERASER, clipBand, decodeStroke, encodeStroke, joinMarks } from "../shared/duo/drawing.js";
+import { ERASER, clipBand, decodeStroke, drawingChars, encodeStroke, fitBand, joinMarks } from "../shared/duo/drawing.js";
 
 const refuses = (fn, pattern) =>
   assert.throws(fn, (error) => {
@@ -23,6 +23,8 @@ const EYES = [stroke([[300, 200], [320, 210], [340, 200]], 0, 1), stroke([[600, 
 const NECK = [stroke([[400, 500], [400, 640], [410, 700], [420, PANEL]], 3), stroke([[600, 500], [600, 650], [590, PANEL + 20]], 3)];
 const head = () => [...EYES, ...NECK];
 const body = () => [stroke([[420, 0], [380, 300], [400, 600], [430, PANEL]], 2), stroke([[590, 0], [640, 300], [600, 700], [560, PANEL]], 2), stroke([[500, 300], [500, 300]], 4, 1)];
+/** A part as the server keeps it (checked like a real move). */
+const checkPart = (strokes) => strokes.slice(0, LIMITS.strokes);
 const legs = () => [stroke([[430, 0], [420, 400], [380, 700]], 5), stroke([[560, 0], [580, 400], [620, 700]], 5)];
 
 /** Every point of every strip sits inside the strip, and nothing of a part's secret top shows. */
@@ -34,7 +36,8 @@ function assertFolded(state) {
     assert.equal(seen.secret, undefined);
     const text = JSON.stringify(seen);
     for (const part of state.secret.parts) for (const secret of part) assert.ok(!text.includes(JSON.stringify(secret)), `${role}'s view carries a whole stroke`);
-    for (const strip of seen.strips) for (const piece of strip) for (const [x, y] of decodeStroke(piece).points) assert.ok(y >= 0 && y <= STRIP && Number.isInteger(x), `a strip point at y ${y}`);
+    assert.equal(seen.strips, undefined, "only the latest strip travels");
+    for (const piece of seen.strip ?? []) for (const [x, y] of decodeStroke(piece).points) assert.ok(y >= 0 && y <= STRIP && Number.isInteger(x), `a strip point at y ${y}`);
   }
 }
 
@@ -75,12 +78,51 @@ test("Join marks: where ink reaches the fold, merged when close, in the ink's co
   assert.equal(joinMarks([stroke([[100, 90], [130, 90]]), stroke([[140, 88], [150, 90]])], STRIP).length, 1, "touches close together are one mark");
 });
 
-test("Names are tidied and kept short", () => {
+test("Names are tidied, kept short, well-formed and visible", () => {
   assert.equal(cleanName("  sir   wobbles \n"), "sir wobbles");
   assert.equal(cleanName("x".repeat(40)).length, NAME_MAX);
   assert.equal([...cleanName("🐙".repeat(30))].length, NAME_MAX, "emoji count as one");
   assert.equal(cleanName(42), "");
   assert.equal(cleanName("\u0000\u0007"), "");
+  // A lone surrogate (jsonb refuses it) goes; so do invisible characters.
+  assert.equal(cleanName("\ud83d"), "");
+  assert.equal(cleanName("mo\ud83dchi"), "mochi");
+  assert.equal(cleanName("\u200b\u200b"), "", "zero-width spaces aren't a name");
+  assert.equal(cleanName("\u202egloop"), "gloop", "no direction override");
+  assert.equal(cleanName("bis\u00adcuit"), "biscuit", "no soft hyphen");
+  assert.equal(cleanName("   \u3000 "), "", "only spaces isn't a name");
+  // A joiner inside an emoji stays (a family emoji is still one creature-namer's choice).
+  assert.equal(cleanName("👩\u200d🍳 chef"), "👩\u200d🍳 chef");
+  assert.equal(cleanName("a\u200db"), "ab");
+  for (const name of ["\ud83d", "🐙".repeat(30), "\u202e\u200dok"]) assert.doesNotThrow(() => JSON.parse(JSON.stringify(cleanName(name))));
+});
+
+test("A zig-zag across the fold: the strip stays small, the join lines come first", () => {
+  const top = PANEL - STRIP;
+  // Two lines down to the edge (the joins), then a zig-zag across the fold, hundreds of times.
+  const zig = [stroke([[400, 600], [400, PANEL]], 3), stroke([[600, 600], [600, PANEL]], 3)];
+  for (let i = 0; i < 40; i += 1)
+    zig.push(stroke(Array.from({ length: 60 }, (_, j) => [20 + ((j * 16 + i * 3) % 960), j % 2 ? top - 40 : top + 60 + (i % 20)]), i % 6));
+  const part = checkPart(zig);
+  const raw = clipBand(part, top, PANEL);
+  assert.ok(drawingChars(raw) > STRIP_CHARS, `the raw band is ${drawingChars(raw)} characters`);
+  const strip = fitBand(raw, STRIP, STRIP_CHARS);
+  assert.ok(drawingChars(strip) <= STRIP_CHARS, `the strip is ${drawingChars(strip)} characters`);
+  assert.equal(joinMarks(strip, STRIP).length >= 2, true, "the lines to join survive");
+  let state = rules.setup({ first: "kiriya" });
+  state = play(state, "kiriya", { type: "draw", part: 0, strokes: part }).state;
+  assert.ok(drawingChars(state.strip) <= STRIP_CHARS);
+  state = play(state, "admin", { type: "draw", part: 1, strokes: part }).state;
+  const size = JSON.stringify(state).length;
+  assert.ok(size < 70_000, `two zig-zag parts and the strip: ${size} characters`);
+  const seen = JSON.stringify(view(state, "kiriya")).length;
+  assert.ok(seen < 10_000, `what a phone gets while folded: ${seen} characters`);
+});
+
+test("Join marks skip ink that was rubbed out", () => {
+  const band = [stroke([[200, 0], [200, STRIP]], 0), stroke([[700, 0], [700, STRIP]], 1), encodeStroke({ ink: ERASER, size: 1, points: [[700, STRIP - 5, 0], [700, STRIP, 10]] })];
+  const marks = joinMarks(band, STRIP);
+  assert.deepEqual(marks.map((mark) => mark.x), [200]);
 });
 
 // ---------- the rules ----------
@@ -109,7 +151,7 @@ test("Drawing a part: only whose turn it is, only that part, only a real drawing
   state = outcome.state;
   assert.equal(state.part, 1);
   assert.equal(rules.turn(state), "admin");
-  assert.equal(state.strips.length, 1);
+  assert.ok(state.strip.length > 0);
   assertFolded(state);
   // The same head sent twice (a double tap, a slow network) is turned away, not drawn twice.
   refuses(() => play(state, "kiriya", { type: "draw", part: 0, strokes: head() }), /already drawn/);
@@ -123,12 +165,12 @@ test("A whole monster: folded until the legs, then both name it; names show toge
   state = play(state, "kiriya", { type: "draw", part: 1, strokes: body() }).state;
   assertFolded(state);
   assert.equal(rules.turn(state), "admin");
-  assert.equal(state.strips.length, 2);
+  assert.ok(state.strip.length > 0, "the body's strip, for the legs");
   const { state: drawn, done } = play(state, "admin", { type: "draw", part: 2, strokes: legs() });
   assert.equal(done, undefined, "not done until it's named");
   state = drawn;
   assert.equal(state.phase, "name");
-  assert.deepEqual(state.strips, [], "no strips needed once it unfolds");
+  assert.equal(state.strip, null, "no strip needed once it unfolds");
   assert.deepEqual(rules.turn(state).sort(), ["admin", "kiriya"]);
   // Unfolded for both now.
   for (const role of ["kiriya", "admin"]) assert.deepEqual(view(state, role).parts, [head(), body(), legs()]);
@@ -169,9 +211,9 @@ test("Notifications: the invite, whose part, the finished monster, the names —
   let state = rules.setup({ first: "kiriya", starter: "kiriya" });
   assert.match(rules.notify({ state, by: "admin", to: "kiriya", names, what: "start" }).body, /you draw the head first/);
   state = play(state, "kiriya", { type: "draw", part: 0, strokes: head() }).state;
-  assert.deepEqual(said(state, "kiriya"), { title: "Kiriya wants to draw a folded monster ♡", body: "Kiriya drew a head ✂ your turn: draw the body, join the lines at the fold" });
+  assert.deepEqual(said(state, "kiriya"), { title: "Kiriya wants to draw a folded monster ♡", body: "Kiriya drew a head ✂︎ your turn: draw the body, join the lines at the fold" });
   state = play(state, "admin", { type: "draw", part: 1, strokes: body() }).state;
-  assert.deepEqual(said(state, "admin"), { title: "Josh folded the paper ✂", body: "your turn: draw the legs, join the lines at the fold ♡" });
+  assert.deepEqual(said(state, "admin"), { title: "Josh folded the paper ✂︎", body: "your turn: draw the legs, join the lines at the fold ♡" });
   state = play(state, "kiriya", { type: "draw", part: 2, strokes: legs() }).state;
   assert.equal(said(state, "kiriya").title, "your monster is finished ✨");
   state = play(state, "kiriya", { type: "name", name: "puff" }).state;
@@ -183,7 +225,7 @@ test("Notifications: the invite, whose part, the finished monster, the names —
   let next = rules.setup({ first: "kiriya", starter: "admin" });
   assert.match(rules.notify({ state: next, by: "admin", to: "kiriya", names, what: "start" }).body, /you draw the head first/);
   next = play(next, "kiriya", { type: "draw", part: 0, strokes: head() }).state;
-  assert.equal(said(next, "kiriya").title, "Kiriya folded the paper ✂");
+  assert.equal(said(next, "kiriya").title, "Kiriya folded the paper ✂︎");
 });
 
 test("The biggest allowed monster stays under the state's size", () => {

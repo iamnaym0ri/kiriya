@@ -84,7 +84,7 @@ const GAP_MS = 650;
 const STEP_MS = 400;
 const DOT_MS = 70;
 /** A drawing that took longer than this plays a little faster, so the replay is never a chore. */
-const LONGEST_MS = 60_000;
+const LONGEST_MS = 30_000;
 
 /**
  * When each stroke and point appears in a replay: { items: [{ stroke, start, end, times }], total }.

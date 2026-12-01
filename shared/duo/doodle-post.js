@@ -205,11 +205,14 @@ export default {
   kind: "fun",
   title: "doodle post",
   best: "high",
-  setup({ first, starter = first, rng }) {
+  // The one who didn't draw the last doodle of the last run starts this one (so a give-up hands
+  // the pencil over); the very first run starts with the engine's `first`.
+  setup({ first, starter = first, rng, previous = null }) {
+    const lastDrawer = previous?.state?.drawer;
     return {
       starter,
       moves: 0,
-      drawer: first,
+      drawer: lastDrawer === "kiriya" || lastDrawer === "admin" ? other(lastDrawer) : first,
       phase: "pick",
       round: 1,
       points: 0,
@@ -233,8 +236,10 @@ export default {
     return { ...outcome, state: { ...outcome.state, moves: (state.moves ?? 0) + 1 } };
   },
   view(state, role, { done }) {
-    const { secret, ...open } = state;
-    if (done) return { ...open, word: secret.word, choices: null };
+    const { secret, ...all } = state;
+    if (done) return { ...all, word: secret.word, choices: null };
+    // The run's gallery is for the end; until then each finished doodle travels as its word alone.
+    const open = { ...all, rounds: state.rounds.map((round) => (round.drawing ? { ...round, drawing: null } : round)) };
     if (role === state.drawer) {
       const word = secret.word;
       return { ...open, word, choices: state.phase === "pick" ? secret.choices : null, pattern: word ? patternOf(word) : null, bank: state.bank ?? secret.bank ?? null };
@@ -265,7 +270,7 @@ export default {
     // Just posted (not a wrong guess, not a new round): the one push that matters.
     if (state.phase === "guess" && by === state.drawer && to === guesserOf(state) && state.triesCount === 0) {
       const tier = tierOf(state.tier);
-      return { title: `${from} sent you a doodle ✎`, body: `${tier.a} one (${tier.points} ♡), can you guess it?` };
+      return { title: `${from} sent you a doodle ✉︎`, body: `${tier.a} one (${tier.points} ♡), can you guess it?` };
     }
     return undefined;
   },

@@ -80,7 +80,8 @@
 .fold__line > span {
   position: absolute;
   right: 8px;
-  bottom: 5px;
+  top: 6px;
+  transition: opacity 160ms ease;
   padding: 2px 8px;
   border-radius: 99px;
   background: rgb(255 255 255 / 0.85);
@@ -94,6 +95,9 @@
   position: relative;
   z-index: 1;
   background: #fffaf3;
+}
+.ink-zone[data-drawing] .fold__line > span {
+  opacity: 0.25;
 }
 .fold__strip::before {
   /* the rest of the last part, folded away behind */
@@ -134,8 +138,10 @@
   z-index: 2;
   display: grid;
   place-items: center;
+  padding: 0 10px;
   color: var(--theme-muted, #7a6583);
-  font: 500 12px/1 var(--font-ui);
+  font: 500 11.5px/1.2 var(--font-ui);
+  text-align: center;
 }
 .fold__tick {
   position: absolute;
@@ -274,12 +280,46 @@
 .fold__reveal {
   gap: 12px;
 }
+.fold__reveal[data-done] .unfold {
+  --below: 156px;
+}
+/* Naming with the keyboard up: the tall paper steps aside for a little one beside the name, and
+   everything sits low, just above the keyboard. */
+.fold__name-thumb {
+  display: none;
+}
+.fold__reveal:has(.fold__name input:focus) {
+  justify-content: flex-end;
+}
+.fold__reveal:has(.fold__name input:focus) .fold__paper-wrap {
+  display: none;
+}
+.fold__reveal:has(.fold__name input:focus) .fold__name {
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+}
+.fold__reveal:has(.fold__name input:focus) .fold__name-thumb {
+  display: block;
+  grid-row: 1 / span 2;
+  width: 76px;
+}
+.fold__reveal:has(.fold__name input:focus) .fold__name-row {
+  flex-wrap: wrap;
+}
+.fold__reveal:has(.fold__name input:focus) .fold__name input {
+  flex-basis: 100%;
+}
+.fold__reveal:has(.fold__name input:focus) .fold__name .ink-send {
+  flex: 1;
+}
 .fold__paper-wrap {
   position: relative;
   flex: none;
 }
 .unfold {
-  --w: min(100cqw - 72px, (100cqh - 156px) / 2.25, 300px);
+  --below: 104px;
+  --w: min(100cqw - 72px, (100cqh - var(--below)) / 2.25, 300px);
   position: relative;
   width: var(--w);
   height: calc(var(--w) * 2.25);

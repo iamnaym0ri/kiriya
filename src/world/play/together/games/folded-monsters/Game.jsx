@@ -7,6 +7,7 @@ import { Mark } from "../../DuoStage.jsx";
 import { haptic } from "../../../../../lib/native.js";
 import Sketch, { paintThumb } from "../_draw/Sketch.jsx";
 import Studio from "../_draw/Studio.jsx";
+import { dropDraft } from "../_draw/draft.js";
 import { reducedMotion } from "../_draw/ink.js";
 import "./fold.css";
 
@@ -29,6 +30,11 @@ export default function Game({ duo }) {
   useEffect(() => {
     if (done) queryClient.invalidateQueries({ queryKey: historyKey });
   }, [done, queryClient]);
+  // Parts already on the paper: anything this phone still kept for them (a reply lost on the way) goes.
+  const drawnParts = done ? PARTS.length : (view?.part ?? 0);
+  useEffect(() => {
+    for (let part = 0; part < drawnParts; part += 1) dropDraft(`fold:${match.id}:${part}`);
+  }, [match.id, drawnParts]);
   if (!view || !me) return null;
   let body;
   if (view.phase === "draw" && !done) {
@@ -65,7 +71,7 @@ function useAnnouncements({ view, me, names, them, done }) {
       line = view.myName ? `you named it ${view.myName}. waiting for ${name}’s name` : "the paper unfolded: head, body and legs together. give it a name";
     } else if (view.order[view.part] === me) {
       line = `your turn: draw the ${PARTS[view.part]}${view.part ? `. the strip at the top is the bottom of the ${PARTS[view.part - 1]}` : ""}`;
-    } else line = `folded. ${name} is drawing the ${PARTS[view.part]}`;
+    } else line = `folded. ${name} draws the ${PARTS[view.part]} next`;
     setSaid(line);
   }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   return said;
@@ -110,7 +116,7 @@ const HINTS = [
 function DrawPart({ duo }) {
   const { view, match, names, them, pending } = duo;
   const part = view.part;
-  const strip = part > 0 ? view.strips?.[part - 1] ?? [] : null;
+  const strip = part > 0 ? (view.strip ?? []) : null;
   const marks = useMemo(() => (strip ? joinMarks(strip, STRIP) : []), [strip]);
   const last = part === PARTS.length - 1;
   const onSend = async (strokes) => {
@@ -134,7 +140,7 @@ function DrawPart({ duo }) {
         strip && (
           <div className="fold__strip" aria-label={`the bottom of the ${PARTS[part - 1]}, peeking past the fold`}>
             <Sketch className="fold__strip-page" strokes={strip} height={STRIP} label={`the bottom edge of the ${PARTS[part - 1]}`} />
-            {!strip.length && <span className="fold__strip-empty">nothing peeks through, start anywhere ♡</span>}
+            {!strip.length && <span className="fold__strip-empty">nothing to join, start anywhere: legs, tails, wheels… ♡</span>}
             {marks.map((mark) => (
               <span key={mark.x} className="fold__tick" style={{ left: `${mark.x / 10}%`, "--ink": INKS[mark.ink] }} aria-hidden="true" />
             ))}
@@ -144,11 +150,11 @@ function DrawPart({ duo }) {
       overlay={
         !last && (
           <span className="fold__line" style={{ top: `${FOLD_AT}%` }} aria-hidden="true">
-            <span>{names[them]} sees below here ✂</span>
+            <span>{names[them]} sees below here ✂︎</span>
           </span>
         )
       }
-      sendLabel={last ? "unfold ✨" : "fold & pass ✂"}
+      sendLabel={last ? "unfold ✨" : "fold & pass ✂︎"}
       sending={pending}
       onSend={onSend}
       fullNote={`out of ink ♡ undo a little, or ${last ? "unfold it" : "fold it over"}`}
@@ -171,14 +177,14 @@ function Folded({ duo, onBook }) {
             <div key={name} className="fold__slot" data-state={state} data-owner={view.order[index]}>
               <span className="fold__slot-part">{name}</span>
               <span className="fold__slot-who">
-                {state === "done" ? `${who} · folded ✓` : state === "now" ? `${who} ${who === "you" ? "are" : "is"} drawing…` : who}
+                {state === "done" ? `${who} · folded ✓` : state === "now" ? (here ? `${who} is drawing…` : `${who} draws it next`) : who}
               </span>
-              {state === "now" && <span className="fold__slot-pencil" aria-hidden="true" />}
+              {state === "now" && here && <span className="fold__slot-pencil" aria-hidden="true" />}
             </div>
           );
         })}
       </div>
-      <p className="fold__wait-sub">{here ? "it unfolds when all three parts are done ♡" : `${names[them]} gets a little ping ♡ it unfolds when all three are done`}</p>
+      <p className="fold__wait-sub">it unfolds when all three are done ♡</p>
       <button type="button" className="fold__book-button" onClick={onBook}>
         monster book <span aria-hidden="true">📖</span>
       </button>
@@ -243,6 +249,9 @@ export function Unfold({ parts, play, playKey = 0, onDone, className = "" }) {
     </div>
   );
 }
+
+/** Pressing a button beside the name field doesn't take the focus (the layout stays put until the click lands). */
+const keepTyping = (event) => event.preventDefault();
 
 const FIRST = ["sir", "lady", "little", "big", "captain", "princess", "baby", "count", "lord", "auntie"];
 const SECOND = ["wobbles", "noodle", "mochi", "beans", "fluff", "sprout", "pudding", "squish", "puff", "nugget", "dumpling", "jellybean", "biscuit", "toes", "boop"];
@@ -317,6 +326,10 @@ function Reveal({ duo, onBook }) {
   } else {
     below = (
       <form className="fold__name" onSubmit={submit}>
+        {/* With the keyboard up there's no room for the tall paper: a little one sits beside the name. */}
+        <span className="fold__name-thumb" aria-hidden="true">
+          <MonsterThumb parts={view.parts} />
+        </span>
         <label htmlFor="fold-name" className="sr-only">
           what’s its name?
         </label>
@@ -324,7 +337,7 @@ function Reveal({ duo, onBook }) {
           <input
             id="fold-name"
             value={name}
-            maxLength={NAME_MAX * 2}
+            maxLength={NAME_MAX}
             placeholder="sir wobbles?"
             autoComplete="off"
             autoCorrect="off"
@@ -336,6 +349,7 @@ function Reveal({ duo, onBook }) {
           <button
             type="button"
             className="fold__dice"
+            onPointerDown={keepTyping}
             aria-label="a random name"
             onClick={() => {
               setName(randomName());
@@ -344,7 +358,7 @@ function Reveal({ duo, onBook }) {
           >
             🎲
           </button>
-          <button type="submit" className="ink-send" disabled={!name.trim() || pending}>
+          <button type="submit" className="ink-send" disabled={!name.trim() || pending} onPointerDown={keepTyping}>
             name it ♡
           </button>
         </div>
@@ -415,7 +429,8 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })
 
 function Book({ duo, onClose }) {
   const { me, names } = duo;
-  const history = useQuery({ queryKey: historyKey, queryFn: () => api("/me/duo/games/folded-monsters/history"), staleTime: 30_000 });
+  // Unfinished monsters (stopped before the legs) aren't in the book, so ask for more and keep 20.
+  const history = useQuery({ queryKey: historyKey, queryFn: () => api("/me/duo/games/folded-monsters/history?limit=50"), staleTime: 30_000 });
   const monsters = (history.data?.matches ?? []).filter((match) => match.view?.parts?.length === PARTS.length).slice(0, 20);
   const [open, setOpen] = useState(null);
   useEffect(() => {

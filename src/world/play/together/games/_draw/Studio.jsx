@@ -13,7 +13,7 @@ import { dropDraft, loadDraft, saveDraft } from "./draft.js";
  */
 export default function Studio({ draftKey, height, limits, header = null, above = null, overlay = null, sendLabel, sending = false, onSend, onStrokes, onLive, fullNote = "out of ink ♡ undo a little", className = "", label }) {
   const pad = useRef(null);
-  const draft = useMemo(() => loadDraft(draftKey), [draftKey]);
+  const draft = useMemo(() => loadDraft(draftKey, { height, limits }), [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [ink, setInk] = useState(draft?.ink ?? 0);
   const [size, setSize] = useState(draft?.size ?? 0);
   const [eraser, setEraser] = useState(false);

@@ -4,7 +4,7 @@
 // (both names show together), and it goes into the monster book. The classic folded-paper drawing
 // game, written for this app.
 import { illegal, other } from "./kit.js";
-import { checkDrawing, clipBand } from "./drawing.js";
+import { checkDrawing, clipBand, fitBand } from "./drawing.js";
 
 export const PARTS = ["head", "body", "legs"];
 /** Each part's page: 1000 wide × 750 tall units; the whole creature is three of them stacked. */
@@ -14,19 +14,31 @@ export const STRIP = 90;
 export const NAME_MAX = 24;
 /**
  * One part's most (a happy part is ~1–4 KB). While drawing, the state holds at most two parts and
- * their two strips; once unfolded, the three parts alone (strips aren't needed any more): either way
- * under the state's ~100 KB, even if every line were in the strip.
+ * the latest strip (≤ STRIP_CHARS); once unfolded, the three parts alone: either way well under the
+ * state's ~100 KB.
  */
 export const LIMITS = { chars: 24_000, strokes: 300, points: 4_500 };
+/** The strip past the fold is a hint of the lines, kept small (zig-zags across the fold add up). */
+export const STRIP_CHARS = 8_000;
 
-/** A name as kept: spaces tidied, at most NAME_MAX characters (emoji count as one). */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/**
+ * A name as kept: well-formed text (a lone surrogate can't go in the database), no invisible
+ * characters (zero-width spaces, direction overrides, soft hyphens; a joiner inside an emoji stays),
+ * spaces tidied, at most NAME_MAX characters (emoji count as one). "" if nothing visible is left.
+ */
 export function cleanName(value) {
   if (typeof value !== "string") return "";
-  const tidy = value
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+  const whole = (typeof value.toWellFormed === "function" ? value.toWellFormed() : value.replace(LONE_SURROGATE, "\ufffd")).replace(/\ufffd/g, "");
+  const shown = whole
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/\p{Cf}/gu, (ch, at, text) => (ch === "\u200d" && /\p{Extended_Pictographic}\ufe0f?$/u.test(text.slice(0, at)) && /^\p{Extended_Pictographic}/u.test(text.slice(at + 1)) ? ch : ""))
     .replace(/\s+/g, " ")
     .trim();
-  return [...tidy].slice(0, NAME_MAX).join("").trim();
+  const name = [...shown].slice(0, NAME_MAX).join("").trim();
+  return VISIBLE.test(name) ? name : "";
 }
 
 const naming = (state) => state.phase === "name";
@@ -40,9 +52,9 @@ function step(state, { role, move }) {
     const drawing = checkDrawing(move.strokes, { height: PANEL, limits: LIMITS });
     const parts = [...state.secret.parts, drawing];
     const part = state.part + 1;
-    // What peeks through the fold for the next drawer (nothing needed once it unfolds).
-    const strips = part < PARTS.length ? [...state.strips, clipBand(drawing, PANEL - STRIP, PANEL)] : [];
-    return { state: { ...state, part, phase: part < PARTS.length ? "draw" : "name", strips, secret: { ...state.secret, parts } } };
+    // What peeks through the fold for the next drawer: only the latest part's, and none once it unfolds.
+    const strip = part < PARTS.length ? fitBand(clipBand(drawing, PANEL - STRIP, PANEL), STRIP, STRIP_CHARS) : null;
+    return { state: { ...state, part, phase: part < PARTS.length ? "draw" : "name", strip, secret: { ...state.secret, parts } } };
   }
   if (type === "name") {
     if (!naming(state)) illegal("finish the monster first ♡");
@@ -70,7 +82,7 @@ export default {
     order: [first, other(first), first],
     part: 0,
     phase: "draw",
-    strips: [],
+    strip: null,
     named: { kiriya: false, admin: false },
     secret: { parts: [], names: { kiriya: null, admin: null } },
   }),
@@ -113,7 +125,7 @@ export default {
     }
     // The starter's first move (the head) carries the invite.
     if (state.moves === 1 && by === state.starter) {
-      return { title: `${from} wants to draw a folded monster ♡`, body: `${from} drew a head ✂ your turn: draw the body, join the lines at the fold` };
+      return { title: `${from} wants to draw a folded monster ♡`, body: `${from} drew a head ✂︎ your turn: draw the body, join the lines at the fold` };
     }
     if (naming(state)) {
       // Once, when the legs are done; not again when the first name goes in.
@@ -121,7 +133,7 @@ export default {
       return { title: "your monster is finished ✨", body: "come unfold it and give it a name ♡" };
     }
     if (state.phase === "draw" && to === state.order[state.part]) {
-      return { title: `${from} folded the paper ✂`, body: `your turn: draw the ${PARTS[state.part]}, join the lines at the fold ♡` };
+      return { title: `${from} folded the paper ✂︎`, body: `your turn: draw the ${PARTS[state.part]}, join the lines at the fold ♡` };
     }
     return undefined;
   },

@@ -20,6 +20,7 @@ const LIVE_MS = 100;
  */
 export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, disabled = false, initial = null, limits, onChange, onLive, onFull, label = "drawing paper", above = null, children, ref }) {
   const wrap = useRef(null);
+  const zone = useRef(null);
   const canvas = useRef(null);
   const wet = useRef(null);
   const strokes = useRef(initial ? [...initial] : []);
@@ -142,6 +143,23 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
   };
   useEffect(() => () => clearTimeout(liveTimer.current), []);
 
+  // The app going to the background mid-stroke: iOS may never send pointercancel, so the stroke in
+  // progress is let go (not kept: the finger may have been anywhere).
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState !== "hidden" || !active.current) return;
+      if (isEraser(active.current.kit)) dry.current = -1;
+      active.current = null;
+      clearTimeout(liveTimer.current);
+      liveTimer.current = 0;
+      zone.current?.removeAttribute("data-drawing");
+      handlers.current.onLive?.({ index: strokes.current.length, stroke: null });
+      schedule();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [schedule]);
+
   function down(event) {
     if (disabled || active.current || (event.pointerType === "mouse" && event.button !== 0)) return;
     if (inkUsed(strokes.current, limits) >= 1) {
@@ -162,6 +180,8 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
       sent: 0,
       erased: 0,
     };
+    // While a finger is down, labels on the paper fade out of the way (CSS: [data-drawing]).
+    zone.current?.setAttribute("data-drawing", "");
     schedule();
     live(true);
   }
@@ -186,6 +206,7 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
     const now = active.current;
     if (!now || event.pointerId !== now.id) return;
     active.current = null;
+    zone.current?.removeAttribute("data-drawing");
     clearTimeout(liveTimer.current);
     liveTimer.current = 0;
     // Keep where the finger actually lifted, then drop the points a straight line already covers.
@@ -212,6 +233,7 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
   // started right at the fold still lands on the page, just past its top edge.
   return (
     <div
+      ref={zone}
       className="ink-zone"
       onPointerDown={down}
       onPointerMove={move}

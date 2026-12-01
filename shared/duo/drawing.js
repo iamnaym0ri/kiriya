@@ -21,7 +21,7 @@ export const INKS = ["#46304f", "#f0649a", "#4fa3ea", "#4cb87c", "#f7c63e", "#a6
 export const INK_NAMES = ["plum", "pink", "sky", "leaf", "sunny", "cocoa"];
 export const ERASER = 6;
 /** Line widths in page units: [thin, thick] for inks, and the eraser's own pair. */
-export const SIZES = [9, 24];
+export const SIZES = [9, 30];
 export const ERASER_SIZES = [30, 70];
 /** The longest pause kept between strokes, and inside one, in centiseconds. */
 export const MAX_GAP = 600;
@@ -221,25 +221,66 @@ export function clipBand(strokes, top, bottom) {
 }
 
 /**
+ * A band made to fit `maxChars`: each piece a little simpler (it's only a hint of the lines), and if
+ * it's still too big, the pieces that reach the bottom edge (the ones to join) are kept first.
+ * Order is kept, so an eraser still rubs out what came before it.
+ */
+export function fitBand(band, bandHeight, maxChars, tolerance = 2) {
+  const pieces = band.map((stroke, index) => {
+    const { ink, size, points } = decodeStroke(stroke);
+    const simple = encodeStroke({ ink, size, points: simplify(points, tolerance) });
+    return { index, stroke: simple, touches: points.some(([, y]) => y >= bandHeight - 10), chars: JSON.stringify(simple).length + 1 };
+  });
+  if (pieces.reduce((sum, piece) => sum + piece.chars, 2) <= maxChars) return pieces.map((piece) => piece.stroke);
+  const keep = new Set();
+  let used = 2;
+  for (const piece of [...pieces.filter((each) => each.touches), ...pieces.filter((each) => !each.touches)]) {
+    if (used + piece.chars > maxChars) continue;
+    keep.add(piece.index);
+    used += piece.chars;
+  }
+  return pieces.filter((piece) => keep.has(piece.index)).map((piece) => piece.stroke);
+}
+
+/** How far (page units) a point is from the segment a–b. */
+function distanceToSegment([px, py], [ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
  * Where ink reaches the bottom edge of a band (from `clipBand`): "join here" marks for whoever
- * draws the next part. Returns [{ x, ink }], left to right, nearby touches merged.
+ * draws the next part. Ink an eraser later rubbed out doesn't count. Returns [{ x, ink }], left to
+ * right, nearby touches merged.
  */
 export function joinMarks(band, bandHeight, { near = 10, merge = 70, most = 9 } = {}) {
+  const strokes = band.map(decodeStroke);
+  const rubbed = (point, after) =>
+    strokes.slice(after + 1).some((stroke) => {
+      if (!stroke.eraser) return false;
+      const reach = widthOf(stroke.kit) / 2;
+      const pts = stroke.points;
+      if (pts.length === 1) return Math.hypot(point[0] - pts[0][0], point[1] - pts[0][1]) <= reach;
+      for (let i = 1; i < pts.length; i += 1) if (distanceToSegment(point, pts[i - 1], pts[i]) <= reach) return true;
+      return false;
+    });
   const touches = [];
-  for (const stroke of band) {
-    const { ink, eraser, points } = decodeStroke(stroke);
-    if (eraser) continue;
-    for (const [x, y] of points) if (y >= bandHeight - near && x >= 0 && x <= WIDTH) touches.push({ x, ink });
-  }
+  strokes.forEach((stroke, index) => {
+    if (stroke.eraser) return;
+    for (const point of stroke.points) {
+      const [x, y] = point;
+      if (y >= bandHeight - near && x >= 0 && x <= WIDTH && !rubbed(point, index)) touches.push({ x, ink: stroke.ink });
+    }
+  });
   touches.sort((a, b) => a.x - b.x);
   const marks = [];
   for (const touch of touches) {
     const last = marks.at(-1);
-    if (last && touch.x - last.to <= merge) {
-      last.to = touch.x;
-      last.sum += touch.x;
-      last.n += 1;
-    } else marks.push({ from: touch.x, to: touch.x, sum: touch.x, n: 1, ink: touch.ink });
+    if (last && touch.x - last.to <= merge) last.to = touch.x;
+    else marks.push({ from: touch.x, to: touch.x, ink: touch.ink });
   }
   return marks.slice(0, most).map((mark) => ({ x: Math.round((mark.from + mark.to) / 2), ink: mark.ink }));
 }
