@@ -236,6 +236,17 @@
   opacity: 0.4;
   filter: saturate(0.5);
 }
+/* The card you're holding up keeps its ring even when it's one of your own blooms or thorns. */
+.wg[data-guessing] .wg-card[data-lifted] {
+  box-shadow:
+    0 0 0 2.5px var(--duo-kiriya),
+    0 10px 18px -8px rgb(84 56 95 / 0.45);
+}
+.wg[data-me="admin"][data-guessing] .wg-card[data-lifted] {
+  box-shadow:
+    0 0 0 2.5px var(--duo-admin),
+    0 10px 18px -8px rgb(84 56 95 / 0.45);
+}
 .wg-card[data-bloomed] {
   --tint: var(--duo-kiriya-soft);
   box-shadow: 0 2.5px 0 #f3b9cf;
