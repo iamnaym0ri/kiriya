@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HEARTS, LEVELS } from "../../../../../../shared/duo/hush.js";
 import { haptic } from "../../../../../lib/native.js";
+import { Mark as Avatar } from "../../DuoStage.jsx";
 import { useDuoSignal } from "../../useDuo.js";
 import Soft from "../_live/Heart.jsx";
 import Waiting from "../_live/Waiting.jsx";
@@ -16,6 +17,8 @@ const HOLD_MS = 1500;
 const MISS_MS = 2800;
 const CLEAR_MS = 2400;
 const SHH_MS = 1500;
+/** The last moment before the frame pops the result (it waits about 2.5 s at most). */
+const FINAL_MS = 2100;
 
 export default function Game({ duo }) {
   const { view, me, them, names, here } = duo;
@@ -28,10 +31,21 @@ export default function Game({ duo }) {
   // (A queue in state, changed only by pure updates: the first one is on screen.)
   const [moments, setMoments] = useState([]);
   const moment = moments[0] ?? null;
-  const push = useCallback((item) => setMoments((now) => [...now, item]), []);
+  // Final moments still to play (a ref: set before this commit's other effects read it).
+  const finals = useRef(0);
+  const push = useCallback((item) => {
+    if (item.final) finals.current += 1;
+    setMoments((now) => [...now, item]);
+  }, []);
   useEffect(() => {
     if (!moment) return undefined;
-    const timer = setTimeout(() => setMoments((now) => (now[0]?.key === moment.key ? now.slice(1) : now)), reducedMotion() ? Math.min(moment.ms, 1800) : moment.ms);
+    const timer = setTimeout(
+      () => {
+        if (moment.final) finals.current = Math.max(0, finals.current - 1);
+        setMoments((now) => (now[0]?.key === moment.key ? now.slice(1) : now));
+      },
+      reducedMotion() ? Math.min(moment.ms, 1800) : moment.ms,
+    );
     return () => clearTimeout(timer);
   }, [moment]);
 
@@ -61,11 +75,13 @@ export default function Game({ duo }) {
           (last.type === "miss" ? ` ${last.lower.join(" and ")} ${last.lower.length === 1 ? "was" : "were"} still waiting, a heart floats away.` : "") +
           (last.cleared ? ` level ${last.cleared} cleared${last.bonus ? ", and a heart came back" : ""}.` : ""),
       );
+      const final = duo.done;
+      // (Both at the very end, a heart lost on level 8's last card: share the time the frame waits.)
       if (last.type === "miss") {
-        push({ kind: "miss", ms: MISS_MS, key: `m${view.event}`, card: last.card, by: last.by, lower: last.lower, holder: last.by === me ? them : me, hearts: duo.done ? 0 : view.hearts });
+        push({ kind: "miss", ms: final ? (last.cleared ? 1200 : FINAL_MS) : MISS_MS, final, key: `m${view.event}`, card: last.card, by: last.by, lower: last.lower, holder: last.by === me ? them : me, hearts: final ? 0 : view.hearts });
         haptic("medium");
       }
-      if (last.cleared && !duo.done) push({ kind: "clear", ms: CLEAR_MS, key: `c${view.event}`, level: last.cleared, bonus: last.bonus, pile: last.pile ?? [] });
+      if (last.cleared) push({ kind: "clear", ms: final ? (last.type === "miss" ? 1100 : FINAL_MS) : CLEAR_MS, final, key: `c${view.event}`, level: last.cleared, bonus: last.bonus, pile: last.pile ?? view.pile ?? [] });
       return;
     }
     // Skipped past a miss (a slow refresh): still say so, gently.
@@ -78,6 +94,12 @@ export default function Game({ duo }) {
       setSaid(`${themName} is ready`);
     }
   }, [view.event]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The finish: the frame holds the result (holdsReveal) until the last moment has played.
+  useEffect(() => {
+    if (!duo.done || duo.revealed !== false || finals.current > 0) return;
+    duo.reveal?.(null);
+  }, [duo.done, duo.revealed, moments.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- their live touches (only over the live connection; purely for feel) ----------
   const [theirHold, setTheirHold] = useState(false);
@@ -117,14 +139,14 @@ export default function Game({ duo }) {
     return Boolean(await move({ type: "ready", level: view.level }, { quiet: true }));
   };
 
-  // The last heart drifting away gets its gentle moment before the end.
-  if (duo.done && moment?.kind !== "miss") return <End duo={duo} themName={themName} />;
+  // The last heart drifting away (or level 8 cleared) gets its moment before the end.
+  if (duo.done && !moment?.final) return <End duo={duo} themName={themName} />;
 
   const fresh = view.level === 1 && view.phase === "ready" && !view.ready[me] && !view.ready[them];
   if (!here && fresh) {
     return (
       <div className="hush hush--waiting" data-me={me}>
-        <Waiting duo={duo} title={`waiting for ${themName} to come in…`} line="hush is for when you’re both here · the cards will wait ♡" />
+        <Waiting duo={duo} title="hush is for two" line="the cards wait until you’re both here ♡" />
       </div>
     );
   }
@@ -170,7 +192,7 @@ export default function Game({ duo }) {
       <p className="sr-only" aria-live="polite">
         {said}
       </p>
-      {pausedForThem && <Waiting duo={duo} overlay title={`${themName} stepped away`} line="the cards will wait for you both ♡" />}
+      {pausedForThem && <Waiting duo={duo} overlay title="paused ♡" line={`the cards wait until ${themName} is back`} />}
     </div>
   );
 }
@@ -201,15 +223,7 @@ function Hearts({ hearts }) {
 }
 
 function Mark({ owner }) {
-  return (
-    <svg className="hush-mark" viewBox="0 0 24 24" aria-hidden="true">
-      {owner === "kiriya" ? (
-        <path d="M12 19.5C7.2 16.2 4.5 13.5 4.5 10.3 4.5 8.2 6.1 6.5 8.2 6.5c1.5 0 2.8.8 3.8 2.1 1-1.3 2.3-2.1 3.8-2.1 2.1 0 3.7 1.7 3.7 3.8 0 3.2-2.7 5.9-7.5 9.2z" />
-      ) : (
-        <path d="M12 4.6l2.1 4.6 5 .5-3.8 3.4 1.1 5-4.4-2.6-4.4 2.6 1.1-5L4.9 9.7l5-.5z" />
-      )}
-    </svg>
-  );
+  return <Avatar owner={owner} />;
 }
 
 function NumberCard({ value, owner, size = "hand", className = "", style, ...rest }) {
@@ -414,6 +428,14 @@ function MissMoment({ moment, me }) {
 }
 
 function ClearMoment({ moment }) {
+  if (moment.final)
+    return (
+      <div className="hush-moment hush-moment--clear" role="status" aria-live="assertive">
+        <p className="hush-moment__big">level 8 ✓</p>
+        <p className="hush-moment__words">every last card, in order</p>
+        {moment.pile.length > 0 && <p className="hush-moment__trail">{moment.pile.map((entry) => entry.card).join(" · ")}</p>}
+      </div>
+    );
   const praise = ["so in sync ✨", "lovely, you two", "like one mind ✦", "beautifully done", "wow, you two ✨", "so calm, so close", "nearly there ✦"][(moment.level - 1) % 7];
   return (
     <div className="hush-moment hush-moment--clear" role="status" aria-live="assertive">

@@ -2,7 +2,8 @@
 // once, one signed in as Kiriya and one as Josh, and saves screenshots of every stage. Run it
 // against your own dev server, inside a slot:
 //   ~/.cache/kiriya-agents/slot.sh node scripts/verify-duo-live.mjs race|trial|hush [--narrow]
-// --narrow: 375 pt wide (iPhone mini) instead of 390. Heights leave out the safe areas the app pads.
+// --narrow: 375 pt wide (iPhone mini) instead of 390; --se: 375×667. Heights leave out the safe
+// areas the app pads.
 // Env: VERIFY_BASE_URL (default http://localhost:5334), VERIFY_OUT (default .lab/duo-live).
 import { mkdir } from "node:fs/promises";
 import { webkit } from "playwright";
@@ -10,9 +11,11 @@ import { webkit } from "playwright";
 const BASE = process.env.VERIFY_BASE_URL ?? "http://localhost:5334";
 const scenario = process.argv[2] ?? "race";
 const narrow = process.argv.includes("--narrow");
+const small = process.argv.includes("--se");
 const calm = process.argv.includes("--calm");
-const size = narrow ? { width: 375, height: 812 - 44 - 34 } : { width: 390, height: 844 - 47 - 34 };
-const OUT = `${process.env.VERIFY_OUT ?? new URL("../.lab/duo-live/", import.meta.url).pathname}${scenario}-${size.width}/`;
+// --se: 375×667 (iPhone SE: a 20 pt status bar, no home indicator).
+const size = small ? { width: 375, height: 667 - 20 } : narrow ? { width: 375, height: 812 - 44 - 34 } : { width: 390, height: 844 - 47 - 34 };
+const OUT = `${process.env.VERIFY_OUT ?? new URL("../.lab/duo-live/", import.meta.url).pathname}${scenario}-${size.width}x${size.height}/`;
 await mkdir(OUT, { recursive: true });
 
 const browser = await webkit.launch();
@@ -213,13 +216,18 @@ const lowest = async (p) => {
   return label ? Number(label.match(/(\d+)$/)[1]) : null;
 };
 async function hold(p, ms = 1750) {
-  const stone = p.page.locator('.hush-stone:not([disabled])[aria-pressed="false"]');
-  await stone.waitFor({ timeout: 15000 });
-  const box = await stone.boundingBox();
-  await p.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await p.page.mouse.down();
-  await wait(ms);
-  await p.page.mouse.up();
+  // (Pressing a stone that's paused for a moment does nothing: try again until it says ready.)
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const stone = p.page.locator('.hush-stone:not([disabled])[aria-pressed="false"]');
+    if (!(await stone.waitFor({ timeout: 15000 }).then(() => true, () => false))) return;
+    const box = await stone.boundingBox();
+    await p.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.page.mouse.down();
+    await wait(ms);
+    await p.page.mouse.up();
+    await wait(400);
+    if (!(await p.page.locator('.hush-stone[aria-pressed="false"]').count())) return;
+  }
 }
 const level = (p) => p.page.locator(".hush__level b").textContent().then(Number);
 async function readyBoth(her, him, { shots = null } = {}) {
@@ -351,8 +359,32 @@ async function hush() {
   await shot(her, "hush-12-menu");
 }
 
+/** Just the losing run (always the higher card first), with her moves logged. */
+async function hushLoss() {
+  const her = await phone("kiriya");
+  const him = await phone("admin");
+  her.page.on("response", async (r) => {
+    if (!r.url().includes("/move")) return;
+    const body = await r.json().catch(() => null);
+    log("her move", r.status(), r.request().postData(), body?.message ?? "");
+  });
+  await fresh(her, "hush");
+  await open(her, "hush");
+  await open(him, "hush");
+  for (let n = 1; n <= 4; n += 1) {
+    await readyBoth(her, him);
+    const outcome = await playLevel(her, him, { wrongFirst: true, missShot: n === 1 ? "hush-07-miss" : n === 3 ? "hush-07-last-miss" : null });
+    log(`loss run level ${n}:`, outcome);
+    if (outcome === "end") break;
+  }
+  await her.page.locator(".hush--end").waitFor({ timeout: 20000 });
+  await wait(1200);
+  await Promise.all([shot(her, "hush-11-lost"), shot(him, "hush-11-lost")]);
+}
+
 try {
   if (scenario === "race") await race();
+  else if (scenario === "hush-loss") await hushLoss();
   else if (scenario === "trial") await trial();
   else if (scenario === "hush") await hush();
   else throw new Error(`unknown scenario ${scenario}`);

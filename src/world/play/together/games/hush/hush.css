@@ -78,7 +78,7 @@
   animation: hush-deal 420ms cubic-bezier(0.25, 0.9, 0.3, 1.1) backwards;
   animation-delay: calc(var(--i) * 60ms);
 }
-.hush-back .hush-mark {
+.hush-back .duo-mark {
   width: 16px;
   height: 16px;
   fill: rgb(255 255 255 / 0.9);
@@ -164,7 +164,7 @@
   font: 700 11px/1 var(--font-ui);
   opacity: 0.6;
 }
-.hush-card .hush-mark {
+.hush-card .duo-mark {
   position: absolute;
   right: 6px;
   bottom: 6px;
@@ -190,7 +190,7 @@
   left: 10px;
   font-size: 13px;
 }
-.hush-card--pile .hush-mark {
+.hush-card--pile .duo-mark {
   right: 9px;
   bottom: 9px;
   width: 18px;
@@ -576,7 +576,7 @@
 .hush-end__title {
   margin: 0;
   color: var(--theme-ink, #54385f);
-  font: 700 31px/1.1 var(--font-hand);
+  font: 700 26px/1.15 var(--font-hand);
 }
 .hush-end__sub {
   margin: 0;
@@ -631,6 +631,84 @@
 .hush-float span:nth-child(3n + 1) {
   color: #b9a3e3;
   font-size: 16px;
+}
+
+/* Waiting on the other one (they hold ready, or your hand is empty): the table rests a little. */
+.duo[data-waiting] .hush__me {
+  filter: saturate(0.85);
+  opacity: 0.9;
+}
+
+/* ---------- short phones (375×667): smaller hands, stone and cards so the table still fits ---------- */
+@container (max-height: 540px) {
+  .hush__them {
+    padding-top: 8px;
+  }
+  .hush-fan--them {
+    min-height: 44px;
+  }
+  .hush-back {
+    width: 30px;
+    height: 43px;
+    margin: 0 -7px;
+    border-radius: 7px;
+  }
+  .hush__status {
+    padding-top: 4px;
+  }
+  .hush-fan--me {
+    min-height: 96px;
+    padding-top: 10px;
+  }
+  .hush-play .hush-card {
+    width: 64px;
+    height: 90px;
+  }
+  .hush-play .hush-card__value {
+    font-size: 36px;
+  }
+  .hush-card--hand {
+    width: 52px;
+    height: 74px;
+  }
+  .hush-card--rest {
+    margin-left: clamp(-26px, calc((92cqw - 64px) / (var(--n) - 1) - 52px), 6px);
+  }
+  .hush-card--rest .hush-card__value {
+    font-size: 23px;
+  }
+  .hush-card--pile,
+  .hush-pile__stack {
+    width: min(108px, 30cqw, 21cqh);
+    height: min(150px, 42cqw, 29cqh);
+  }
+  .hush-card--pile .hush-card__value {
+    font-size: min(62px, 17cqw, 12cqh);
+  }
+  .hush-ready {
+    gap: 4px;
+  }
+  .hush-ready__title {
+    font-size: 26px;
+  }
+  .hush-ready__sub {
+    margin-bottom: 4px;
+  }
+  .hush-stone {
+    width: min(156px, 40cqw, 26cqh);
+  }
+  .hush-ready__line {
+    margin-top: 4px;
+  }
+  .hush-moment {
+    gap: 6px;
+  }
+  .hush-moment__big {
+    font-size: 32px;
+  }
+  .hush-moment__words {
+    font-size: 21px;
+  }
 }
 
 /* ---------- motion ---------- */

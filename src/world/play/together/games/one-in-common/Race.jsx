@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FREEZE_MS, SYMBOLS } from "../../../../../../shared/duo/one-in-common.js";
 import { haptic } from "../../../../../lib/native.js";
+import { Mark } from "../../DuoStage.jsx";
 import Waiting from "../_live/Waiting.jsx";
 import { reducedMotion, toLocal, useQuickPoll, useReached, useTimedMove } from "../_live/live.js";
 import { Countdown } from "./Bits.jsx";
@@ -61,6 +62,7 @@ export default function Race({ duo }) {
 
   // "Who got it": a new entry in the log since last time.
   const [moment, setMoment] = useState(null);
+  const finalFlight = useRef(false);
   const lastRound = useRef(view.last?.round ?? 0);
   const heldBefore = useRef(view.hands?.[me] ?? null);
   // (Before paint, so the new board never flashes before its moment.)
@@ -75,6 +77,8 @@ export default function Race({ duo }) {
     const close = !mine && tappedRef.current?.round === last.round && tappedRef.current.right;
     const ahead = view.goAt == null ? GLOW_MS + FLY_MS : toLocal(view.goAt) - Date.now();
     const quick = ahead < GLOW_MS + FLY_MS - 150 || reducedMotion();
+    // The last card's flight holds the result back (a ref, so this commit's reveal check sees it).
+    finalFlight.current = duo.done && !quick;
     setMoment({ ...last, card: view.hands[last.by], before: heldBefore.current, close, stage: quick ? "flash" : "glow" });
     heldBefore.current = view.hands[me];
     haptic(mine ? "success" : "light");
@@ -82,7 +86,10 @@ export default function Race({ duo }) {
   useEffect(() => {
     if (!moment) return undefined;
     const next = moment.stage === "glow" ? ["fly", GLOW_MS] : moment.stage === "fly" ? [null, FLY_MS] : [null, 1100];
-    const timer = setTimeout(() => setMoment((now) => (now && next[0] ? { ...now, stage: next[0] } : null)), next[1]);
+    const timer = setTimeout(() => {
+      if (!next[0]) finalFlight.current = false;
+      setMoment((now) => (now && next[0] ? { ...now, stage: next[0] } : null));
+    }, next[1]);
     return () => clearTimeout(timer);
   }, [moment?.stage, moment?.round]); // eslint-disable-line react-hooks/exhaustive-deps
   // VoiceOver: who took each card, and when the next one turns over.
@@ -93,6 +100,18 @@ export default function Race({ duo }) {
     const score = `you ${view.taken[me]}, ${themName} ${view.taken[them]}`;
     setSaid(moment.by === me ? `you got it, the ${name}. ${score}` : `${themName} got it, the ${name}${moment.close ? ", a hair faster" : ""}. ${score}`);
   }, [moment?.round]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The finish: the frame holds the result (holdsReveal) until the last card has flown, then pops
+  // it and celebrates on the winner's phone from their card.
+  const mineSlot = useRef(null);
+  const origin = useRef(null);
+  useLayoutEffect(() => {
+    const box = mineSlot.current?.getBoundingClientRect();
+    if (box) origin.current = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  useEffect(() => {
+    if (!duo.done || duo.revealed !== false || finalFlight.current) return;
+    duo.reveal?.(origin.current);
+  }, [duo.done, duo.revealed, moment?.stage]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new round clears the last tap.
   useEffect(() => {
     if (tapped && tapped.round !== view.round) setTapped(null);
@@ -101,10 +120,11 @@ export default function Race({ duo }) {
   if (duo.done && !(moment && moment.stage !== "flash")) return <Results duo={duo} />;
 
   if (view.phase === "waiting") {
+    // (The headline above says who's here; the panel says what happens next.)
     return here ? (
-      <Waiting duo={duo} title={`${themName} is here ♡`} line="get ready… the first card turns over in a moment" />
+      <Waiting duo={duo} title="get ready…" line="the first card turns over in a moment" />
     ) : (
-      <Waiting duo={duo} title={`waiting for ${themName} to come in…`} line="the race starts the moment you’re both here ♡" />
+      <Waiting duo={duo} title="starts when you’re both here" line={`${themName} got a little ping ♡`} />
     );
   }
 
@@ -136,9 +156,11 @@ export default function Race({ duo }) {
   const emoji = (symbol) => SYMBOLS[symbol]?.emoji ?? "";
   let banner;
   let tone = "plain";
+  let mark = null;
   if (moment) {
     tone = moment.by === me ? "me" : "them";
-    banner = moment.by === me ? `you got it ${emoji(moment.symbol)} ✨` : moment.close ? `so close! ${themName} was a hair faster ♡` : `${themName} got it ${emoji(moment.symbol)}`;
+    mark = moment.by;
+    banner = moment.by === me ? `you got it ${emoji(moment.symbol)} ✨` : moment.close ? `so close! ${themName} was a hair faster` : `${themName} got it ${emoji(moment.symbol)}`;
   } else if (frozen) {
     tone = "cold";
     banner = "brr ❄ not that one";
@@ -188,34 +210,27 @@ export default function Race({ duo }) {
   }
 
   return (
-    <div className="oic" data-me={me}>
-      <div className="oic__score" aria-label={`you ${view.taken[me]}, ${themName} ${view.taken[them]}, ${view.left} cards left`}>
-        <span className="oic-chip" data-owner={me} data-bump={moment?.by === me || undefined} key={`me${view.taken[me]}`}>
-          you <b>{view.taken[me]}</b>
-        </span>
-        <span className="oic__left" aria-hidden="true">
-          <span className="oic__stack" />
-          {view.left} left
-        </span>
-        <span className="oic-chip" data-owner={them} data-bump={moment?.by === them || undefined} key={`them${view.taken[them]}`}>
-          {themName} <b>{view.taken[them]}</b>
-        </span>
-      </div>
+    <div className="oic" data-me={me} data-mode="race">
       <div className="oic__table">
         <div className="oic__slot" data-slot="middle">
           {centre}
         </div>
         <p className="oic__banner" data-tone={tone} aria-hidden="true" key={banner}>
+          {mark && (
+            <span className="oic__who" data-owner={mark}>
+              <Mark owner={mark} />
+            </span>
+          )}
           {banner}
         </p>
-        <div className="oic__slot" data-slot="mine">
+        <div className="oic__slot" data-slot="mine" ref={mineSlot}>
           {mine}
         </div>
       </div>
       <p className="sr-only" aria-live="polite">
         {frozen ? "not that one, frozen for a second" : open && !inMoment && middle ? `${said ? `${said}. ` : ""}card ${view.round} of ${view.cards} is up` : said}
       </p>
-      {!here && duo.active && <Waiting duo={duo} overlay title={`${themName} stepped away`} line="the race waits for you both ♡" />}
+      {!here && duo.active && <Waiting duo={duo} overlay title="paused ♡" line={`the race waits until ${themName} is back`} />}
     </div>
   );
 }

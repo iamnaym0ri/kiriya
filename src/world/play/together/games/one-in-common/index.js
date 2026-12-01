@@ -47,29 +47,24 @@ export default {
     }
     return null;
   },
+  // The headline above the board (short: about 26 characters at most).
   status: (duo) => {
     const view = duo.view;
     if (!view) return null;
     const them = nameOf(duo);
-    if (duo.done) {
-      const result = duo.result;
-      if (!result || result.ended === "resigned") return null;
-      if (result.ended === "unfinished") return result.winner === duo.me ? `you win · ${them} didn’t finish ✨` : "your run wasn’t finished ♡";
-      if (view.mode === "trial") return `you ${secs(view.me.time)} · ${them} ${secs(view.them.time)}`;
-      const mine = view.taken[duo.me];
-      const theirs = view.taken[duo.them];
-      if (result.winner === duo.me) return `you won ${mine}–${theirs} ✨`;
-      if (result.winner === "draw") return `a draw, ${mine}–${theirs} ♡`;
-      return `${them} won ${theirs}–${mine} ♡`;
-    }
     if (view.mode === "race") {
       if (view.phase === "waiting") return duo.here ? "you’re both here ♡" : `waiting for ${them}…`;
-      return duo.here ? "first right tap takes it ⚡" : `${them} stepped away`;
+      if (!duo.here) return `${them} stepped away`;
+      const mine = view.taken?.[duo.me] ?? 0;
+      const theirs = view.taken?.[duo.them] ?? 0;
+      return mine + theirs === 0 ? "tap the one in common!" : `you ${mine} · ${them} ${theirs}`;
     }
-    if (view.me.startsAt == null) return view.them.started ? (view.them.finished ? `${them} has played · your turn ♡` : `${them} is playing now`) : "your run is ready ♡";
-    if (view.me.doneAt == null) return "your run is on ✨";
-    return view.them.started ? `${them} is playing their run…` : `waiting for ${them}’s run`;
+    if (view.me.startsAt == null) return view.them.started ? (view.them.finished ? `${them} played · your go ♡` : `${them} is playing now`) : "your run is ready ♡";
+    if (view.me.doneAt == null) return "go go go! ✨";
+    return view.them.started ? `${them} is playing now…` : `waiting for ${them}’s run`;
   },
+  // The result waits for the last card to fly (Race.jsx / Trial.jsx call duo.reveal).
+  holdsReveal: true,
   Icon,
   load: () => import("./Game.jsx"),
   credit: "rules written for this app after the classic finite-geometry picture deck (a projective plane of order 7); pictures are the phone's own emoji; art original",

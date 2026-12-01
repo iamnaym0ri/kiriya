@@ -15,19 +15,17 @@ export default {
     if (view?.level === 1 && view.phase === "ready") return { label: "leave the hush", confirm: "no cards played yet, so it just goes away. sure?" };
     return { label: "stop here", confirm: `end it for both of you? it counts as ${view?.cleared ?? 0} level${view?.cleared === 1 ? "" : "s"} cleared` };
   },
+  // The headline above the board (short: about 26 characters at most).
   status: (duo) => {
     const view = duo.view;
     if (!view) return null;
     const them = nameOf(duo);
-    if (duo.done) {
-      const result = duo.result;
-      if (result?.ended === "stopped") return `stopped · ${view.cleared} level${view.cleared === 1 ? "" : "s"} cleared`;
-      return result?.won ? "all 8 levels together ✨" : `you reached level ${result?.level ?? view.level} together ♡`;
-    }
     if (!duo.here) return `waiting for ${them} ♡`;
-    if (view.phase === "ready") return view.ready[duo.me] ? `waiting for ${them} to hold ready` : "hold ready together ♡";
-    return "lowest first · no talking ♡";
+    if (view.phase === "ready") return view.ready[duo.me] ? "you’re ready ♡" : "hold to begin ♡";
+    return view.mine?.length ? "shh… lowest first ♡" : `${them} has ${view.theirs} left ♡`;
   },
+  // The result waits for the last moment (level 8 cleared, or the last heart) — Game.jsx calls duo.reveal.
+  holdsReveal: true,
   Icon,
   load: () => import("./Game.jsx"),
   credit: "an original take on cooperative 'play in order without talking' card games; rules text and art original",

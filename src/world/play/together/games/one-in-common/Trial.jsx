@@ -111,6 +111,12 @@ export default function Trial({ duo }) {
   useEffect(() => {
     if (go && !finishedOnServer && local.step === 0) haptic("medium");
   }, [go]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The finish (the second run just ended): a breath, then the frame pops the result.
+  useEffect(() => {
+    if (!duo.done || duo.revealed !== false) return undefined;
+    const timer = setTimeout(() => duo.reveal?.(null), 450);
+    return () => clearTimeout(timer);
+  }, [duo.done, duo.revealed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (duo.done) return <Results duo={duo} />;
 
