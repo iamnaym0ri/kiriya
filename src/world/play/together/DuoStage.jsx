@@ -622,7 +622,7 @@ function Menu({ duo, card, onClose }) {
   }, []);
   const themName = duo.names[duo.them] ?? "them";
   const versus = card.kind === "versus";
-  // A game may say what ending means right now (`endText: (duo) => ({ label, confirm })`).
+  // A game may say what ending means right now (`endText: (duo) => ({ label, confirm, cancel?, stay? })`).
   const custom = duo.active ? cardSays(card.endText, duo) : null;
   useEffect(() => {
     // Escape closes the menu only, not the game behind it (GameSheet listens on the document too).
@@ -649,7 +649,7 @@ function Menu({ duo, card, onClose }) {
           <div className="duo-menu__confirm">
             <span>{custom?.confirm ?? (duo.match?.version === 0 ? "nobody’s moved yet, cancel this game?" : versus ? `give this one to ${themName}?` : "stop here for both of you? ♡")}</span>
             <button type="button" className="duo-button" onClick={onClose}>
-              no, keep playing ♡
+              {custom?.cancel ?? "no, keep playing ♡"}
             </button>
             <button
               type="button"
@@ -665,7 +665,7 @@ function Menu({ duo, card, onClose }) {
         ) : (
           <>
             <button type="button" className="duo-button" onClick={onClose}>
-              {duo.active ? "keep playing ♡" : "close"}
+              {duo.active ? (custom?.stay ?? "keep playing ♡") : "close"}
             </button>
             {/* Josh peeking at her side can't end anything (the server would refuse anyway). */}
             {duo.active && !duo.preview && (
