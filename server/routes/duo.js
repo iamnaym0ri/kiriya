@@ -83,7 +83,7 @@ duoRoutes.post("/games/:game/start", async (c) => {
 duoRoutes.post("/matches/:id/move", async (c) => {
   try {
     const text = await c.req.text().catch(() => "");
-    if (text.length > MOVE_MAX_BYTES) return c.json({ error: "bad_request", message: "that’s too big to send ♡" }, 413);
+    if (Buffer.byteLength(text, "utf8") > MOVE_MAX_BYTES) return c.json({ error: "bad_request", message: "that’s too big to send ♡" }, 413);
     let input = null;
     try {
       input = JSON.parse(text);

@@ -100,6 +100,17 @@
   text-align: center;
   box-shadow: 0 0 0 2px var(--theme-paper, #fbf6fd);
 }
+/* Play together: a game waiting on your move (a soft dot, no number). */
+.app-tabs__dot {
+  position: absolute;
+  top: 1px;
+  left: calc(50% + 9px);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ec5f95;
+  box-shadow: 0 0 0 2px var(--theme-paper, #fbf6fd);
+}
 body.keyboard-open .app-tabs {
   transform: translateY(105%);
   visibility: hidden;
