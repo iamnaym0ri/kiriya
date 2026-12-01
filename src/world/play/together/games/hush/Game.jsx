@@ -566,13 +566,18 @@ function End({ duo, themName }) {
               </span>
             ))}
           </p>
-        ) : null}
+        ) : (
+          // The level it ended on, big; the headline above counts the ones cleared.
+          <p className="hush-end__level">
+            <span>level</span> {reached}
+          </p>
+        )}
         <p className="hush-end__sub">
           {won
             ? `with ${result.hearts ?? view.hearts} heart${(result.hearts ?? view.hearts) === 1 ? "" : "s"} to spare${view.slips === 0 ? " · perfectly quiet" : ""}`
             : stopped
-              ? `stopped on level ${reached}`
-              : `we reached level ${reached} ♡`}
+              ? `that's where you stopped ♡`
+              : `was the tricky one ♡`}
         </p>
         {!won && played && (
           <div className="hush-end__trail" aria-label={`level ${reached}, in order: ${trail.map((t) => t.card).join(", ")}`}>

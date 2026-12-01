@@ -48,6 +48,11 @@
   box-shadow: 0 3px 0 color-mix(in srgb, var(--owner) 70%, #000 10%);
   transition: opacity 300ms ease, filter 300ms ease;
 }
+.live-wait__dot .duo-mark {
+  width: 22px;
+  height: 22px;
+  fill: rgb(255 255 255 / 0.95);
+}
 .live-wait__dot[data-away] {
   opacity: 0.4;
   filter: saturate(0.5);

@@ -9,11 +9,11 @@ export default {
   order: 20,
   title: "hush",
   blurb: "lowest first, without a word",
-  how: ["you each get a few numbers, 1‑100 · you only see yours", "together, lay every card down, lowest first", "no talking ♡ low number? go soon. high? wait", "3 hearts · clear level 8 together"],
+  how: ["you each get a few secret numbers, 1 to 100", "lay them all down together, lowest first", "no talking ♡ low card? go soon. high card? wait", "3 hearts to share · a card too early costs one"],
   endText: (duo) => {
     const view = duo.view;
-    if (view?.level === 1 && view.phase === "ready") return { label: "leave the hush", confirm: "no cards played yet, so it just goes away. sure?" };
-    return { label: "stop here", confirm: `end it for both of you? it counts as ${view?.cleared ?? 0} level${view?.cleared === 1 ? "" : "s"} cleared` };
+    if (!view?.cleared) return { label: "stop this game", confirm: "nothing’s cleared yet, so it won’t count. stop anyway?" };
+    return { label: "stop here", confirm: `end it for both of you? it counts as ${view.cleared} level${view.cleared === 1 ? "" : "s"} cleared` };
   },
   // The headline above the board (short: about 26 characters at most).
   status: (duo) => {
@@ -33,7 +33,7 @@ export default {
     const cleared = result.score ?? 0;
     return cleared ? `${cleared} level${cleared === 1 ? "" : "s"} cleared ♡` : "so close ♡ again?";
   },
-  chip: (stats) => (stats.best ? `best: ${stats.best} cleared ♡` : `played ${stats.played} ♡`),
+  chip: (stats) => (stats.best ? `best ${stats.best} cleared ♡` : `played ${stats.played} ♡`),
   againLine: () => "another hush together? ♡",
   // The result waits for the last moment (level 8 cleared, or the last heart) — Game.jsx calls duo.reveal.
   holdsReveal: true,
