@@ -4,8 +4,9 @@ import { haptic } from "../../../../../lib/native.js";
 import "./four.css";
 
 // Four in a row (the reference game for docs/refactor/TOGETHER.md). Press on the board, slide to
-// aim (a ghost piece follows above the columns), let go to drop. Her pieces are pink hearts, his are
-// lilac stars, on both phones. New pieces fall in; the winning four glow.
+// aim (a ghost piece follows above the columns and a faint one shows where it will land), let go to
+// drop. Her pieces are pink hearts, his are lilac stars, on both phones. Pieces fall from the aim row
+// behind the board's front, through its holes; the winning four glow.
 
 function Piece({ owner }) {
   return (
@@ -21,36 +22,66 @@ function Piece({ owner }) {
   );
 }
 
+const pieceName = (owner) => (owner === "kiriya" ? "heart" : "star");
+
+// The board's front and its holes as one vector shape (a repeated CSS mask drifts by a pixel or two
+// across seven columns on a 3× screen). Cells are 100 × 100 in a 700 × 600 box, stretched to the
+// board exactly like the grid's cells, so holes and pieces always line up.
+const HOLE_R = 41;
+const CENTERS = Array.from({ length: COLS * ROWS }, (_, at) => [(at % COLS) * 100 + 50, Math.floor(at / COLS) * 100 + 50]);
+const FRONT = `M0 0H700V600H0Z${CENTERS.map(([x, y]) => `M${x - HOLE_R} ${y}a${HOLE_R} ${HOLE_R} 0 1 0 ${HOLE_R * 2} 0a${HOLE_R} ${HOLE_R} 0 1 0 ${-HOLE_R * 2} 0Z`).join("")}`;
+
+function columnLabel(board, col) {
+  let hearts = 0;
+  let stars = 0;
+  for (let row = 0; row < ROWS; row += 1) {
+    const owner = board[row * COLS + col];
+    if (owner === "kiriya") hearts += 1;
+    if (owner === "admin") stars += 1;
+  }
+  const room = ROWS - hearts - stars;
+  const parts = [hearts && `${hearts} ${hearts === 1 ? "heart" : "hearts"}`, stars && `${stars} ${stars === 1 ? "star" : "stars"}`].filter(Boolean);
+  return `column ${col + 1}${parts.length ? `, ${parts.join(", ")}` : ", empty"}${room ? `, room for ${room}` : ", full"}`;
+}
+
 export default function Game({ duo }) {
   const { view, me, myTurn, pending, names } = duo;
   const board = view?.board ?? [];
-  const boardRef = useRef(null);
+  const gridRef = useRef(null);
   const [aim, setAim] = useState(null);
   const pointer = useRef(null);
   // Pieces already on the board when it first showed don't fall in again.
   const known = useRef(null);
   if (known.current === null && board.length) known.current = new Set(board.map((owner, at) => (owner ? at : -1)).filter((at) => at >= 0));
   const [dropping, setDropping] = useState(null);
+  const [said, setSaid] = useState("");
   const line = new Set(view?.line ?? []);
-  const canPlay = duo.active && myTurn && !pending;
+  const canPlay = duo.active && myTurn && !pending && dropping == null;
 
-  // Their move arriving: a small tap of the phone.
+  // Their move arriving: a small tap of the phone, and VoiceOver hears where it went.
   const lastSeen = useRef(view?.last ?? null);
   useEffect(() => {
     if (view?.last == null || view.last === lastSeen.current) return;
     lastSeen.current = view.last;
-    if (board[view.last] && board[view.last] !== me) haptic("light");
+    const owner = board[view.last];
+    if (owner && owner !== me) {
+      haptic("light");
+      setSaid(`${names[owner]} dropped a ${pieceName(owner)} in column ${(view.last % COLS) + 1}${view.line ? ` and made four in a row` : ""}`);
+    }
   }, [view?.last]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The column under the finger, measured from the cells themselves (not the board's rim).
   const columnAt = (clientX) => {
-    const box = boardRef.current?.getBoundingClientRect();
+    const box = gridRef.current?.getBoundingClientRect();
     if (!box) return null;
     const col = Math.floor(((clientX - box.left) / box.width) * COLS);
-    return col >= 0 && col < COLS ? col : null;
+    return Math.min(COLS - 1, Math.max(0, col));
   };
   const drop = async (col) => {
-    if (!canPlay || col == null || landingRow(board, col) < 0) {
-      if (col != null && landingRow(board, col) < 0) duo.showError("that column is full");
+    if (!canPlay || col == null) return;
+    if (landingRow(board, col) < 0) {
+      duo.showError("that column is full ♡");
+      haptic("warning");
       return;
     }
     setDropping(col);
@@ -59,7 +90,7 @@ export default function Game({ duo }) {
     setDropping(null);
   };
   const onPointerDown = (event) => {
-    if (!canPlay) return;
+    if (!canPlay || pointer.current != null) return;
     pointer.current = event.pointerId;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setAim(columnAt(event.clientX));
@@ -69,15 +100,18 @@ export default function Game({ duo }) {
     const col = columnAt(event.clientX);
     if (col !== aim) {
       setAim(col);
-      if (col != null) haptic("light");
+      haptic("light");
     }
   };
   const onPointerUp = (event) => {
     if (pointer.current !== event.pointerId) return;
     pointer.current = null;
-    const col = columnAt(event.clientX);
+    // Let go well below or beside the board: no drop (a way to change your mind).
+    const box = event.currentTarget.getBoundingClientRect();
+    const outside = event.clientX < box.left - 24 || event.clientX > box.right + 24 || event.clientY > box.bottom + 40;
+    const col = aim;
     setAim(null);
-    drop(col);
+    if (!outside) drop(col);
   };
   const onPointerCancel = () => {
     pointer.current = null;
@@ -85,59 +119,75 @@ export default function Game({ duo }) {
   };
 
   const ghostCol = aim ?? dropping;
+  const previewAt = aim != null && canPlay ? landingRow(board, aim) * COLS + aim : -1;
   return (
     <div className="four" data-can-play={canPlay || undefined}>
       <div className="four__frame">
         <div className="four__aim" aria-hidden="true">
-          {ghostCol != null && (
-            <span className="four__ghost" style={{ "--col": ghostCol }}>
-              <Piece owner={me} />
-            </span>
-          )}
+          <div className="four__track">
+            {ghostCol != null && (
+              <span className="four__ghost" style={{ "--col": ghostCol }}>
+                <Piece owner={me} />
+              </span>
+            )}
+          </div>
         </div>
         <div
-          ref={boardRef}
           className="four__board"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
-          role="grid"
-          aria-label={`four in a row board. you are ${me === "kiriya" ? "hearts" : "stars"}`}
+          role="group"
+          aria-label={`board. you are ${pieceName(me)}s`}
         >
-          {Array.from({ length: COLS * ROWS }, (_, at) => {
-            const owner = board[at];
-            const row = Math.floor(at / COLS);
-            const fresh = owner && known.current && !known.current.has(at);
-            return (
-              <span key={at} className="four__cell" data-col={at % COLS} data-aim={(at % COLS === ghostCol && canPlay) || undefined}>
-                {owner && (
-                  <span
-                    className="four__fall"
-                    data-fresh={fresh || undefined}
-                    data-win={line.has(at) || undefined}
-                    data-last={view?.last === at || undefined}
-                    style={{ "--rows": row + 1 }}
-                    onAnimationEnd={() => known.current?.add(at)}
-                  >
-                    <Piece owner={owner} />
-                  </span>
-                )}
-              </span>
-            );
-          })}
-          {/* VoiceOver and keyboards: one button per column. */}
+          <div ref={gridRef} className="four__grid" aria-hidden="true">
+            <svg className="four__holes" viewBox="0 0 700 600" preserveAspectRatio="none">
+              {CENTERS.map(([x, y]) => (
+                <circle key={`${x},${y}`} cx={x} cy={y} r={HOLE_R + 3} />
+              ))}
+            </svg>
+            {Array.from({ length: COLS * ROWS }, (_, at) => {
+              const owner = board[at];
+              const row = Math.floor(at / COLS);
+              const fresh = owner && known.current && !known.current.has(at);
+              return (
+                <span key={at} className="four__cell">
+                  {owner ? (
+                    <span
+                      className="four__fall"
+                      data-fresh={fresh || undefined}
+                      data-win={line.has(at) || undefined}
+                      data-last={view?.last === at || undefined}
+                      style={{ "--row": row }}
+                      onAnimationEnd={(event) => event.animationName === "four-drop" && known.current?.add(at)}
+                    >
+                      <Piece owner={owner} />
+                    </span>
+                  ) : (
+                    at === previewAt && (
+                      <span className="four__fall" data-preview>
+                        <Piece owner={me} />
+                      </span>
+                    )
+                  )}
+                </span>
+              );
+            })}
+          </div>
+          <svg className="four__panel" viewBox="0 0 700 600" preserveAspectRatio="none" aria-hidden="true">
+            <path d={FRONT} fillRule="evenodd" />
+            <g className="four__rims">
+              {CENTERS.map(([x, y]) => (
+                <circle key={`${x},${y}`} cx={x} cy={y} r={HOLE_R} />
+              ))}
+            </g>
+          </svg>
+          {ghostCol != null && canPlay && <div className="four__glow" style={{ "--col": ghostCol }} aria-hidden="true" />}
+          {/* VoiceOver and keyboards: one button per column (fingers use the board itself). */}
           <div className="four__columns">
             {Array.from({ length: COLS }, (_, col) => (
-              <button
-                key={col}
-                type="button"
-                className="four__column"
-                tabIndex={canPlay ? 0 : -1}
-                aria-label={`drop in column ${col + 1}${landingRow(board, col) < 0 ? ", full" : ""}`}
-                disabled={!canPlay}
-                onClick={(event) => event.detail === 0 && drop(col)}
-              />
+              <button key={col} type="button" className="four__column" tabIndex={canPlay ? 0 : -1} aria-label={columnLabel(board, col)} aria-disabled={!canPlay || undefined} onClick={() => drop(col)} />
             ))}
           </div>
         </div>
@@ -149,6 +199,9 @@ export default function Game({ duo }) {
         <span data-owner="admin">
           <Piece owner="admin" /> {me === "admin" ? "you" : names.admin}
         </span>
+      </p>
+      <p className="sr-only" aria-live="polite">
+        {said}
       </p>
     </div>
   );

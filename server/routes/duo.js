@@ -11,11 +11,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb } from "../db/client.js";
 import { background } from "../lib/background.js";
-import { duoGame, duoHistory, duoSummary, endDuo, moveDuo, nudgeDuo, setHere, startDuo } from "../lib/duo.js";
+import { MOVE_MAX_BYTES, duoGame, duoHistory, duoSummary, endDuo, moveDuo, nudgeDuo, setHere, startDuo } from "../lib/duo.js";
 
 export const duoRoutes = new Hono();
 
 const role = (c) => c.get("session").role;
+// Josh previewing her side ("see it as kiriya"): reads come as hers, but a live board's secrets stay hidden.
+const preview = (c) => Boolean(c.get("session").previewBy);
 const GAME = /^[a-z0-9-]{1,40}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODES = { 404: "not_found", 409: "conflict", 429: "slow_down" };
@@ -30,12 +32,12 @@ const fail = (c, error, fallback) => {
 const body = (c) => c.req.json().catch(() => null);
 const gameParam = (c) => {
   const game = c.req.param("game");
-  if (!GAME.test(game ?? "")) throw Object.assign(new Error("That game isn’t here."), { status: 404 });
+  if (!GAME.test(game ?? "")) throw Object.assign(new Error("that game isn’t here ♡"), { status: 404 });
   return game;
 };
 const idParam = (c) => {
   const id = c.req.param("id");
-  if (!UUID.test(id ?? "")) throw Object.assign(new Error("That game isn’t here any more."), { status: 404 });
+  if (!UUID.test(id ?? "")) throw Object.assign(new Error("that game isn’t here any more ♡"), { status: 404 });
   return id;
 };
 
@@ -46,17 +48,17 @@ duoRoutes.use("*", async (c, next) => {
 
 duoRoutes.get("/", async (c) => {
   try {
-    return c.json(await duoSummary(await getDb(), role(c)));
+    return c.json(await duoSummary(await getDb(), role(c), { preview: preview(c) }));
   } catch (error) {
-    return fail(c, error, "Couldn’t load the games.");
+    return fail(c, error, "couldn’t load the games ♡");
   }
 });
 
 duoRoutes.get("/games/:game", async (c) => {
   try {
-    return c.json(await duoGame(await getDb(), role(c), gameParam(c)));
+    return c.json(await duoGame(await getDb(), role(c), gameParam(c), { preview: preview(c) }));
   } catch (error) {
-    return fail(c, error, "Couldn’t load that game.");
+    return fail(c, error, "couldn’t load that game ♡");
   }
 });
 
@@ -64,7 +66,7 @@ duoRoutes.get("/games/:game/history", async (c) => {
   try {
     return c.json({ matches: await duoHistory(await getDb(), role(c), gameParam(c)) });
   } catch (error) {
-    return fail(c, error, "Couldn’t load the history.");
+    return fail(c, error, "couldn’t load the history ♡");
   }
 });
 
@@ -74,17 +76,24 @@ duoRoutes.post("/games/:game/start", async (c) => {
     const game = await startDuo(await getDb(), role(c), gameParam(c), input, { after: background });
     return c.json(game, game.existing ? 200 : 201);
   } catch (error) {
-    return fail(c, error, "That game couldn’t start. Try again?");
+    return fail(c, error, "that game couldn’t start, try again? ♡");
   }
 });
 
 duoRoutes.post("/matches/:id/move", async (c) => {
   try {
-    const input = await body(c);
-    if (!input || !Number.isInteger(input.version)) return c.json({ error: "bad_request", message: "That move didn’t make sense." }, 400);
+    const text = await c.req.text().catch(() => "");
+    if (text.length > MOVE_MAX_BYTES) return c.json({ error: "bad_request", message: "that’s too big to send ♡" }, 413);
+    let input = null;
+    try {
+      input = JSON.parse(text);
+    } catch {
+      input = null;
+    }
+    if (!input || !Number.isInteger(input.version)) return c.json({ error: "bad_request", message: "that move didn’t make sense ♡" }, 400);
     return c.json(await moveDuo(await getDb(), role(c), idParam(c), input, { after: background }));
   } catch (error) {
-    return fail(c, error, "That move didn’t go through. Try again?");
+    return fail(c, error, "that move didn’t go through, try again? ♡");
   }
 });
 
@@ -92,7 +101,7 @@ duoRoutes.post("/matches/:id/end", async (c) => {
   try {
     return c.json(await endDuo(await getDb(), role(c), idParam(c), { after: background }));
   } catch (error) {
-    return fail(c, error, "Couldn’t end that game.");
+    return fail(c, error, "couldn’t end that game ♡");
   }
 });
 
@@ -100,7 +109,7 @@ duoRoutes.post("/matches/:id/nudge", async (c) => {
   try {
     return c.json(await nudgeDuo(await getDb(), role(c), idParam(c), { after: background }));
   } catch (error) {
-    return fail(c, error, "That nudge didn’t go through.");
+    return fail(c, error, "that nudge didn’t go through ♡");
   }
 });
 
@@ -108,9 +117,9 @@ duoRoutes.post("/here", async (c) => {
   try {
     const input = await body(c);
     const game = input?.game == null ? null : String(input.game);
-    if (game !== null && !GAME.test(game)) return c.json({ error: "bad_request", message: "That game isn’t here." }, 400);
+    if (game !== null && !GAME.test(game)) return c.json({ error: "bad_request", message: "that game isn’t here ♡" }, 400);
     return c.json(await setHere(await getDb(), role(c), game));
   } catch (error) {
-    return fail(c, error, "Couldn’t say hi.");
+    return fail(c, error, "couldn’t say hi ♡");
   }
 });

@@ -31,6 +31,8 @@ const KINDS = {
   reminder: { category: "REMINDER", thread: "reminders", sound: "jar.caf" },
   event: { category: "EVENT", thread: "events", sound: "default" },
   quiz: { category: "QUIZ", thread: "quizzes", sound: "tap.caf" },
+  // Play together (docs/refactor/TOGETHER.md): each game is its own thread; a tap opens the game.
+  duo: { thread: "games", sound: "tap.caf" },
 };
 
 /** The same message the web push carries, as an APNs alert. `navigate` rides along for the tap. */

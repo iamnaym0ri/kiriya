@@ -8,6 +8,7 @@ import { tabOf, tabRoot } from "../lib/appLinks.js";
 import { useJarSummary } from "../world/mail/useMail.js";
 import { setPendingRestore, tabDepth, tabTarget } from "./AppFrame.jsx";
 import "./AppTabBar.css";
+import { useDuoTurns } from "../world/play/together/useDuo.js";
 
 // The iPhone app's tab bar (docs/refactor/RENOVATION.md, "App layout"). Five sections; the last one
 // is named after whoever is signed in. Each tab remembers where she was in it; tapping the tab she's
@@ -95,7 +96,9 @@ export default function AppTabBar() {
   // New notes in the jar count as new in notes & letters too (on her phone; on Josh's they're his).
   const jar = useJarSummary({ enabled: !admin }).data?.fresh ?? 0;
   const chat = useChatSummary().data?.unread ?? 0;
-  const counts = { mail: notes + (admin ? 0 : jar), chat };
+  // Play together: games waiting on this person's move.
+  const turns = useDuoTurns();
+  const counts = { mail: notes + (admin ? 0 : jar), chat, play: turns };
 
   useEffect(() => {
     document.body.dataset.appTabs = "on";
@@ -138,7 +141,7 @@ export default function AppTabBar() {
             className="app-tabs__tab"
             data-tab={tab.key}
             aria-current={current === tab.key ? "page" : undefined}
-            aria-label={count > 0 ? `${label}, ${count} new` : label}
+            aria-label={count > 0 ? (tab.key === "play" ? `${label}, your turn in ${count} ${count === 1 ? "game" : "games"}` : `${label}, ${count} new`) : label}
             onClick={(event) => choose(event, tab.key)}
           >
             <span className="app-tabs__icon">

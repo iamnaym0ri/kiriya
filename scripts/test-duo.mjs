@@ -52,6 +52,13 @@ async function unlock(role) {
   assert.equal(response.status, 200);
   return response.headers.get("set-cookie").split(";")[0];
 }
+function handlersRequest(route, cookie, headers = {}) {
+  const original = new URL(`/api/${route}`, "https://kiriya.love");
+  const rewritten = new URL("/api", original);
+  rewritten.searchParams.set("__route", original.pathname.slice(5));
+  rewritten.searchParams.set("route", original.pathname.slice(5));
+  return handlers.GET(new Request(rewritten, { headers: { cookie, ...headers } }));
+}
 const her = await unlock("kiriya");
 const him = await unlock("admin");
 const GAME = "four-in-a-row";
@@ -151,9 +158,50 @@ test("Unknown games and bad ids are 404s", async () => {
   await request("me/duo/matches/not-a-uuid/move", { method: "POST", cookie: her, body: { version: 0, move: {} } }).then((r) => json(r, 404));
 });
 
+test("Notifications: the starter's first move carries the invite; turn pushes are never lost to the gap", async () => {
+  // Clear the board: end whatever is live.
+  const live = (await look(her)).match;
+  if (live?.status === "active") await request(`me/duo/matches/${live.id}/end`, { method: "POST", cookie: her, body: {} });
+  const sent = [];
+  const send = async (_db, message, { role }) => sent.push({ to: role, ...message });
+  const opts = (seconds) => ({ send, after: (task) => task(), now: new Date(Date.parse("2026-12-01T10:00:00Z") + seconds * 1000) });
+  const started = await duo.startDuo(db, "kiriya", GAME, {}, opts(0));
+  const first = started.match.first;
+  const second = first === "kiriya" ? "admin" : "kiriya";
+  if (first === started.match.startedBy) assert.equal(sent.length, 0, "no invite yet: it rides on her first move");
+  else assert.match(sent.at(-1).title, /wants to play/);
+  let match = await duo.moveDuo(db, first, started.match.id, { version: 0, move: { col: 0 } }, opts(5));
+  assert.equal(sent.at(-1).to, second);
+  if (first === started.match.startedBy) assert.match(sent.at(-1).title, /wants to play/);
+  const before = sent.length;
+  match = await duo.moveDuo(db, second, match.id, { version: match.version, move: { col: 1 } }, opts(10));
+  assert.equal(sent.length, before + 1, "a quick answer still tells the other one");
+  assert.equal(sent.at(-1).to, first);
+  match = await duo.moveDuo(db, first, match.id, { version: match.version, move: { col: 0 } }, opts(15));
+  assert.equal(sent.length, before + 2, "and back again, seconds later");
+  assert.equal(sent.at(-1).navigate, `/world/play?duo=${GAME}&match=${match.id}`);
+  assert.equal(sent.at(-1).kind, "duo");
+});
+
+test("Previewing her side shows a live match without its board", async () => {
+  const response = await handlersRequest(`me/duo/games/${GAME}`, him, { "x-view-as": "kiriya" });
+  const data = await response.json();
+  assert.equal(data.me, "kiriya");
+  assert.equal(data.match.status, "active");
+  assert.equal(data.match.view, null);
+  assert.equal(data.match.preview, true);
+  assert.equal(data.match.yourTurn, false);
+});
+
+test("Moves over the size cap are refused before the rules see them", async () => {
+  const { match } = await look(her);
+  const big = await request(`me/duo/matches/${match.id}/move`, { method: "POST", cookie: her, body: { version: match.version, move: { col: 1, pad: "x".repeat(70 * 1024) } } });
+  assert.equal(big.status, 413);
+});
+
 test("Tally: co-op streaks and bests, head-to-head runs", () => {
-  const coop = duo.tally([{ won: true, score: 4 }, { won: false, score: 2 }, { won: true, score: 7 }, { won: true, score: 5 }], "team");
-  assert.deepEqual([coop.played, coop.won, coop.best, coop.streak], [4, 3, 7, 2]);
+  const coop = duo.tally([{ won: true, score: 4 }, { won: false, score: 2 }, { won: true, score: 7 }, { won: true, score: 5 }, { won: null, ended: "stopped" }], "team");
+  assert.deepEqual([coop.played, coop.won, coop.best, coop.streak], [5, 3, 7, 2], "a round stopped early doesn't break the streak");
   const versus = duo.tally([{ winner: "admin" }, { winner: "kiriya" }, { winner: "kiriya" }], "versus");
   assert.deepEqual([versus.kiriya, versus.admin, versus.streak, versus.streakBy], [2, 1, 2, "kiriya"]);
   const fewer = duo.tally([{ won: true, score: 5 }, { won: false, score: 1 }, { won: true, score: 3 }], "team", { lowBest: true });
