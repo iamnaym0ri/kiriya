@@ -632,9 +632,9 @@
   font: 500 15px/1.45 var(--font-ui);
   text-align: center;
 }
-.doodle__ask-card > div {
-  display: flex;
-  gap: 10px;
+.doodle__ask-card > .duo-button,
+.doodle__ask-card > .duo-text-button {
+  width: min(100%, 280px);
 }
 .doodle__ask-button {
   min-height: 44px;

@@ -187,7 +187,7 @@ function Folded({ duo, onBook }) {
       </div>
       <p className="fold__wait-sub">it unfolds when all three are done ♡</p>
       <button type="button" className="fold__book-button" onClick={onBook}>
-        monster book <span aria-hidden="true">📖</span>
+        monster book <span aria-hidden="true">♡</span>
       </button>
     </div>
   );
@@ -204,7 +204,7 @@ function Unfinished({ duo, onBook }) {
       <p className="fold__wait-line">this one stayed folded ♡</p>
       <p className="fold__wait-sub">start a new monster with “again”</p>
       <button type="button" className="fold__book-button" onClick={onBook}>
-        monster book <span aria-hidden="true">📖</span>
+        monster book <span aria-hidden="true">♡</span>
       </button>
     </div>
   );
@@ -317,7 +317,7 @@ function Reveal({ duo, onBook }) {
           {PARTS.map((part, index) => `${part} by ${whoLabel(parts[index], me, names)}`).join(" · ")}
         </p>
         <button type="button" className="fold__book-button" onClick={onBook}>
-          monster book <span aria-hidden="true">📖</span>
+          monster book <span aria-hidden="true">♡</span>
         </button>
       </>
     );
@@ -373,7 +373,7 @@ function Reveal({ duo, onBook }) {
               haptic("light");
             }}
           >
-            🎲
+            ↻
           </button>
           <button type="submit" className="ink-send" disabled={!name.trim() || pending} onPointerDown={keepTyping}>
             name it ♡

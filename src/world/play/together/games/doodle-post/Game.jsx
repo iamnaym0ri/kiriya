@@ -61,7 +61,8 @@ function useAnnouncements({ view, me, names, them, done, result }) {
     let line = "";
     if (done) {
       const word = result?.word ?? view.word;
-      line = `${word ? `it was ${word}. ` : ""}${view.rounds?.filter((round) => round.guessed).length ?? 0} guessed, ${view.points} points together`;
+      const guessed = result?.rounds ?? Math.max(0, view.round - 1);
+      line = `${word ? `it was ${word}. ` : ""}${guessed} guessed, ${view.points} ${view.points === 1 ? "point" : "points"} together`;
     } else if (view.phase === "pick") {
       const last = view.last;
       const got = last?.guessedBy ? `${last.guessedBy === me ? "you" : name} got ${last.word}, plus ${last.points}. ` : "";
@@ -149,7 +150,7 @@ function Pick({ duo }) {
       </div>
       {!view.rerolled && (
         <button type="button" className="doodle__link" disabled={pending} onClick={() => duo.move({ type: "reroll" })}>
-          none of these? new words 🎲
+          none of these? new words ↻
         </button>
       )}
     </div>
@@ -441,22 +442,21 @@ function Guess({ duo }) {
               give up on this one? the word is shown and this run ends
               {view.points ? ` with ${view.points} ♡` : ""}.
             </p>
-            <div>
-              <button type="button" className="duo-button duo-button--soft doodle__ask-button" onClick={() => setAsking(false)}>
-                keep guessing
-              </button>
-              <button
-                type="button"
-                className="duo-button doodle__ask-button"
-                disabled={pending}
-                onClick={async () => {
-                  await duo.move({ type: "pass" });
-                  setAsking(false);
-                }}
-              >
-                show me
-              </button>
-            </div>
+            {/* The same shape as the frame's "stop this game?": keep going first, the way out below. */}
+            <button type="button" className="duo-button doodle__ask-button" onClick={() => setAsking(false)}>
+              no, keep guessing ♡
+            </button>
+            <button
+              type="button"
+              className="duo-text-button"
+              disabled={pending}
+              onClick={async () => {
+                await duo.move({ type: "pass" });
+                setAsking(false);
+              }}
+            >
+              yes, show me the word
+            </button>
           </div>
         </div>
       )}

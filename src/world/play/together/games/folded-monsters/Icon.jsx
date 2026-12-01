@@ -2,6 +2,7 @@
 export default function Icon() {
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true">
+      <g transform="translate(32 31) scale(1.16) translate(-32 -30)">
       <rect x="17" y="4" width="30" height="18" rx="3" fill="#fffaf3" />
       <rect x="17" y="22" width="30" height="18" fill="#fff4e6" />
       <path d="M17 40h30l4 16H13z" fill="#ece2f6" />
@@ -19,6 +20,7 @@ export default function Icon() {
       <circle cx="32" cy="30" r="1.3" fill="#fff" />
       <circle cx="32" cy="34" r="1.3" fill="#fff" />
       <path d="M45.5 6.5l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z" fill="#f7c63e" />
+      </g>
     </svg>
   );
 }

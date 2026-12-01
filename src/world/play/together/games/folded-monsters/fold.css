@@ -576,7 +576,8 @@
   border: 0;
   border-radius: 50%;
   background: color-mix(in srgb, var(--theme-soft, #e4d5ec) 65%, transparent);
-  font-size: 20px;
+  color: var(--theme-accent, #785383);
+  font: 700 21px/1 var(--font-ui);
   cursor: pointer;
 }
 .fold__named,
