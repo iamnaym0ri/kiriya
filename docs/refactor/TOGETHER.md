@@ -73,6 +73,7 @@ export default {
   best: "high",        // co-op "best" is the highest score; "low" when fewer is better
   setup({ first, starter, rng, now, options, previous }) { return state },  // `first` moves first; rng() is [0,1); previous = { first, state, result } of the last finished match (or null)
   turn(state) { return "kiriya" | "admin" | "both" | null | [roles still to act] },
+  nextFirst?(state, row) { return "kiriya" | "admin" },  // optional: who starts the next match (default: turns alternate)
   move(state, { role, move, rng, now }) {           // throw illegal("short kind words") to refuse
     return { state, done?: { winner: "kiriya"|"admin"|"draw"|null, won?: bool, score?: number, ...anything } };
   },
