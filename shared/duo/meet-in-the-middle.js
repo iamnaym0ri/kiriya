@@ -1,13 +1,126 @@
-// meet in the middle: placeholder until the tables agent writes its rules (docs/refactor/TOGETHER.md).
-// Replace this whole file; keep the id and kind.
-import { illegal } from "./kit.js";
+// meet in the middle (docs/refactor/TOGETHER.md): team us. Round one, you both secretly type any
+// word. Both are shown; now each of you types a word that sits between those two. Shown again; again
+// find the middle of the newest pair, until you both type the same word. Fewer rounds is better (the
+// score is the rounds it took); after ten rounds it's "so close" and you start again. A word can't be
+// one that was already said. Each plays whenever they like (`concurrent`), and a round shows when
+// the second word is in. A classic word game played aloud by friends; this version is our own.
+//
+// Secrets: this round's word stays in `state.private[role]` until both are in; the other one only
+// sees that you've picked (`state.picked`).
+import { illegal, isRole, other } from "./kit.js";
+
+export const MAX_ROUNDS = 10;
+export const WORD_MAX = 24;
+export const WORDS_MAX = 3;
+/** The pause before a round shows, so both phones count 3-2-1 together. */
+export const REVEAL_MS = 3200;
+
+/** As typed, tidied: one line, lowercase, single spaces. */
+export function tidyWord(text) {
+  return String(text ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[‘’ʼ]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The word's bare letters, for matching: no accents, spaces, dashes, apostrophes or a leading "a"/"the". */
+export function wordKey(text) {
+  return tidyWord(text)
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/^(?:a|an|the) (?=\S)/, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/** The ways a word might be written as one or many: cat/cats, box/boxes, berry/berries, leaf/leaves. */
+function forms(key) {
+  const out = new Set([key, `${key}s`]);
+  if (/(?:s|x|z|ch|sh|o)$/.test(key)) out.add(`${key}es`);
+  if (key.endsWith("y")) out.add(`${key.slice(0, -1)}ies`);
+  if (key.endsWith("f")) out.add(`${key.slice(0, -1)}ves`);
+  if (key.endsWith("fe")) out.add(`${key.slice(0, -2)}ves`);
+  return out;
+}
+
+/** The same word? Case, spaces, accents and simple plurals don't matter. */
+export function sameWord(a, b) {
+  const x = wordKey(a);
+  const y = wordKey(b);
+  if (!x || !y) return false;
+  return forms(x).has(y) || forms(y).has(x);
+}
+
+/** Why this word can't be played ("" when it can). */
+export function wordProblem(word, chain) {
+  if (!word) return "type a word ♡";
+  if ([...word].length > WORD_MAX) return "a shorter word, please ♡";
+  if (!/\p{L}/u.test(word)) return "a word with letters ♡";
+  if (!/^[\p{L}\p{M}\p{N}' -]+$/u.test(word)) return "just letters, please ♡";
+  if (word.split(" ").length > WORDS_MAX) return "one or two words ♡";
+  for (const pair of chain) for (const said of [pair.kiriya, pair.admin]) if (sameWord(word, said)) return `“${said}” was already said ♡`;
+  return "";
+}
 
 export default {
   id: "meet-in-the-middle",
   kind: "team",
   title: "meet in the middle",
-  stub: true,
-  setup: () => illegal("coming soon ♡"),
-  turn: () => null,
-  move: () => illegal("coming soon ♡"),
+  concurrent: true,
+  best: "low",
+
+  setup: () => ({
+    round: 1,
+    max: MAX_ROUNDS,
+    // Each shown round: { kiriya, admin, match }.
+    chain: [],
+    picked: { kiriya: false, admin: false },
+    revealAt: null,
+    private: { kiriya: { word: null }, admin: { word: null } },
+  }),
+
+  turn: (state) => ["kiriya", "admin"].filter((role) => !state.picked[role]),
+
+  move(state, { role, move, now }) {
+    if (!isRole(role)) illegal("who’s that?");
+    const type = move?.type;
+    if (type !== "pick" && type !== "unpick") illegal("that move isn’t part of meet in the middle");
+    // Moves here skip the engine's board check, so each says which round it's for.
+    if (move.round !== state.round || state.chain.at(-1)?.match) illegal("that round already showed ♡ have a look", 409);
+    if (type === "unpick") {
+      // Taking your word back (a typo, a better idea) is fine until theirs is in too.
+      if (!state.picked[role]) illegal("you haven’t picked yet ♡");
+      return { state: { ...state, picked: { ...state.picked, [role]: false }, private: { ...state.private, [role]: { word: null } } } };
+    }
+    if (state.picked[role]) illegal("your word is in ♡");
+    const word = tidyWord(move.word);
+    const problem = wordProblem(word, state.chain);
+    if (problem) illegal(problem);
+    const theirs = state.private[other(role)].word;
+    if (!state.picked[other(role)]) {
+      return { state: { ...state, picked: { ...state.picked, [role]: true }, private: { ...state.private, [role]: { word } } } };
+    }
+    const pair = { [role]: word, [other(role)]: theirs };
+    const match = sameWord(pair.kiriya, pair.admin);
+    const shown = { kiriya: pair.kiriya, admin: pair.admin, match };
+    const chain = [...state.chain, shown];
+    const base = { ...state, chain, revealAt: now + REVEAL_MS, private: { kiriya: { word: null }, admin: { word: null } } };
+    if (match) return { state: { ...base, picked: { kiriya: true, admin: true } }, done: { won: true, score: state.round, word: pair.kiriya } };
+    if (state.round >= state.max) return { state: { ...base, picked: { kiriya: true, admin: true } }, done: { won: false, score: state.round } };
+    return { state: { ...base, round: state.round + 1, picked: { kiriya: false, admin: false } } };
+  },
+
+  /** Your own word this round; theirs only once both are in (then it's in the chain). */
+  view(state, role) {
+    const { private: words, ...rest } = state;
+    return { ...rest, mine: words?.[role] ?? null };
+  },
+
+  notify({ state, by, names, what, done }) {
+    const who = names?.[by] ?? "they";
+    if (what === "start") return { title: `${who} wants to play meet in the middle ♡`, body: "type any word, then find your way to each other" };
+    if (what === "done") return { title: "meet in the middle", body: done?.won ? `you both said the same word! ♡ round ${done.score}` : "ten rounds of almost ♡ try again together?" };
+    return { title: "meet in the middle ♡", body: `${who} picked a word too. see what you both said ♡ (round ${state.chain.length})` };
+  },
 };
