@@ -253,7 +253,7 @@
 
 /* ---------- before your round ---------- */
 .garden--seedbed {
-  --bed: min(calc(100cqw - 64px), calc(100cqh - 250px), 360px);
+  --bed: min(calc(100cqw - 48px), calc(100cqh - 250px), 360px);
   display: grid;
   align-content: center;
   justify-items: center;
@@ -313,15 +313,17 @@
 }
 
 /* ---------- your round ---------- */
+/* A flex column, not a grid: WebKit sizes an auto grid row holding a container-unit box as 0. */
 .garden--round {
   --found-h: 100px;
-  --bed: min(calc(100cqw - 28px), calc(100cqh - 96px - var(--found-h)), 440px);
-  display: grid;
-  grid-template-rows: auto auto auto minmax(var(--found-h), 1fr);
-  justify-items: center;
+  --bed: min(100cqw, calc(100cqh - 96px - var(--found-h)), 440px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   padding: 8px 14px 0;
 }
 .garden__clock {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -368,6 +370,7 @@
   }
 }
 .garden__word {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -445,9 +448,9 @@
 }
 .garden__stage {
   position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 0;
+  flex: none;
+  width: var(--bed);
+  height: var(--bed);
 }
 .garden__veil {
   position: absolute;
@@ -471,10 +474,11 @@
 }
 .garden__found {
   display: flex;
+  flex: 1 1 var(--found-h);
   flex-direction: column;
   gap: 6px;
   width: var(--bed);
-  min-height: 0;
+  min-height: var(--found-h);
   padding-top: 10px;
   box-sizing: border-box;
 }
