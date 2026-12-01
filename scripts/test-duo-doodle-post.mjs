@@ -298,7 +298,7 @@ test("Giving up ends the run: the word is shown, the points stay", () => {
 
 test("Ending from the menu keeps the run's points", () => {
   let state = rules.setup({ first: "kiriya", rng: seeded(8) });
-  assert.deepEqual(rules.end(state, { role: "kiriya" }), { score: 0, won: false, rounds: 0 });
+  assert.deepEqual(rules.end(state, { role: "kiriya" }), { score: 0, won: null, rounds: 0 }, "an empty run neither counts nor breaks a streak");
   state = play(state, "kiriya", { type: "pick", choice: 2 }).state;
   const word = state.secret.word;
   state = play(state, "kiriya", { type: "draw", strokes: doodle() }).state;
@@ -306,20 +306,37 @@ test("Ending from the menu keeps the run's points", () => {
   assert.deepEqual(rules.end(state, { role: "admin" }), { score: 3, won: true, rounds: 1 });
 });
 
-test("Notifications never give the word away before the end", () => {
+test("Notifications: the invite, the posted doodle, the end — and never the word before it", () => {
   const names = { kiriya: "Kiriya", admin: "Josh" };
-  let state = rules.setup({ first: "admin", rng: seeded(9) });
+  const said = (state, by, what = "move", done) => rules.notify({ state, by, to: by === "kiriya" ? "admin" : "kiriya", names, what, done });
+  // She starts it but it's his turn to draw first: "start" invites him.
+  let state = rules.setup({ first: "admin", starter: "kiriya", rng: seeded(9) });
   assert.match(rules.notify({ state, by: "kiriya", to: "admin", names, what: "start" }).body, /you draw first/);
-  assert.match(rules.notify({ state, by: "admin", to: "kiriya", names, what: "start" }).body, /Josh draws first/);
   state = play(state, "admin", { type: "pick", choice: 1 }).state;
   const word = state.secret.word;
+  assert.equal(said(state, "admin"), undefined, "his pick is no news for her");
   state = play(state, "admin", { type: "draw", strokes: doodle() }).state;
-  const posted = rules.notify({ state, by: "admin", to: "kiriya", names, what: "move" });
-  assert.equal(posted.title, "Josh sent you a doodle ✎");
-  assert.ok(!JSON.stringify(posted).includes(word));
+  const posted = said(state, "admin");
+  assert.deepEqual(posted, { title: "Josh sent you a doodle ✎", body: "a medium one (2 ♡), can you guess it?" });
+  const wrong = [...word.replace(/ /g, "")].reverse().join("");
+  if (wrong !== word.replace(/ /g, "")) {
+    const tried = play(state, "kiriya", { type: "guess", guess: wrong }).state;
+    assert.equal(said(tried, "kiriya"), undefined, "a wrong guess doesn't buzz him");
+  }
+  const right = play(state, "kiriya", { type: "guess", guess: word }).state;
+  assert.equal(said(right, "kiriya"), undefined, "nor does the right one (her doodle will)");
   const { state: over, done } = play(state, "kiriya", { type: "pass" });
-  const ending = rules.notify({ state: over, by: "kiriya", to: "admin", names, what: "done", done });
-  assert.match(ending.body, new RegExp(`it was “${word}”`));
+  assert.match(said(over, "kiriya", "done", done).body, new RegExp(`it was “${word}”`));
+  // She starts and draws first: her first move carries the invite.
+  let mine = rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(11) });
+  mine = play(mine, "kiriya", { type: "reroll" }).state;
+  assert.deepEqual(said(mine, "kiriya"), { title: "Kiriya wants to play doodle post ♡", body: "Kiriya is picking a word to draw for you ✎" });
+  mine = play(mine, "kiriya", { type: "pick", choice: 0 }).state;
+  assert.equal(said(mine, "kiriya"), undefined, "only the first move invites");
+  let quick = rules.setup({ first: "kiriya", starter: "kiriya", rng: seeded(12) });
+  quick = play(quick, "kiriya", { type: "pick", choice: 0 }).state;
+  assert.equal(said(quick, "kiriya").body, "Kiriya is drawing something for you ✎");
+  for (const text of [posted, said(mine, "kiriya"), said(quick, "kiriya")]) assert.ok(!JSON.stringify(text ?? "").includes(quick.secret.word) && !JSON.stringify(text ?? "").includes(word));
 });
 
 test("A whole run: many rounds, swapping, the word always hidden, the state staying small", () => {

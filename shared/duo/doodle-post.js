@@ -110,13 +110,104 @@ function keep(rounds) {
 const guesserOf = (state) => other(state.drawer);
 const tierOf = (id) => TIERS.find((tier) => tier.id === id) ?? TIERS[0];
 
+function step(state, { role, move, rng }) {
+  const type = move?.type;
+  const drawer = state.drawer;
+  const guesser = guesserOf(state);
+  if (type === "pick" || type === "reroll" || type === "draw") {
+    if (role !== drawer) illegal(state.phase === "guess" ? "it’s your turn to guess ♡" : "they’re drawing this one ♡");
+  } else if (type === "guess" || type === "pass") {
+    if (role !== guesser) illegal(state.phase === "guess" ? "they’re guessing your doodle ♡" : "it’s your turn to draw ♡");
+    if (state.phase !== "guess") illegal("the doodle isn’t here yet ♡");
+  } else illegal("that isn’t a doodle post move");
+
+  if (type === "reroll") {
+    if (state.phase !== "pick") illegal("you’ve already picked ♡");
+    if (state.rerolled) illegal("one new set of words per turn ♡");
+    const used = [...state.secret.used, ...state.secret.choices];
+    return { state: { ...state, rerolled: true, secret: { ...state.secret, choices: deal(rng, used) } } };
+  }
+
+  if (type === "pick") {
+    if (state.phase !== "pick") illegal("you’ve already picked ♡");
+    const choice = move.choice;
+    if (!Number.isInteger(choice) || choice < 0 || choice >= TIERS.length) illegal("pick one of the three words");
+    const word = state.secret.choices[choice];
+    return {
+      state: {
+        ...state,
+        phase: "draw",
+        tier: TIERS[choice].id,
+        secret: { ...state.secret, word, choices: null, bank: bankFor(word, rng) },
+      },
+    };
+  }
+
+  if (type === "draw") {
+    if (state.phase === "pick") illegal("pick a word first ♡");
+    if (state.phase !== "draw") illegal("this doodle is already posted ♡");
+    const drawing = checkDrawing(move.strokes, { height: SIDE, limits: LIMITS });
+    const ms = Number.isFinite(move.ms) ? Math.round(Math.min(LONGEST_DRAW_MS, Math.max(0, move.ms))) : 0;
+    const { bank, ...secret } = state.secret;
+    // The doodle is posted: now the guesser gets the blanks and the letters.
+    return { state: { ...state, phase: "guess", drawing, drawnMs: ms, pattern: patternOf(state.secret.word), bank, tries: [], triesCount: 0, secret } };
+  }
+
+  const word = state.secret.word;
+  if (type === "pass") {
+    const lost = { word, by: drawer, tier: state.tier, points: 0, guessed: false, tries: state.triesCount, drawing: state.drawing };
+    const rounds = keep([...state.rounds, lost]);
+    const done = { won: state.points > 0, score: state.points, rounds: state.round - 1, word, ended: "passed" };
+    return { state: { ...state, phase: "over", rounds, last: { word, by: drawer, guessedBy: null, points: 0, tries: state.triesCount }, secret: { ...state.secret, choices: null } }, done };
+  }
+
+  // A guess.
+  const guess = typeof move.guess === "string" ? letters(move.guess.toLowerCase()) : "";
+  const want = letters(word);
+  if (guess.length !== want.length) illegal("fill in every blank ♡");
+  if (!fromBank(guess, state.bank)) illegal("use the letters below ♡");
+  if (guess !== want) {
+    // Not it: noted, so the drawer can see the funny guesses. Guess as often as you like.
+    let at = 0;
+    const shown = patternOf(word)
+      .map((length) => guess.slice(at, (at += length)))
+      .join(" ");
+    return { state: { ...state, tries: [...state.tries, shown].slice(-TRIES_KEPT), triesCount: state.triesCount + 1 } };
+  }
+  const tier = tierOf(state.tier);
+  const finished = { word, by: drawer, tier: tier.id, points: tier.points, guessed: true, tries: state.triesCount + 1, drawing: state.drawing };
+  const used = [...state.secret.used, word];
+  return {
+    state: {
+      ...state,
+      drawer: guesser,
+      phase: "pick",
+      round: state.round + 1,
+      points: state.points + tier.points,
+      rerolled: false,
+      tier: null,
+      pattern: null,
+      bank: null,
+      drawing: null,
+      drawnMs: 0,
+      tries: [],
+      triesCount: 0,
+      last: { word, by: drawer, guessedBy: role, points: tier.points, tries: state.triesCount + 1 },
+      rounds: keep([...state.rounds, finished]),
+      secret: { choices: deal(rng, used), word: null, used },
+    },
+  };
+}
+
 export default {
   id: "doodle-post",
   kind: "fun",
   title: "doodle post",
   best: "high",
-  setup({ first, rng }) {
+  setup({ first, starter = first, rng }) {
     return {
+      starter,
+      moves: 0,
       drawer: first,
       phase: "pick",
       round: 1,
@@ -135,93 +226,10 @@ export default {
     };
   },
   turn: (state) => (state.phase === "guess" ? guesserOf(state) : state.phase === "over" ? null : state.drawer),
-  move(state, { role, move, rng }) {
-    const type = move?.type;
-    const drawer = state.drawer;
-    const guesser = guesserOf(state);
-    if (type === "pick" || type === "reroll" || type === "draw") {
-      if (role !== drawer) illegal(state.phase === "guess" ? "it’s your turn to guess ♡" : "they’re drawing this one ♡");
-    } else if (type === "guess" || type === "pass") {
-      if (role !== guesser) illegal(state.phase === "guess" ? "they’re guessing your doodle ♡" : "it’s your turn to draw ♡");
-      if (state.phase !== "guess") illegal("the doodle isn’t here yet ♡");
-    } else illegal("that isn’t a doodle post move");
-
-    if (type === "reroll") {
-      if (state.phase !== "pick") illegal("you’ve already picked ♡");
-      if (state.rerolled) illegal("one new set of words per turn ♡");
-      const used = [...state.secret.used, ...state.secret.choices];
-      return { state: { ...state, rerolled: true, secret: { ...state.secret, choices: deal(rng, used) } } };
-    }
-
-    if (type === "pick") {
-      if (state.phase !== "pick") illegal("you’ve already picked ♡");
-      const choice = move.choice;
-      if (!Number.isInteger(choice) || choice < 0 || choice >= TIERS.length) illegal("pick one of the three words");
-      const word = state.secret.choices[choice];
-      return {
-        state: {
-          ...state,
-          phase: "draw",
-          tier: TIERS[choice].id,
-          secret: { ...state.secret, word, choices: null, bank: bankFor(word, rng) },
-        },
-      };
-    }
-
-    if (type === "draw") {
-      if (state.phase === "pick") illegal("pick a word first ♡");
-      if (state.phase !== "draw") illegal("this doodle is already posted ♡");
-      const drawing = checkDrawing(move.strokes, { height: SIDE, limits: LIMITS });
-      const ms = Number.isFinite(move.ms) ? Math.round(Math.min(LONGEST_DRAW_MS, Math.max(0, move.ms))) : 0;
-      const { bank, ...secret } = state.secret;
-      // The doodle is posted: now the guesser gets the blanks and the letters.
-      return { state: { ...state, phase: "guess", drawing, drawnMs: ms, pattern: patternOf(state.secret.word), bank, tries: [], triesCount: 0, secret } };
-    }
-
-    const word = state.secret.word;
-    if (type === "pass") {
-      const lost = { word, by: drawer, tier: state.tier, points: 0, guessed: false, tries: state.triesCount, drawing: state.drawing };
-      const rounds = keep([...state.rounds, lost]);
-      const done = { won: state.points > 0, score: state.points, rounds: state.round - 1, word, ended: "passed" };
-      return { state: { ...state, phase: "over", rounds, last: { word, by: drawer, guessedBy: null, points: 0, tries: state.triesCount }, secret: { ...state.secret, choices: null } }, done };
-    }
-
-    // A guess.
-    const guess = typeof move.guess === "string" ? letters(move.guess.toLowerCase()) : "";
-    const want = letters(word);
-    if (guess.length !== want.length) illegal("fill in every blank ♡");
-    if (!fromBank(guess, state.bank)) illegal("use the letters below ♡");
-    if (guess !== want) {
-      // Not it: noted, so the drawer can see the funny guesses. Guess as often as you like.
-      let at = 0;
-      const shown = patternOf(word)
-        .map((length) => guess.slice(at, (at += length)))
-        .join(" ");
-      return { state: { ...state, tries: [...state.tries, shown].slice(-TRIES_KEPT), triesCount: state.triesCount + 1 } };
-    }
-    const tier = tierOf(state.tier);
-    const finished = { word, by: drawer, tier: tier.id, points: tier.points, guessed: true, tries: state.triesCount + 1, drawing: state.drawing };
-    const used = [...state.secret.used, word];
-    return {
-      state: {
-        ...state,
-        drawer: guesser,
-        phase: "pick",
-        round: state.round + 1,
-        points: state.points + tier.points,
-        rerolled: false,
-        tier: null,
-        pattern: null,
-        bank: null,
-        drawing: null,
-        drawnMs: 0,
-        tries: [],
-        triesCount: 0,
-        last: { word, by: drawer, guessedBy: role, points: tier.points, tries: state.triesCount + 1 },
-        rounds: keep([...state.rounds, finished]),
-        secret: { choices: deal(rng, used), word: null, used },
-      },
-    };
+  move(state, context) {
+    const outcome = step(state, context);
+    // Counted so the very first move (which carries the "wants to play" invite) can be told apart.
+    return { ...outcome, state: { ...outcome.state, moves: (state.moves ?? 0) + 1 } };
   },
   view(state, role, { done }) {
     const { secret, ...open } = state;
@@ -232,8 +240,10 @@ export default {
     }
     return { ...open, word: null, choices: null };
   },
-  // Stopped from the ⋯ menu: the run so far still counts.
-  end: (state) => ({ score: state.points, won: state.points > 0, rounds: state.round - 1 }),
+  // Stopped from the ⋯ menu: a run with points still counts; an empty one neither counts nor breaks a streak.
+  end: (state) => ({ score: state.points, won: state.points > 0 ? true : null, rounds: state.round - 1 }),
+  // The engine sends whatever this returns (undefined: only its own "your turn" when the turn passes
+  // to them). Never the word before the end.
   notify({ state, by, to, names, what, done }) {
     const from = names[by] ?? "they";
     if (what === "start") {
@@ -242,11 +252,17 @@ export default {
         body: to === state.drawer ? "you draw first: pick a word ✎" : `${from} draws first, a doodle is on its way ✎`,
       };
     }
-    if (what === "done" && done?.ended === "passed") {
+    if (what === "done") {
+      if (done?.ended !== "passed") return undefined;
       const run = state.points ? ` · ${state.points} point${state.points === 1 ? "" : "s"} together` : "";
       return { title: "doodle post", body: `${from} couldn’t guess it this time, it was “${done.word}” ♡${run}` };
     }
-    if (what === "move" && state.phase === "guess" && to === guesserOf(state)) {
+    // The starter's first move (picking, or asking for new words) carries the invite.
+    if (state.moves === 1 && by === state.starter) {
+      return { title: `${from} wants to play doodle post ♡`, body: state.phase === "draw" ? `${from} is drawing something for you ✎` : `${from} is picking a word to draw for you ✎` };
+    }
+    // Just posted (not a wrong guess, not a new round): the one push that matters.
+    if (state.phase === "guess" && by === state.drawer && to === guesserOf(state) && state.triesCount === 0) {
       const tier = tierOf(state.tier);
       return { title: `${from} sent you a doodle ✎`, body: `a ${tier.id} one (${tier.points} ♡), can you guess it?` };
     }

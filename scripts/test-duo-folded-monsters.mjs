@@ -154,7 +154,7 @@ test("A whole monster: folded until the legs, then both name it; names show toge
 
 test("Ending early: a finished creature still counts (with any names); an unfinished one doesn't", () => {
   let state = rules.setup({ first: "kiriya" });
-  assert.deepEqual(rules.end(state, { role: "kiriya" }), { won: false });
+  assert.deepEqual(rules.end(state, { role: "kiriya" }), {}, "half a monster neither counts nor breaks a streak");
   state = play(state, "kiriya", { type: "draw", part: 0, strokes: head() }).state;
   state = play(state, "admin", { type: "draw", part: 1, strokes: body() }).state;
   state = play(state, "kiriya", { type: "draw", part: 2, strokes: legs() }).state;
@@ -162,19 +162,28 @@ test("Ending early: a finished creature still counts (with any names); an unfini
   assert.deepEqual(rules.end(state, { role: "kiriya" }), { won: true, names: { kiriya: null, admin: "blob" } });
 });
 
-test("Notifications: whose part, the finished monster, the name — never a part's drawing", () => {
+test("Notifications: the invite, whose part, the finished monster, the names — never a drawing", () => {
   const names = { kiriya: "Kiriya", admin: "Josh" };
-  let state = rules.setup({ first: "kiriya" });
-  assert.match(rules.notify({ state, by: "kiriya", to: "admin", names, what: "start" }).body, /Kiriya is drawing a head/);
+  const said = (state, by, what = "move", done) => rules.notify({ state, by, to: by === "kiriya" ? "admin" : "kiriya", names, what, done });
+  // She starts and draws first: the invite waits for her head.
+  let state = rules.setup({ first: "kiriya", starter: "kiriya" });
   assert.match(rules.notify({ state, by: "admin", to: "kiriya", names, what: "start" }).body, /you draw the head first/);
   state = play(state, "kiriya", { type: "draw", part: 0, strokes: head() }).state;
-  assert.deepEqual(rules.notify({ state, by: "kiriya", to: "admin", names, what: "move" }), { title: "Kiriya folded the paper ✂", body: "your turn: draw the body, join the lines at the fold ♡" });
+  assert.deepEqual(said(state, "kiriya"), { title: "Kiriya wants to draw a folded monster ♡", body: "Kiriya drew a head ✂ your turn: draw the body, join the lines at the fold" });
   state = play(state, "admin", { type: "draw", part: 1, strokes: body() }).state;
+  assert.deepEqual(said(state, "admin"), { title: "Josh folded the paper ✂", body: "your turn: draw the legs, join the lines at the fold ♡" });
   state = play(state, "kiriya", { type: "draw", part: 2, strokes: legs() }).state;
-  assert.equal(rules.notify({ state, by: "kiriya", to: "admin", names, what: "move" }).title, "your monster is finished ✨");
+  assert.equal(said(state, "kiriya").title, "your monster is finished ✨");
   state = play(state, "kiriya", { type: "name", name: "puff" }).state;
+  assert.equal(said(state, "kiriya"), undefined, "the first name doesn't buzz them again");
   const { state: over, done } = play(state, "admin", { type: "name", name: "gloop" });
-  assert.match(rules.notify({ state: over, by: "admin", to: "kiriya", names, what: "done", done }).body, /Josh calls it “gloop”/);
+  assert.match(said(over, "admin", "done", done).body, /Josh calls it “gloop”/);
+  for (const text of [said(over, "admin", "done", done)]) assert.ok(!JSON.stringify(text).includes("[["));
+  // He starts but it's her turn to go first: "start" invites her; her head is an ordinary turn.
+  let next = rules.setup({ first: "kiriya", starter: "admin" });
+  assert.match(rules.notify({ state: next, by: "admin", to: "kiriya", names, what: "start" }).body, /you draw the head first/);
+  next = play(next, "kiriya", { type: "draw", part: 0, strokes: head() }).state;
+  assert.equal(said(next, "kiriya").title, "Kiriya folded the paper ✂");
 });
 
 test("The biggest allowed monster stays under the state's size", () => {

@@ -31,6 +31,32 @@ export function cleanName(value) {
 
 const naming = (state) => state.phase === "name";
 
+function step(state, { role, move }) {
+  const type = move?.type;
+  if (type === "draw") {
+    if (naming(state)) illegal("the monster is finished ♡ give it a name");
+    if (move.part !== state.part) illegal("that part is already drawn ♡ have a look");
+    if (state.order[state.part] !== role) illegal(`they’re drawing the ${PARTS[state.part]} ♡`);
+    const drawing = checkDrawing(move.strokes, { height: PANEL, limits: LIMITS });
+    const parts = [...state.secret.parts, drawing];
+    const part = state.part + 1;
+    // What peeks through the fold for the next drawer (nothing needed once it unfolds).
+    const strips = part < PARTS.length ? [...state.strips, clipBand(drawing, PANEL - STRIP, PANEL)] : [];
+    return { state: { ...state, part, phase: part < PARTS.length ? "draw" : "name", strips, secret: { ...state.secret, parts } } };
+  }
+  if (type === "name") {
+    if (!naming(state)) illegal("finish the monster first ♡");
+    const name = cleanName(move.name);
+    if (!name) illegal("give it a name ♡");
+    const names = { ...state.secret.names, [role]: name };
+    const named = { ...state.named, [role]: true };
+    const next = { ...state, named, secret: { ...state.secret, names } };
+    if (named.kiriya && named.admin) return { state: { ...next, phase: "done" }, done: { won: true, names } };
+    return { state: next };
+  }
+  illegal("that isn’t a folded monsters move");
+}
+
 export default {
   id: "folded-monsters",
   kind: "fun",
@@ -38,7 +64,9 @@ export default {
   // Naming happens at the same time on both phones; every move says which part it's for, so a move
   // made against an old paper is still checked properly.
   concurrent: true,
-  setup: ({ first }) => ({
+  setup: ({ first, starter = first }) => ({
+    starter,
+    moves: 0,
     order: [first, other(first), first],
     part: 0,
     phase: "draw",
@@ -50,30 +78,10 @@ export default {
     if (naming(state)) return Object.keys(state.named).filter((role) => !state.named[role]);
     return state.phase === "draw" ? state.order[state.part] : null;
   },
-  move(state, { role, move }) {
-    const type = move?.type;
-    if (type === "draw") {
-      if (naming(state)) illegal("the monster is finished ♡ give it a name");
-      if (move.part !== state.part) illegal("that part is already drawn ♡ have a look");
-      if (state.order[state.part] !== role) illegal(`they’re drawing the ${PARTS[state.part]} ♡`);
-      const drawing = checkDrawing(move.strokes, { height: PANEL, limits: LIMITS });
-      const parts = [...state.secret.parts, drawing];
-      const part = state.part + 1;
-      // What peeks through the fold for the next drawer (nothing needed once it unfolds).
-      const strips = part < PARTS.length ? [...state.strips, clipBand(drawing, PANEL - STRIP, PANEL)] : [];
-      return { state: { ...state, part, phase: part < PARTS.length ? "draw" : "name", strips, secret: { ...state.secret, parts } } };
-    }
-    if (type === "name") {
-      if (!naming(state)) illegal("finish the monster first ♡");
-      const name = cleanName(move.name);
-      if (!name) illegal("give it a name ♡");
-      const names = { ...state.secret.names, [role]: name };
-      const named = { ...state.named, [role]: true };
-      const next = { ...state, named, secret: { ...state.secret, names } };
-      if (named.kiriya && named.admin) return { state: { ...next, phase: "done" }, done: { won: true, names } };
-      return { state: next };
-    }
-    illegal("that isn’t a folded monsters move");
+  move(state, context) {
+    const outcome = step(state, context);
+    // Counted so the very first move (which carries the "wants to play" invite) can be told apart.
+    return { ...outcome, state: { ...outcome.state, moves: (state.moves ?? 0) + 1 } };
   },
   view(state, role, { done }) {
     const { secret, ...open } = state;
@@ -86,8 +94,11 @@ export default {
       myName: secret.names[role] ?? null,
     };
   },
-  // Stopped from the ⋯ menu: a finished creature still goes in the book, with any names it has.
-  end: (state) => (naming(state) ? { won: true, names: state.secret.names } : { won: false }),
+  // Stopped from the ⋯ menu: a finished creature still goes in the book, with any names it has; a
+  // half-drawn one neither counts nor breaks a streak.
+  end: (state) => (naming(state) ? { won: true, names: state.secret.names } : {}),
+  // The engine sends whatever this returns (undefined: only its own "your turn" when the turn passes
+  // to them). Never a part's drawing, and the names only once both are given.
   notify({ state, by, to, names, what, done }) {
     const from = names[by] ?? "they";
     if (what === "start") {
@@ -100,7 +111,15 @@ export default {
       const theirs = done?.names?.[by];
       return { title: "folded monsters", body: theirs ? `${from} calls it “${theirs}” ♡ come see it in the monster book` : `your monster is in the book ♡` };
     }
-    if (naming(state)) return { title: "your monster is finished ✨", body: "come unfold it and give it a name ♡" };
+    // The starter's first move (the head) carries the invite.
+    if (state.moves === 1 && by === state.starter) {
+      return { title: `${from} wants to draw a folded monster ♡`, body: `${from} drew a head ✂ your turn: draw the body, join the lines at the fold` };
+    }
+    if (naming(state)) {
+      // Once, when the legs are done; not again when the first name goes in.
+      if (state.named.kiriya || state.named.admin) return undefined;
+      return { title: "your monster is finished ✨", body: "come unfold it and give it a name ♡" };
+    }
     if (state.phase === "draw" && to === state.order[state.part]) {
       return { title: `${from} folded the paper ✂`, body: `your turn: draw the ${PARTS[state.part]}, join the lines at the fold ♡` };
     }
