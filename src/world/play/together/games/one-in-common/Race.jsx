@@ -160,7 +160,7 @@ export default function Race({ duo }) {
   if (moment) {
     tone = moment.by === me ? "me" : "them";
     mark = moment.by;
-    banner = moment.by === me ? `you got it ${emoji(moment.symbol)} ✨` : moment.close ? `so close! ${themName} was a hair faster` : `${themName} got it ${emoji(moment.symbol)}`;
+    banner = moment.by === me ? `you got it ${emoji(moment.symbol)} ✨` : moment.close ? "so close! by a hair" : `${themName} got it ${emoji(moment.symbol)}`;
   } else if (frozen) {
     tone = "cold";
     banner = "brr ❄ not that one";
