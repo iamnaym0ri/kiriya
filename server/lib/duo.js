@@ -524,7 +524,8 @@ export async function nudgeDuo(db, role, id, { now = new Date(), send = sendToSu
     .returning();
   if (!saved) throw fail("you nudged a moment ago ♡", 429);
   const who = await names(db);
-  await after(() => tell(db, { to, row: saved, gap: 0, title: `${who[role]} is waiting for you ♡`, body: `your move in ${rules.title}`, send, now }));
+  // Its own slot, so a nudge never uses up the next real "your turn" (or "she played her garden").
+  await after(() => tell(db, { to, row: saved, slot: `${to}:nudge`, gap: 0, title: `${who[role]} is waiting for you ♡`, body: `your move in ${rules.title}`, send, now }));
   return { nudged: true, nudgedAt: now.toISOString() };
 }
 
