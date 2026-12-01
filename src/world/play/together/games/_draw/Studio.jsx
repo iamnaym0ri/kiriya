@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { inkUsed } from "../../../../../../shared/duo/drawing.js";
 import { haptic } from "../../../../../lib/native.js";
 import Kit from "./Kit.jsx";
@@ -19,6 +19,10 @@ export default function Studio({ draftKey, height, limits, header = null, above 
   const [strokes, setStrokes] = useState(() => draft?.strokes ?? []);
   const latest = useRef(strokes);
   const level = inkUsed(strokes, limits);
+  // A drawing brought back from this phone counts as drawn (live ink starts from it).
+  useEffect(() => {
+    if (latest.current.length) onStrokes?.([], latest.current);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changed = (next) => {
     const before = latest.current;
@@ -38,8 +42,8 @@ export default function Studio({ draftKey, height, limits, header = null, above 
     <div className={`studio ${className}`.trim()}>
       {header}
       <div className="studio__paper">
-        {above}
         <Pad
+          above={above}
           ref={pad}
           height={height}
           ink={ink}

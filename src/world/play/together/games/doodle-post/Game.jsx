@@ -4,7 +4,7 @@ import { haptic } from "../../../../../lib/native.js";
 import { useDuoSignal } from "../../useDuo.js";
 import Sketch from "../_draw/Sketch.jsx";
 import Studio from "../_draw/Studio.jsx";
-import { applyInk, emptyInk, inkMessages } from "../_draw/live.js";
+import { applyInk, emptyInk, inkMessage } from "../_draw/live.js";
 import { reducedMotion } from "../_draw/ink.js";
 import "./doodle.css";
 
@@ -20,6 +20,7 @@ const watched = new Set();
 
 export default function Game({ duo }) {
   const { view, me, done } = duo;
+  const said = useAnnouncements(duo);
   if (!view || !me) return null;
   const drawing = view.drawer === me;
   let body;
@@ -31,8 +32,45 @@ export default function Game({ duo }) {
     <div className="doodle" data-owner={me}>
       {body}
       <Cheer duo={duo} />
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
     </div>
   );
+}
+
+/** What VoiceOver says as the run moves on (the board itself changes silently). */
+function useAnnouncements({ view, me, names, them, done, result }) {
+  const [said, setSaid] = useState("");
+  const seen = useRef(null);
+  const stamp = view ? `${view.round}:${view.phase}:${view.triesCount}:${done}` : "";
+  useEffect(() => {
+    if (!view || !me) return;
+    const first = seen.current === null;
+    seen.current = stamp;
+    if (first) return;
+    const name = names[them];
+    const drawer = view.drawer === me;
+    let line = "";
+    if (done) {
+      const word = result?.word ?? view.word;
+      line = `${word ? `it was ${word}. ` : ""}${view.rounds?.filter((round) => round.guessed).length ?? 0} guessed, ${view.points} points together`;
+    } else if (view.phase === "pick") {
+      const last = view.last;
+      const got = last?.guessedBy ? `${last.guessedBy === me ? "you" : name} got ${last.word}, plus ${last.points}. ` : "";
+      line = got + (drawer ? "your turn to draw: pick one of three words" : `${name} is picking a word`);
+    } else if (view.phase === "draw") {
+      line = drawer ? `draw ${view.word}, then send it` : `${name} is drawing a ${view.tier} word`;
+    } else if (view.triesCount > 0) {
+      const guess = view.tries?.at(-1);
+      line = drawer ? `${name} guessed ${guess}, not quite` : `not ${guess}, try again`;
+    } else {
+      const letters = (view.pattern ?? []).reduce((sum, n) => sum + n, 0);
+      line = drawer ? `posted. ${name} is guessing` : `${name} posted a doodle. ${letters} letters to fill from the bank below`;
+    }
+    setSaid(line);
+  }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  return said;
 }
 
 /** "2 doodles · 3 ♡ together": the run so far. */
@@ -123,10 +161,11 @@ function DrawTurn({ duo }) {
   const strokes = useRef([]);
   const duoRef = useRef(duo);
   duoRef.current = duo;
-  const send = (message) => duoRef.current.here && duoRef.current.signal("ink", message);
-  // Someone just came in while you draw: send them everything so far.
+  // Live ink, only while they're here (signals are dropped quietly without the live connection).
+  const send = (kind, message) => duoRef.current.here && duoRef.current.signal(kind, message);
+  // Someone just came in while you draw (or missed a bit): send them everything so far.
   useDuoSignal(duo, "ink-hello", (data) => {
-    if (data?.r === r) send({ r, all: strokes.current });
+    if (data?.r === r) send("ink-all", { r, all: strokes.current });
   });
   const onSend = async (all) => {
     const ms = all.reduce((sum, stroke) => {
@@ -157,9 +196,9 @@ function DrawTurn({ duo }) {
       onSend={onSend}
       onStrokes={(before, after) => {
         strokes.current = after;
-        inkMessages(r, before, after).forEach(send);
+        send("ink", inkMessage(r, after));
       }}
-      onLive={({ index, stroke }) => send({ r, i: index, s: stroke })}
+      onLive={({ stroke }) => send("ink", inkMessage(r, strokes.current, stroke))}
       onFull={() => duo.showError("this page is full of ink ♡ undo a little, or send it")}
     />
   );
@@ -187,10 +226,11 @@ function Waiting({ duo }) {
   const drawing = view.phase === "draw";
   const r = `${match.id}:${view.round}`;
   const [ink, setInk] = useState(() => emptyInk(r));
-  useDuoSignal(duo, "ink", (message) => {
-    if (message?.r !== r) return;
-    setInk((now) => applyInk(now, message));
-  });
+  const take = (message) => {
+    if (message?.r === r) setInk((now) => applyInk(now, message));
+  };
+  useDuoSignal(duo, "ink", take);
+  useDuoSignal(duo, "ink-all", take);
   // Coming in while they draw (or having missed a stroke): ask for everything so far.
   const signal = duo.signal;
   useEffect(() => {
@@ -289,11 +329,6 @@ function Guess({ duo }) {
         }}
         label={`${names[them]}’s doodle`}
       >
-        {tries.length > 0 && (
-          <span className="doodle__tries" aria-label={`not ${tries.join(", ")}`}>
-            not {tries.slice(-3).join(" · ")}
-          </span>
-        )}
         {!playing && (
           <button
             type="button"
@@ -333,7 +368,14 @@ function Guess({ duo }) {
         <button type="button" className="doodle__tool" onClick={mix} disabled={busy} aria-label="mix the letters">
           mix
         </button>
-        <span className="ink-kit__spacer" />
+        <span className="doodle__tries" aria-label={tries.length ? `tried ${tries.join(", ")}` : undefined}>
+          {tries.length > 0 && (
+            <>
+              not <s>{tries.at(-1)}</s>
+              {view.triesCount > 1 ? ` +${view.triesCount - 1}` : ""}
+            </>
+          )}
+        </span>
         <button type="button" className="doodle__tool doodle__tool--soft" onClick={() => setAsking(true)} disabled={busy}>
           I give up
         </button>

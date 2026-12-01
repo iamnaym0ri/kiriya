@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import rules, { LIMITS, SIDE, TIERS, WORDS, bankFor, patternOf } from "../shared/duo/doodle-post.js";
 import { DuoMoveError } from "../shared/duo/kit.js";
 import { ERASER, MAX_DT, MAX_GAP, checkDrawing, decodeStroke, drawingChars, encodeStroke, inkUsed, kitOf, pointCount, simplify } from "../shared/duo/drawing.js";
-import { applyInk, emptyInk, inkMessages } from "../src/world/play/together/games/_draw/live.js";
+import { TAIL, applyInk, emptyInk, inkMessage } from "../src/world/play/together/games/_draw/live.js";
 
 /** A seeded [0, 1) generator (mulberry32), so every run deals the same words. */
 function seeded(seed) {
@@ -377,33 +377,38 @@ test("A whole run: many rounds, swapping, the word always hidden, the state stay
 
 // ---------- live ink (the bonus while both are here) ----------
 
-test("Live ink: strokes stream in, undo and a full catch-up work, old drawings never mix in", () => {
-  const a = line({ n: 5 });
-  const b = line({ n: 6, y: 300 });
+test("Live ink: every message stands alone, so throttling (latest wins) never loses a stroke", () => {
+  const strokes = Array.from({ length: 9 }, (_, i) => line({ n: 5 + i, y: 100 + i * 80, rng: seeded(i + 40) }));
+  const partial = strokes[3].slice(0, 7);
   let seen = emptyInk("m:1");
-  seen = applyInk(seen, { r: "m:1", i: 0, s: a.slice(0, 7) });
-  assert.deepEqual(seen.live, a.slice(0, 7));
-  for (const message of inkMessages("m:1", [], [a])) seen = applyInk(seen, message);
-  assert.deepEqual(seen.strokes, [a]);
+  // The first stroke, still being drawn.
+  seen = applyInk(seen, inkMessage("m:1", [], partial));
+  assert.deepEqual(seen.strokes, []);
+  assert.deepEqual(seen.live, partial);
+  // Some messages are dropped (throttled): the next one still carries the last few strokes.
+  seen = applyInk(seen, inkMessage("m:1", strokes.slice(0, 3), partial));
+  assert.deepEqual(seen.strokes, strokes.slice(0, 3));
+  seen = applyInk(seen, inkMessage("m:1", strokes.slice(0, 6)));
+  assert.deepEqual(seen.strokes, strokes.slice(0, 6));
   assert.equal(seen.live, null);
-  for (const message of inkMessages("m:1", [a], [a, b])) seen = applyInk(seen, message);
-  assert.deepEqual(seen.strokes, [a, b]);
-  for (const message of inkMessages("m:1", [a, b], [a])) seen = applyInk(seen, message);
-  assert.deepEqual(seen.strokes, [a]);
-  seen = applyInk(seen, { r: "m:1", i: 1, s: null });
-  assert.equal(seen.live, null, "a stroke the drawer's page refused disappears");
-  // Missed strokes: flagged so the watcher asks for everything.
-  const gap = applyInk(emptyInk("m:1"), { r: "m:1", i: 3, s: b, end: 1 });
-  assert.equal(gap.behind, true);
-  const caught = applyInk(gap, { r: "m:1", all: [a, b] });
-  assert.deepEqual(caught.strokes, [a, b]);
+  // Undo.
+  seen = applyInk(seen, inkMessage("m:1", strokes.slice(0, 5)));
+  assert.deepEqual(seen.strokes, strokes.slice(0, 5));
+  // Too far behind (more than the tail missed): flagged, picture kept, then a full catch-up.
+  const fresh = applyInk(emptyInk("m:1"), inkMessage("m:1", strokes.slice(0, 9)));
+  assert.equal(fresh.behind, true);
+  assert.deepEqual(fresh.strokes, []);
+  const caught = applyInk(fresh, { r: "m:1", all: strokes });
+  assert.deepEqual(caught.strokes, strokes);
   assert.equal(caught.behind, false);
-  // A new drawing starts clean.
-  const next = applyInk(caught, { r: "m:2", i: 0, s: a, end: 1 });
-  assert.deepEqual(next.strokes, [a]);
+  assert.ok(inkMessage("m:1", strokes).tail.length <= TAIL);
+  // A new drawing starts clean; nonsense is ignored.
+  const next = applyInk(caught, inkMessage("m:2", strokes.slice(0, 1)));
+  assert.deepEqual(next.strokes, strokes.slice(0, 1));
   assert.equal(next.r, "m:2");
   assert.equal(applyInk(next, null), next);
-  assert.deepEqual(inkMessages("m:1", [a], [a]), []);
+  assert.equal(applyInk(next, { r: "m:2", n: -1 }), next);
+  assert.equal(applyInk(next, { r: "m:2", n: 3, from: 0, tail: [strokes[0]] }).behind, true, "a tail that doesn't add up asks for everything");
 });
 
 // ---------- through the API ----------

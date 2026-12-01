@@ -1,35 +1,35 @@
 // Live ink: while both are in the game, the drawer's strokes stream to the other phone as quick,
 // unsaved signals (useDuo's `signal`, over Ably only), so they can watch it appear. The posted
-// drawing (a real move) is always the truth; this is only the bonus. Messages ("ink"):
-//   { r, i, s }          stroke number i so far (s null: that stroke was dropped)
-//   { r, i, s, end: 1 }  stroke number i, finished
-//   { r, n }             undo: keep the first n strokes
-//   { r, all }           everything so far (the answer to "ink-hello" from someone who just came in)
-// `r` names the drawing (a round or a part), so ink from an old one is never mixed in.
+// drawing (a real move) is always the truth; this is only the bonus.
+//
+// Signals are throttled per kind and only the latest one is sent, so every "ink" message stands on
+// its own: how many strokes are finished (n), the last few of them (from `from` on), and the stroke
+// in progress. A watcher who missed more than that asks with "ink-hello" and gets "ink-all".
+//   "ink"       { r, n, from, tail: [strokes from..n-1], live: stroke in progress | null }
+//   "ink-hello" { r }                      (the watcher, just in or behind)
+//   "ink-all"   { r, all: [every stroke] }  (the drawer's answer)
+// `r` names the drawing (a match and round), so ink from an old one is never mixed in.
+
+/** How many finished strokes ride along with every message. */
+export const TAIL = 4;
 
 export const emptyInk = (r = null) => ({ r, strokes: [], live: null, behind: false });
 
-/** The watcher's picture after one message. `behind` means strokes were missed: ask for them all. */
+/** The drawer's message for the strokes so far and the one in progress. */
+export function inkMessage(r, strokes, live = null) {
+  const from = Math.max(0, strokes.length - TAIL);
+  return { r, n: strokes.length, from, tail: strokes.slice(from), live: Array.isArray(live) ? live : null };
+}
+
+/** The watcher's picture after one message. `behind`: strokes were missed, ask for them all. */
 export function applyInk(state, message) {
   if (!message || message.r == null) return state;
   const base = message.r === state.r ? state : emptyInk(message.r);
   if (Array.isArray(message.all)) return { r: message.r, strokes: message.all.filter(Array.isArray), live: null, behind: false };
-  if (Number.isInteger(message.n)) return { ...base, strokes: base.strokes.slice(0, Math.max(0, message.n)), live: null };
-  if (!Number.isInteger(message.i) || message.i < 0) return base;
-  const behind = base.behind || message.i > base.strokes.length;
-  const kept = base.strokes.slice(0, message.i);
-  if (message.end && Array.isArray(message.s)) {
-    const strokes = [...kept];
-    strokes[message.i] = message.s;
-    return { ...base, strokes: Array.from(strokes, (stroke) => stroke ?? null).filter(Boolean), live: null, behind };
-  }
-  return { ...base, strokes: kept, live: Array.isArray(message.s) ? message.s : null, behind };
-}
-
-/** What the drawer sends when their strokes change from `before` to `after` (a list of messages). */
-export function inkMessages(r, before, after) {
-  if (after.length === before.length + 1) return [{ r, i: after.length - 1, s: after.at(-1), end: 1 }];
-  if (after.length < before.length) return [{ r, n: after.length }];
-  if (after.length !== before.length) return [{ r, all: after }];
-  return [];
+  if (!Number.isInteger(message.n) || message.n < 0) return base;
+  const from = Number.isInteger(message.from) && message.from >= 0 ? message.from : 0;
+  const tail = Array.isArray(message.tail) ? message.tail.filter(Array.isArray) : [];
+  const live = Array.isArray(message.live) ? message.live : null;
+  if (base.strokes.length < from || from + tail.length !== message.n) return { ...base, live, behind: true };
+  return { r: message.r, strokes: [...base.strokes.slice(0, from), ...tail], live, behind: false };
 }

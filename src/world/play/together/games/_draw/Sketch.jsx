@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { decodeStroke } from "../../../../../../shared/duo/drawing.js";
+import { INKS, decodeStroke } from "../../../../../../shared/duo/drawing.js";
 import { fitCanvas, paintAll, paintStroke, strokeAt, timeline } from "./ink.js";
 import "./draw.css";
 
@@ -91,15 +91,18 @@ function Replay({ canvas, strokes, size, height, playKey, onEnd }) {
         const { count, tail, tip } = strokeAt(item, t);
         ctx.setTransform(scale, 0, 0, scale, 0, 0);
         paintStroke(ctx, item.stroke, count, tail);
-        // The pen: a soft ring at the tip, so it feels like someone is drawing right now.
-        const r = item.stroke.eraser ? 34 : 15;
+        // The pen: a soft glow in the ink's colour at the tip, so it feels like someone is drawing now.
+        const eraser = item.stroke.eraser;
+        const r = eraser ? 38 : 20;
         ctx.globalCompositeOperation = "source-over";
         ctx.beginPath();
         ctx.arc(tip[0], tip[1], r, 0, Math.PI * 2);
-        ctx.fillStyle = "rgb(255 255 255 / 0.55)";
+        ctx.globalAlpha = eraser ? 0.5 : 0.24;
+        ctx.fillStyle = eraser ? "#ffffff" : INKS[item.stroke.ink];
         ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "rgb(84 56 95 / 0.45)";
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = eraser ? "rgb(84 56 95 / 0.4)" : "rgb(255 255 255 / 0.95)";
         ctx.stroke();
       }
       if (bar.current) bar.current.style.transform = `scaleX(${plan.total ? Math.min(1, t / plan.total) : 1})`;

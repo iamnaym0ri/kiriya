@@ -343,11 +343,29 @@
 .unfold[data-play] {
   animation: unfold-arrive 420ms cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
 }
+/* Each fold swings down in two halves: lifting off (paper back showing), then settling face up.
+   The back and the face swap at 90°, by opacity: backface-visibility alone isn't honoured by every
+   WebKit renderer. */
+.unfold__back {
+  opacity: 0;
+}
 .unfold[data-play] .unfold__hinge--1 {
-  animation: unfold-open 950ms 500ms cubic-bezier(0.4, 0.1, 0.25, 1.04) backwards;
+  animation: unfold-open 1000ms 500ms backwards;
 }
 .unfold[data-play] .unfold__hinge--2 {
-  animation: unfold-open 950ms 1500ms cubic-bezier(0.4, 0.1, 0.25, 1.04) backwards;
+  animation: unfold-open 1000ms 1500ms backwards;
+}
+.unfold[data-play] .unfold__hinge--1 > .unfold__back,
+.unfold[data-play] .unfold__hinge--2 > .unfold__back {
+  animation: unfold-back 1000ms 500ms linear backwards;
+}
+.unfold[data-play] .unfold__hinge--1 > .unfold__face,
+.unfold[data-play] .unfold__hinge--2 > .unfold__face {
+  animation: unfold-face 1000ms 500ms linear backwards;
+}
+.unfold[data-play] .unfold__hinge--2 > .unfold__back,
+.unfold[data-play] .unfold__hinge--2 > .unfold__face {
+  animation-delay: 1500ms;
 }
 @keyframes unfold-arrive {
   from {
@@ -356,11 +374,36 @@
   }
 }
 @keyframes unfold-open {
-  from {
+  0% {
     transform: translateZ(1px) rotateX(180deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.5);
   }
-  to {
+  50% {
+    transform: translateZ(1px) rotateX(90deg);
+    animation-timing-function: cubic-bezier(0.15, 0.5, 0.35, 1.12);
+  }
+  100% {
     transform: translateZ(0) rotateX(0deg);
+  }
+}
+@keyframes unfold-back {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  50.1%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes unfold-face {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  50.1%,
+  100% {
+    opacity: 1;
   }
 }
 .unfold__sparkles {
@@ -421,6 +464,7 @@
 /* ---------- naming ---------- */
 .fold__below {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 8px;
   width: 100%;
@@ -439,6 +483,7 @@
 }
 .fold__name {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 6px;
   width: min(100cqw - 24px, 400px);
@@ -453,6 +498,7 @@
 }
 .fold__name input {
   flex: 1;
+  width: 0;
   min-width: 0;
   min-height: 44px;
   box-sizing: border-box;
@@ -596,6 +642,7 @@
 }
 .fold__thumb-paper {
   border-radius: 12px;
+  background-size: 10% calc(var(--dots-h, 5%) * 2);
 }
 .fold__book-card strong {
   overflow: hidden;

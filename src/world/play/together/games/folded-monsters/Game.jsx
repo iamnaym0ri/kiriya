@@ -23,6 +23,7 @@ const UNFOLD_MS = 2600;
 export default function Game({ duo }) {
   const { view, me, match, done } = duo;
   const [book, setBook] = useState(false);
+  const said = useAnnouncements(duo);
   const queryClient = useQueryClient();
   useEffect(() => {
     if (done) queryClient.invalidateQueries({ queryKey: historyKey });
@@ -37,8 +38,36 @@ export default function Game({ duo }) {
     <div className="fold" data-owner={me}>
       {body}
       {book && <Book duo={duo} onClose={() => setBook(false)} />}
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
     </div>
   );
+}
+
+/** What VoiceOver says as the paper moves on (the board itself changes silently). */
+function useAnnouncements({ view, me, names, them, done }) {
+  const [said, setSaid] = useState("");
+  const seen = useRef(null);
+  const stamp = view ? `${view.part}:${view.phase}:${view.myName ?? ""}:${done}` : "";
+  useEffect(() => {
+    if (!view || !me) return;
+    const first = seen.current === null;
+    seen.current = stamp;
+    if (first) return;
+    const name = names[them];
+    let line = "";
+    if (done) {
+      const given = view.names ?? {};
+      line = `${name} calls it ${given[them] ?? "nothing yet"}, you call it ${given[me] ?? "nothing yet"}. it’s in the monster book`;
+    } else if (view.phase === "name") {
+      line = view.myName ? `you named it ${view.myName}. waiting for ${name}’s name` : "the paper unfolded: head, body and legs together. give it a name";
+    } else if (view.order[view.part] === me) {
+      line = `your turn: draw the ${PARTS[view.part]}${view.part ? `. the strip at the top is the bottom of the ${PARTS[view.part - 1]}` : ""}`;
+    } else line = `folded. ${name} is drawing the ${PARTS[view.part]}`;
+    setSaid(line);
+  }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  return said;
 }
 
 const whoLabel = (role, me, names) => (role === me ? "you" : names[role]);

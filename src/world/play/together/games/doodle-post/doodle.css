@@ -247,21 +247,19 @@
   width: min(100cqw - 24px, 100cqh - 226px);
 }
 .doodle__tries {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  max-width: calc(100% - 16px);
-  box-sizing: border-box;
-  padding: 4px 10px;
-  border-radius: 99px;
-  background: rgb(255 255 255 / 0.9);
-  color: var(--theme-muted, #7a6583);
-  font: 600 12.5px/1.3 var(--font-ui);
-  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  color: var(--theme-muted, #7a6583);
+  font: 600 13px/1.2 var(--font-ui);
+  text-align: center;
   text-overflow: ellipsis;
-  box-shadow: 0 1px 4px rgb(84 56 95 / 0.14);
-  pointer-events: none;
+  white-space: nowrap;
+}
+.doodle__tries s {
+  font: 700 17px/1 var(--font-hand);
+  text-decoration-color: #e0607e;
+  text-decoration-thickness: 2px;
 }
 .doodle__again {
   position: absolute;
@@ -306,7 +304,8 @@
   width: var(--slot);
   height: 42px;
   box-sizing: border-box;
-  border-bottom: 3px solid color-mix(in srgb, var(--theme-line, #d5bedf) 90%, transparent);
+  border-bottom: 3px solid color-mix(in srgb, var(--theme-line, #d5bedf) 90%, var(--theme-ink, #54385f) 10%);
+  background: color-mix(in srgb, var(--theme-paper, #fff9fd) 70%, transparent);
   border-radius: 9px 9px 3px 3px;
   font: 700 25px/1 var(--font-hand);
   transition: background 120ms ease;
@@ -426,7 +425,7 @@
   border: 0;
   background:
     radial-gradient(55% 40% at 50% 46%, color-mix(in srgb, var(--owner-soft) 90%, transparent), transparent 75%),
-    color-mix(in srgb, var(--theme-page, #f2ebf7) 84%, transparent);
+    color-mix(in srgb, var(--theme-page, #f2ebf7) 95%, transparent);
   color: var(--theme-ink, #54385f);
   cursor: pointer;
   animation: doodle-fade 240ms ease backwards;
@@ -531,6 +530,8 @@
 .doodle__thumb .ink-page {
   border-radius: 11px;
   box-shadow: inset 0 0 0 1px rgb(84 56 95 / 0.06);
+  /* half as many dots on a little page */
+  background-size: 10% calc(var(--dots-h, 5%) * 2);
 }
 .doodle__thumb-word {
   font: 700 17px/1.1 var(--font-hand);

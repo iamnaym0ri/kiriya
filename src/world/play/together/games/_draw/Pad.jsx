@@ -7,7 +7,8 @@ import "./draw.css";
 const STEP = 2.5;
 /** Points within this of a straight line between their neighbours are dropped at the end of a stroke. */
 const TOLERANCE = 0.9;
-const LIVE_MS = 80;
+/** The stroke in progress goes to a watching phone at most this often (signals are ~10 a second). */
+const LIVE_MS = 100;
 
 /**
  * The drawing surface for the play-together drawing games. One finger draws (a second is ignored);
@@ -16,7 +17,7 @@ const LIVE_MS = 80;
  * each frame copies it and paints only the stroke in progress, so a full page draws as smoothly as an
  * empty one. `ref` gets { undo(), strokes() }.
  */
-export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, disabled = false, initial = null, limits, onChange, onLive, onFull, label = "drawing paper", children, ref }) {
+export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, disabled = false, initial = null, limits, onChange, onLive, onFull, label = "drawing paper", above = null, children, ref }) {
   const wrap = useRef(null);
   const canvas = useRef(null);
   const strokes = useRef(initial ? [...initial] : []);
@@ -186,21 +187,23 @@ export default function Pad({ height = 1000, ink = 0, size = 0, eraser = false, 
     changed();
   }
 
+  // The finger is followed over the whole zone, `above` included (folded monsters' strip): a line
+  // started right at the fold still lands on the page, just past its top edge.
   return (
-    <div ref={wrap} className="ink-page ink-pad" data-disabled={disabled || undefined} style={{ aspectRatio: `1000 / ${height}`, "--dots-h": `${5000 / height}%` }}>
-      <canvas
-        ref={canvas}
-        className="ink-page__canvas"
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={up}
-        onLostPointerCapture={up}
-        onContextMenu={(event) => event.preventDefault()}
-        role="img"
-        aria-label={label}
-      />
-      {children}
+    <div
+      className="ink-zone"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onLostPointerCapture={up}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {above}
+      <div ref={wrap} className="ink-page ink-pad" data-disabled={disabled || undefined} style={{ aspectRatio: `1000 / ${height}`, "--dots-h": `${5000 / height}%` }}>
+        <canvas ref={canvas} className="ink-page__canvas" role="img" aria-label={label} />
+        {children}
+      </div>
     </div>
   );
 }
