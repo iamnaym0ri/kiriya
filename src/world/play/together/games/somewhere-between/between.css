@@ -97,6 +97,18 @@
   border-style: solid;
   border-color: var(--theme-accent, #785383);
 }
+.sb-progress__round {
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--theme-soft, #e4d5ec) 65%, transparent);
+  color: var(--theme-accent, #785383);
+  font: 700 12px/1.4 var(--font-ui);
+  white-space: nowrap;
+}
+.sb-progress__round i {
+  font-style: normal;
+  opacity: 0.6;
+}
 .sb-progress__score {
   color: var(--theme-muted, #7a6583);
   font: 600 14px/1 var(--font-ui);
@@ -315,6 +327,7 @@
   width: min(100cqw - 32px, 440px);
 }
 .sb-end {
+  text-wrap: balance;
   display: inline-flex;
   align-items: baseline;
   gap: 4px;

@@ -12,6 +12,17 @@ export default {
   Icon,
   blurb: "two words, one middle, say the same one",
   how: ["you both type any word in secret, then both show", "now each types a word between those two: show again, and again", "say the same word to win. fewer rounds is better"],
+  /** The headline once it's over: steps, not points. */
+  result(duo) {
+    const result = duo.result;
+    if (!result) return null;
+    if (result.ended === "stopped") return "we stopped here ♡";
+    if (!result.won) return "ten steps of almost ♡";
+    const n = result.score;
+    return `you met in ${n} ${n === 1 ? "step" : "steps"} ♡`;
+  },
+  /** The tile's label once played. */
+  chip: (stats) => (stats?.best != null ? `met in ${stats.best} ♡` : null),
   // The result waits for the last 3-2-1 and the bloom (Game.jsx calls duo.reveal).
   holdsReveal: true,
   revealWithin: 7500,
@@ -20,7 +31,7 @@ export default {
     const view = duo.view;
     if (!view || !duo.match || duo.done) return null;
     const them = nameOf(duo.names[duo.them]);
-    if (!view.picked?.[duo.me]) return view.picked?.[duo.them] ? `${them} picked ♡ your word` : "your word ♡";
+    if (!view.picked?.[duo.me]) return view.picked?.[duo.them] ? `${them}’s in ♡ your turn` : "your word ♡";
     return `waiting for ${them}…`;
   },
   load: () => import("./Game.jsx"),

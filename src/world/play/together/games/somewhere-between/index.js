@@ -16,6 +16,18 @@ export default {
     "one of you sees the spot and writes a little clue; the other drags the needle there",
     "closer is more points (4, 3, 2), six rounds, one score for both of you",
   ],
+  // The dial and its words at their natural height: the headline and the game sit together.
+  maxHeight: "calc(56vw + 330px)",
+  /** The headline once it's over (the summary below shows the number). */
+  result(duo) {
+    const result = duo.result;
+    if (!result) return null;
+    if (result.ended === "stopped") return "we stopped early ♡";
+    if ((result.score ?? 0) >= 20) return "one brain, two hearts ✨";
+    return result.won ? "so in sync ♡ (˶ᵔ ᵕ ᵔ˶)" : "a little out of tune ♡";
+  },
+  /** The tile's label once played. */
+  chip: (stats) => (stats?.best != null ? `best ${stats.best} of 24 ♡` : null),
   // The result waits for the last round's dial to land (Game.jsx calls duo.reveal).
   holdsReveal: true,
   revealWithin: 4000,

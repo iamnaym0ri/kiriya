@@ -161,7 +161,7 @@ export default function Placement({ duo, view }) {
     invalid: drag?.i === i && !drag.ok,
     hop: hop > 0 ? (hop % 2 ? "a" : "b") : null,
     wobble: wobble === i,
-    face: wobble === i ? "oops" : "happy",
+    face: wobble === i || (drag?.i === i && !drag.ok) ? "oops" : "happy",
   }));
   return (
     <div className="pb pb--place">
@@ -192,7 +192,7 @@ export default function Placement({ duo, view }) {
         </button>
       </div>
       <p className="pb__aside" data-on={theyReady || undefined}>
-        {theyReady ? `${themName}’s boats are already on the water ♡` : `${themName} is folding theirs too…`}
+        {theyReady ? `${themName}’s boats are already on the water ♡` : `${themName} is folding boats too…`}
       </p>
     </div>
   );

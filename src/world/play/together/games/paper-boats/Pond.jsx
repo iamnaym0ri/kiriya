@@ -5,41 +5,52 @@ import { boatCells } from "../../../../../../shared/duo/paper-boats.js";
 // happening right now (an aim ring, a splash). Boats and marks are placed in pond units, so the
 // same pond draws big (the one you're playing on) or small (the other one, in the corner).
 
-/** A folded paper boat seen from above, `len` squares long, with a little face that stays upright. */
+/**
+ * A folded paper boat seen from the side (a hull and a white sail, two sails on the longest), `len`
+ * squares long. Standing boats lie on their side; the little face always stays upright.
+ */
 export function PaperBoat({ len, dir = "h", face = "happy" }) {
   const W = len * 40;
   const mid = W / 2;
-  const reach = Math.min(W * 0.32, 30 + (len - 2) * 8);
+  const sails = len >= 4 ? [W * 0.31, W * 0.69] : [mid];
+  const half = len >= 4 ? 17 : Math.min(20, 8 + len * 4);
   const shape = (
     <>
-      <path className="pb-boat__hull" d={`M3.5 20 L13 6 H${W - 13} L${W - 3.5} 20 L${W - 13} 34 H13 Z`} />
-      <path className="pb-boat__shade" d={`M13 34 L${mid - reach} 20 L${mid} 31 L${mid + reach} 20 L${W - 13} 34 Z`} />
-      <path className="pb-boat__fold" d={`M${mid - reach} 20 L${mid} 8.5 L${mid + reach} 20 Z`} />
-      <path className="pb-boat__fold pb-boat__fold--low" d={`M${mid - reach} 20 L${mid} 31 L${mid + reach} 20 Z`} />
-      <path className="pb-boat__crease" d={`M13 6 L${mid - reach} 20 L13 34 M${W - 13} 6 L${mid + reach} 20 L${W - 13} 34 M${mid - reach} 20 H${mid + reach}`} />
+      {sails.map((cx) => (
+        <g key={cx} className="pb-boat__sail">
+          <path className="pb-boat__sail-face" d={`M${cx - half} 21 L${cx} 3 L${cx + half} 21 Z`} />
+          <path className="pb-boat__sail-shade" d={`M${cx} 3 L${cx + half} 21 H${cx} Z`} />
+          <path className="pb-boat__crease" d={`M${cx} 4.5 V20.5`} />
+          <path className="pb-boat__sail-line" d={`M${cx - half} 21 L${cx} 3 L${cx + half} 21`} />
+        </g>
+      ))}
+      <path className="pb-boat__hull" d={`M2.5 20.5 H${W - 2.5} L${W - 10} 36.5 H10 Z`} />
+      <path className="pb-boat__rim" d={`M4 21.8 H${W - 4} L${W - 5.6} 24.6 H5.6 Z`} />
+      <path className="pb-boat__crease" d={`M10 36.5 L${mid - 4} 22 M${W - 10} 36.5 L${mid + 4} 22`} />
     </>
   );
-  const [fx, fy] = dir === "v" ? [20, mid] : [mid, 20];
+  // The face sits on the hull; when the boat stands, the hull runs down the left of its squares.
+  const [fx, fy] = dir === "v" ? [11.5, mid] : [mid, 29];
   return (
     <svg className="pb-boat__art" viewBox={dir === "v" ? `0 0 40 ${W}` : `0 0 ${W} 40`} preserveAspectRatio="none" aria-hidden="true">
       {dir === "v" ? <g transform="translate(40 0) rotate(90)">{shape}</g> : shape}
       {face && (
         <g className="pb-boat__face" transform={`translate(${fx} ${fy})`}>
           {face === "sunk" ? (
-            <path d="M-8 -3.5l3.5 3.5m0 -3.5l-3.5 3.5M4.5 -3.5l3.5 3.5m0 -3.5l-3.5 3.5" />
+            <path d="M-7.5 -3l3 3m0 -3l-3 3M4.5 -3l3 3m0 -3l-3 3" />
           ) : face === "oops" ? (
-            <path d="M-8.5 -4l3.5 2.5l-3.5 2.5M8.5 -4l-3.5 2.5l3.5 2.5M-2.2 3.4q2.2 -1.6 4.4 0" />
+            <path d="M-8 -3.5l3.2 2.3l-3.2 2.3M8 -3.5l-3.2 2.3l3.2 2.3M-2.2 3.2q2.2 -1.6 4.4 0" />
           ) : (
             <>
-              <circle cx="-6" cy="-1.5" r="1.9" />
-              <circle cx="6" cy="-1.5" r="1.9" />
-              <path d="M-2.6 2.2q2.6 2.6 5.2 0" />
+              <circle cx="-5.5" cy="-1.2" r="1.7" />
+              <circle cx="5.5" cy="-1.2" r="1.7" />
+              <path d="M-2.4 2q2.4 2.4 4.8 0" />
             </>
           )}
           {face !== "sunk" && (
             <>
-              <circle className="pb-boat__blush" cx="-9.5" cy="2.6" r="2.2" />
-              <circle className="pb-boat__blush" cx="9.5" cy="2.6" r="2.2" />
+              <circle className="pb-boat__blush" cx="-9" cy="2.3" r="2" />
+              <circle className="pb-boat__blush" cx="9" cy="2.3" r="2" />
             </>
           )}
         </g>

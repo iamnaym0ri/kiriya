@@ -24,6 +24,8 @@ export default {
   ],
   // "again ♡" keeps the pond you picked.
   again: (duo) => (duo.view?.pond ? { pond: duo.view.pond } : undefined),
+  // The ponds at their natural height: the headline and the game sit together.
+  maxHeight: "calc(100vw + 160px)",
   // The result waits until the last boat has gone under (Battle.jsx calls duo.reveal).
   holdsReveal: true,
   revealWithin: 4500,

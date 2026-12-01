@@ -145,22 +145,26 @@
   filter: drop-shadow(0 2px 0 rgb(60 90 120 / 0.16));
 }
 .pb-boat__hull {
-  fill: color-mix(in srgb, var(--owner-soft) 55%, #fff);
+  fill: color-mix(in srgb, var(--owner-soft) 60%, #fff);
   stroke: var(--owner);
-  stroke-width: 1.7;
+  stroke-width: 1.6;
   stroke-linejoin: round;
 }
-.pb-boat__shade {
-  fill: color-mix(in srgb, var(--owner-soft) 80%, var(--owner) 14%);
+.pb-boat__rim {
+  fill: rgb(255 255 255 / 0.75);
 }
-.pb-boat__fold {
+.pb-boat__sail-face {
   fill: #fff;
-  stroke: color-mix(in srgb, var(--owner) 60%, transparent);
-  stroke-width: 1.1;
-  stroke-linejoin: round;
 }
-.pb-boat__fold--low {
-  fill: color-mix(in srgb, var(--owner-soft) 70%, #fff);
+.pb-boat__sail-line {
+  fill: none;
+  stroke: var(--owner);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pb-boat__sail-shade {
+  fill: color-mix(in srgb, var(--owner-soft) 75%, #fff);
 }
 .pb-boat__crease {
   fill: none;
@@ -188,12 +192,18 @@
   z-index: 5;
   transition: width 200ms ease, height 200ms ease;
 }
+/* lifted above the finger, so you can see where it will land */
 .pb-boat[data-lifted] .pb-boat__art {
-  transform: scale(1.08) translateY(-4%);
-  filter: drop-shadow(0 8px 6px rgb(60 90 120 / 0.28));
+  transform: scale(1.08) translateY(-18%);
+  filter: drop-shadow(0 10px 6px rgb(60 90 120 / 0.28));
 }
+/* can't go there: a soft coral outline and a >_< face */
 .pb-boat[data-invalid] .pb-boat__art {
-  opacity: 0.8;
+  filter: drop-shadow(0 0 0.5px #f08a96) drop-shadow(0 0 3px rgb(240 138 150 / 0.85)) drop-shadow(0 10px 6px rgb(60 90 120 / 0.2));
+}
+.pb-boat[data-invalid] .pb-boat__hull,
+.pb-boat[data-invalid] .pb-boat__sail-line {
+  stroke: #ec7a8c;
 }
 .pb-boat__art {
   transition: transform 160ms ease, filter 160ms ease;
@@ -305,11 +315,12 @@
   pointer-events: none;
 }
 .pb-mark__dot {
-  width: 30%;
-  height: 30%;
+  /* a missed pebble: a clear grey-blue stone in a white ring */
+  width: 34%;
+  height: 34%;
   border-radius: 50%;
-  background: radial-gradient(70% 60% at 35% 30%, #fff 0 18%, transparent 20%), var(--pebble);
-  box-shadow: 0 0 0 3px rgb(255 255 255 / 0.5);
+  background: radial-gradient(70% 60% at 35% 30%, rgb(255 255 255 / 0.85) 0 16%, transparent 19%), #7d97a8;
+  box-shadow: 0 0 0 2.5px #fff, 0 1px 3px rgb(50 80 100 / 0.25);
 }
 .pb-mark[data-kind="hit"] .pb-mark__dot {
   width: 52%;
@@ -324,7 +335,7 @@
   z-index: 2;
 }
 .pb-boat[data-sunk] .pb-boat__art {
-  transform: translateY(4%) scale(0.92);
+  transform: translateY(6%) rotate(-5deg) scale(0.92);
   filter: saturate(0.75) brightness(1.02);
   opacity: 0.6;
 }

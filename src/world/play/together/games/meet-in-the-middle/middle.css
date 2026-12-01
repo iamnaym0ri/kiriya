@@ -87,7 +87,7 @@
   align-items: center;
   gap: 6px;
   /* each round sits a little nearer the middle: a path that narrows */
-  padding-inline: calc(var(--squeeze, 0) * 16%);
+  padding-inline: calc(var(--squeeze, 0) * 10%);
   animation: mim-row-in 420ms cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
 }
 @keyframes mim-row-in {
@@ -109,6 +109,16 @@
 }
 .mim-row .mim-word:last-child {
   text-align: right;
+}
+/* each word stays on one line; as the path narrows, the words get a little smaller */
+.mim-row .mim-word {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(19px - var(--squeeze, 0) * 4px);
+}
+.mim-row[data-tight] .mim-word {
+  padding-inline: 10px;
 }
 .mim-row__path {
   display: flex;

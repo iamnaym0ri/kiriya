@@ -25,12 +25,12 @@ const VERDICT = { 4: "bullseye! ✨", 3: "so close ♡", 2: "nearly ♡", 0: "a 
 /** Names as written (Kiriya, Josh). */
 const nameOf = (name) => name ?? "";
 
-function Progress({ view, popping }) {
+function Progress({ view, popping, round }) {
   const done = view.history.length;
   // While the newest round is still swinging in, its points aren't in the total yet.
   const score = popping != null && popping === done - 1 ? view.score - view.history[popping].points : view.score;
   return (
-    <div className="sb-progress" aria-label={`round ${Math.min(done + 1, view.rounds)} of ${view.rounds}, ${score} points together`}>
+    <div className="sb-progress" aria-label={`round ${round} of ${view.rounds}, ${score} points together`}>
       <span className="sb-progress__dots" aria-hidden="true">
         {Array.from({ length: view.rounds }, (_, i) => {
           const entry = view.history[i];
@@ -40,6 +40,9 @@ function Progress({ view, popping }) {
             </span>
           );
         })}
+      </span>
+      <span className="sb-progress__round" aria-hidden="true">
+        round {round} <i>of {view.rounds}</i>
       </span>
       <span className="sb-progress__score" aria-hidden="true">
         <strong>{score}</strong> ♡
@@ -77,16 +80,15 @@ function ClueBubble({ clue, from, owner, waiting }) {
       )}
       <span className="sb-clue__from">
         <Mark owner={owner} />
-        {waiting ? "a clue is on its way…" : `a clue from ${from}`}
+        {waiting ? `${from}’s clue` : `a clue from ${from}`}
       </span>
     </div>
   );
 }
 
 /** The clue-giver's corner: write the clue, or change the card (twice a round). */
-function ClueWriter({ duo, view }) {
+function ClueWriter({ duo, view, own, setOwn }) {
   const [text, setText] = useState("");
-  const [own, setOwn] = useState(null);
   const left = CHANGES - view.changes;
   const send = async (event) => {
     event.preventDefault();
@@ -169,7 +171,10 @@ function Round({ duo, view }) {
   const colors = colorsFor(view.round);
   const [needle, setNeedle] = useState(50);
   const [ghost, setGhost] = useState(null);
+  // Writing our own card: the dial shows the ends as they're typed (the old target steps aside).
+  const [own, setOwn] = useState(null);
   useEffect(() => setGhost(null), [view.phase]);
+  useEffect(() => setOwn(null), [view.changes]);
 
   // Live: the guesser's needle, on the clue-giver's dial.
   useDuoSignal(duo, "dial", (value) => giving && view.phase === "guess" && Number.isFinite(value) && setGhost(Math.max(0, Math.min(100, value))));
@@ -189,16 +194,16 @@ function Round({ duo, view }) {
   if (view.phase === "clue" && giving) {
     top = (
       <p className="sb-ask">
-        <span>what sits right on the pink? one little clue ♡</span>
+        <span>{own ? "your own card ♡ the spot moves once it’s set" : "a clue that lands on the 4 ♡"}</span>
       </p>
     );
-    bottom = <ClueWriter duo={duo} view={view} />;
+    bottom = <ClueWriter duo={duo} view={view} own={own} setOwn={setOwn} />;
   } else if (view.phase === "clue") {
     top = <ClueBubble from={nameOf(names[view.giver])} owner={view.giver} waiting />;
     bottom = <p className="sb-note">the needle is yours once the clue lands ♡</p>;
   } else if (giving) {
     top = <ClueBubble clue={view.clue} from="you" owner={me} />;
-    bottom = <p className="sb-note">{ghost != null ? `that’s ${guesserName}’s needle, wandering ♡` : "the dial swings once they lock in ♡"}</p>;
+    bottom = <p className="sb-note">{ghost != null ? `that’s ${guesserName}’s needle, wandering ♡` : `the dial swings once ${guesserName} locks in ♡`}</p>;
   } else {
     top = <ClueBubble clue={view.clue} from={giverName} owner={view.giver} />;
     bottom = (
@@ -214,13 +219,13 @@ function Round({ duo, view }) {
   const guessing = view.phase === "guess" && !giving;
   return (
     <div className="sb" data-phase={view.phase} data-giving={giving || undefined}>
-      <Progress view={view} />
+      <Progress view={view} round={view.round + 1} />
       <div className="sb-stage">
         <div className="sb-top">{top}</div>
         <div className="sb-dialbox">
           <Dial
             colors={colors}
-            target={giving ? view.target : null}
+            target={giving && !own ? view.target : null}
             value={guessing ? needle : null}
             ghost={giving ? ghost : null}
             ghostOwner={them}
@@ -229,7 +234,7 @@ function Round({ duo, view }) {
             onChange={move}
             label={guessing ? `the needle, between ${view.card.left} and ${view.card.right}` : `${view.card.left} to ${view.card.right}`}
           />
-          <Ends card={view.card} />
+          <Ends card={own ? { left: own.left.trim() || "one end…", right: own.right.trim() || "the other…" } : view.card} />
         </div>
         <div className="sb-bottom">{bottom}</div>
       </div>
@@ -264,7 +269,7 @@ function Reveal({ duo, view, index, onNext, nextLabel, onLanded }) {
   const who = (role) => (role === duo.me ? "you" : nameOf(duo.names[role]));
   return (
     <div className="sb sb--reveal" data-points={entry.points}>
-      <Progress view={view} popping={popped ? null : index} />
+      <Progress view={view} popping={popped ? null : index} round={index + 1} />
       <div className="sb-stage">
         <div className="sb-top">
           <ClueBubble clue={entry.clue} from={who(entry.giver)} owner={entry.giver} />
@@ -278,7 +283,7 @@ function Reveal({ duo, view, index, onNext, nextLabel, onLanded }) {
             {popped && (
               <span className="sb-pop" data-points={entry.points}>
                 <strong>+{entry.points}</strong>
-                <span>{VERDICT[entry.points]}</span>
+                <span>{entry.points === 0 && entry.round === view.rounds - 1 ? "a little far ♡" : VERDICT[entry.points]}</span>
               </span>
             )}
           </div>
@@ -289,6 +294,14 @@ function Reveal({ duo, view, index, onNext, nextLabel, onLanded }) {
       </div>
     </div>
   );
+}
+
+/** Something the headline doesn't already say: how many landed right on it. */
+function bullseyes(history, stopped) {
+  const n = history.filter((entry) => entry.points === 4).length;
+  const rounds = `${history.length} round${history.length === 1 ? "" : "s"}`;
+  if (!n) return stopped ? `${rounds} played ♡` : `${rounds} · no bullseyes yet ♡`;
+  return `${rounds} · ${n} bullseye${n === 1 ? "" : "s"} ✨`;
 }
 
 /** The end: the shared score and every round, as a little keepsake. Tap a round to see it again. */
@@ -303,7 +316,7 @@ function Summary({ duo, view, onReplay }) {
           <strong>{score}</strong>
           <span>/ {MAX_POINTS}</span>
         </span>
-        <span className="sb-total__line">{stopped ? "we stopped early ♡" : score >= IN_SYNC ? (score >= 20 ? "one brain, two hearts ✨" : "so in sync ♡") : "a little out of tune ♡ again?"}</span>
+        <span className="sb-total__line">{bullseyes(view.history, stopped)}</span>
       </div>
       <ol className="sb-rounds">
         {view.history.map((entry, i) => (

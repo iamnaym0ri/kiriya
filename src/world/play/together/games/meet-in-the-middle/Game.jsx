@@ -20,7 +20,7 @@ const nameOf = (name) => name ?? "";
 const metWord = (pair) => (pair.kiriya.length <= pair.admin.length ? pair.kiriya : pair.admin);
 
 /** The chain so far: one row per round, my word on my side, theirs on theirs, narrowing to the middle. */
-function Chain({ chain, me, them, hide, max, endRef }) {
+function Chain({ chain, me, them, names, hide, max, endRef }) {
   return (
     <ol className="mim-chain" aria-label="the words so far">
       {chain.map((pair, i) => {
@@ -34,7 +34,7 @@ function Chain({ chain, me, them, hide, max, endRef }) {
           );
         }
         return (
-          <li key={i} className="mim-row" style={{ "--squeeze": squeeze }} aria-label={`round ${i + 1}: you said ${pair[me]}, they said ${pair[them]}`}>
+          <li key={i} className="mim-row" style={{ "--squeeze": squeeze }} data-tight={squeeze > 0.55 || undefined} aria-label={`round ${i + 1}: you said ${pair[me]}, ${names[them]} said ${pair[them]}`}>
             <span className="mim-word" data-owner={me}>
               {pair[me]}
             </span>
@@ -130,7 +130,7 @@ function Reveal({ pair, me, them, names, revealAt, onDone, round, onLanded }) {
             </small>
             {pair[them]}
           </span>
-          <em className="mim-line">{LINES[(round * 7 + pair[me].length) % LINES.length]}</em>
+          <em className="mim-line">{round === 0 ? "two words… now find the middle ♡" : LINES[(round * 7 + pair[me].length) % LINES.length]}</em>
         </div>
       )}
     </div>
@@ -240,8 +240,9 @@ export default function Game({ duo }) {
     const won = duo.result?.won;
     corner = (
       <div className="mim-end" data-won={won || undefined}>
-        <strong>{won ? `you met in ${chain.length} round${chain.length === 1 ? "" : "s"} ♡` : duo.result?.ended === "stopped" ? "we stopped here ♡" : "ten rounds of almost ♡"}</strong>
-        <span>{won ? (chain.length <= 3 ? "one brain, two hearts ✨" : "a little path, all your own") : "every step still counts ♡"}</span>
+        {/* The headline says how many steps; this says what you met on, or what's left of the path. */}
+        <strong>{won ? `“${metWord(chain.at(-1))}”` : "every step still counts ♡"}</strong>
+        <span>{won ? (chain.length <= 3 ? "one brain, two hearts ✨" : "a little path, all your own ♡") : duo.result?.ended === "stopped" ? "a little path so far" : "try again together?"}</span>
       </div>
     );
   } else if (mine) {
@@ -329,7 +330,7 @@ export default function Game({ duo }) {
             </span>
           </div>
         ) : (
-          <Chain chain={chain} me={me} them={them} hide={pair != null} max={view.max ?? MAX_ROUNDS} endRef={end} />
+          <Chain chain={chain} me={me} them={them} names={names} hide={pair != null} max={view.max ?? MAX_ROUNDS} endRef={end} />
         )}
         {pair && (
           <Reveal

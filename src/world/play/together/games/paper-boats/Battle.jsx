@@ -62,6 +62,7 @@ export default function Battle({ duo, view }) {
   const theirPond = useRef(null);
   const throwButton = useRef(null);
   const pebble = useRef(null);
+  const flight = useRef(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -195,6 +196,8 @@ export default function Battle({ duo, view }) {
     const [next] = await Promise.all([duo.move({ type: "shoot", at }), wait(reduced ? 0 : ARC_MS)]);
     if (!alive.current) return;
     setFlying(null);
+    flight.current?.cancel();
+    flight.current = null;
     if (!next) return;
     const shot = next.view.shots[me].at(-1);
     if (shot?.at !== at) return;
@@ -236,7 +239,9 @@ export default function Battle({ duo, view }) {
       const scale = 1 + 0.5 * 4 * t * (1 - t) - 0.25 * t;
       return { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale})`, opacity: k === 8 ? 0.9 : 1 };
     });
-    element.animate(frames, { duration: ARC_MS, easing: "cubic-bezier(0.3, 0.1, 0.5, 1)", fill: "none" });
+    // It waits on the square (fill: forwards) until the splash arrives, however slow the answer.
+    flight.current?.cancel();
+    flight.current = element.animate(frames, { duration: ARC_MS, easing: "cubic-bezier(0.3, 0.1, 0.5, 1)", fill: "forwards" });
   }
 
   const onPointerDown = (event) => {
