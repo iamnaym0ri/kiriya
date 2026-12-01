@@ -108,15 +108,18 @@ export default {
       ...(done ? { hands } : {}),
     };
   },
-  // Stopping early scores the levels cleared. Before a single card was played it just goes away.
+  // Stopping early scores the levels cleared; with nothing cleared yet it just goes away.
   end(state) {
-    if (state.level === 1 && state.phase === "ready") return { ended: "abandoned" };
+    if (!state.cleared) return { ended: "abandoned" };
     return { score: state.cleared };
   },
   notify({ by, names, what, done }) {
     const name = names?.[by] ?? "they";
     if (what === "start") return { title: "hush ♡", body: `${name} wants to play hush · come in when you’re both free` };
-    if (what === "done" && done) return { title: "hush ♡", body: done.won ? "all 8 levels, together ✨" : `you reached level ${done.level} together ♡ again?` };
+    if (what === "done" && done) {
+      const cleared = done.score ?? 0;
+      return { title: "hush ♡", body: done.won ? "all 8 levels, together ✨" : `${cleared} level${cleared === 1 ? "" : "s"} cleared together ♡ again?` };
+    }
     // A live game: no pushes for plays while you're both in it.
     return null;
   },

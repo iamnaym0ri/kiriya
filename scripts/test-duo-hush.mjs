@@ -197,12 +197,13 @@ test("A full game played perfectly wins at level 8", () => {
   assert.deepEqual(done, { won: true, score: 8, hearts: 5 });
   assert.equal(state.phase, "over");
   assert.match(rules.notify({ state, by: "admin", to: "kiriya", names, what: "done", done }).body, /all 8 levels/);
+  assert.equal(rules.notify({ state, by: "admin", to: "kiriya", names, what: "done", done: { won: false, score: 1, level: 2 } }).body, "1 level cleared together ♡ again?");
 });
 
-test("Stopping early: before any card it just goes away; later it scores the levels cleared", () => {
+test("Stopping early: with nothing cleared it just goes away; later it scores the levels cleared", () => {
   assert.deepEqual(rules.end(start()), { ended: "abandoned" });
   assert.deepEqual(rules.end(play(start(), "kiriya", { type: "ready", level: 1 }).state), { ended: "abandoned" });
-  assert.deepEqual(rules.end({ ...readyBoth(start()) }), { score: 0 });
+  assert.deepEqual(rules.end({ ...readyBoth(start()) }), { ended: "abandoned" }, "level 1 under way, nothing cleared: it won't count");
   assert.deepEqual(rules.end({ ...start(), level: 4, cleared: 3 }), { score: 3 });
   assert.equal(rules.notify({ state: start(), by: "kiriya", to: "admin", names, what: "move" }), null);
   assert.match(rules.notify({ state: start(), by: "kiriya", to: "admin", names, what: "start" }).body, /hush/);
@@ -293,7 +294,7 @@ test("Through the API: hands stay secret, ready together, plays landing at once 
   await api.move(him, fresh, { type: "ready", level: 1 });
   const ended = await api.call(him, `me/duo/matches/${fresh.id}/end`, { body: {} });
   assert.equal(ended.result.ended, "abandoned");
-  assert.equal((await api.call(her, "me/duo/games/hush")).stats.played, 2, "the won game and the stopped one; not the one nobody played");
+  assert.equal((await api.call(her, "me/duo/games/hush")).stats.played, 1, "only the won game: stopping with nothing cleared doesn't count");
 });
 
 // The real API, in memory (copied from scripts/test-duo.mjs).
