@@ -8,9 +8,12 @@
 //   { type: "words", words: [..] }  words I found (sent as found and at time-up; repeats are ignored)
 //   { type: "done" }                my round is over
 //   { type: "settle" }              the other one's round has run out on its own (their phone went away)
-// The server refuses words after begin + ROUND_MS + GRACE_MS, and anything not in this garden.
+// The server refuses words after begin + ROUND_MS + GRACE_MS. Words that aren't in this garden are
+// left out (and named in the round's `skipped`), never the whole batch: the app carries its own copy
+// of the word list, and one odd word mustn't cost a round.
 import { ROLES, illegal, other } from "./kit.js";
 import blockedWords from "./_words/blocked.js";
+import commonBits from "./_words/common.js";
 import { GRACE_MS, MAX_FOUND, MIN_LETTERS, ROUND_MS, SIZES, plant, scoreOf } from "./_words/garden.js";
 import { lexicon, makeLexicon } from "./_words/lexicon.js";
 
@@ -19,6 +22,14 @@ const MISSED_SHOWN = 6;
 const rot13 = (text) => text.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 97 + 13) % 26) + 97));
 let blocked = null;
 const blockedLexicon = () => (blocked ??= makeLexicon(rot13(blockedWords).split(" ").sort()));
+let everydayBits = null;
+/** Whether a word is an everyday one (common.js: one bit per word of the list). */
+function everyday(word) {
+  everydayBits ??= Uint8Array.from(atob(commonBits), (c) => c.charCodeAt(0));
+  const at = lexicon().indexOf(word);
+  return at >= 0 && Boolean(everydayBits[at >> 3] & (1 << (at & 7)));
+}
+const MAX_SKIPPED = 30;
 
 const freshRound = () => ({ began: null, ended: null, words: [] });
 const deadline = (round) => round.began + ROUND_MS + GRACE_MS;
@@ -45,14 +56,17 @@ function finish(state) {
   return { state, done: { winner, scores, found, total: state.secret.words.length } };
 }
 
-/** The best words nobody found: longest first (the garden's hidden treasures), plain plurals left out. */
+/**
+ * The best words nobody found (the garden's hidden treasures): everyday words first, longest first,
+ * plain plurals left out; rarer ones only to fill up.
+ */
 function missedWords(state) {
   const found = new Set(ROLES.flatMap((role) => state.rounds[role].words));
   const garden = new Set(state.secret.words);
-  return state.secret.words
-    .filter((word) => !found.has(word) && !(word.endsWith("s") && garden.has(word.slice(0, -1))))
-    .sort((a, b) => b.length - a.length || a.localeCompare(b))
-    .slice(0, MISSED_SHOWN);
+  const known = new Set(state.secret.everyday ?? []);
+  const longest = (a, b) => b.length - a.length || a.localeCompare(b);
+  const left = state.secret.words.filter((word) => !found.has(word) && !(word.endsWith("s") && garden.has(word.slice(0, -1))));
+  return [...left.filter((word) => known.has(word)).sort(longest), ...left.filter((word) => !known.has(word)).sort(longest)].slice(0, MISSED_SHOWN);
 }
 
 const pronoun = (role) => (role === "kiriya" ? "her" : "his");
@@ -68,7 +82,8 @@ export default {
     const size = SIZES.includes(Number(options?.size)) ? Number(options.size) : 4;
     const garden = plant({ size, rng, lex: lexicon(), blocked: blockedLexicon() });
     if (!garden) illegal("the garden didn’t grow, try again?");
-    return { size, grid: garden.grid, first, rounds: { kiriya: freshRound(), admin: freshRound() }, secret: { words: garden.words } };
+    const secret = { words: garden.words, everyday: garden.words.filter(everyday) };
+    return { size, grid: garden.grid, first, rounds: { kiriya: freshRound(), admin: freshRound() }, secret };
   },
 
   // Who the garden waits on: whoever is mid-round; otherwise whoever hasn't played yet.
@@ -100,16 +115,22 @@ export default {
       const garden = new Set(state.secret.words);
       const mine = new Set(round.words);
       const added = [];
+      const skipped = [];
       for (const raw of words) {
-        const word = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-        if (word.length < MIN_LETTERS) illegal(`words need ${MIN_LETTERS} letters or more`);
-        if (!garden.has(word)) illegal(`“${word.slice(0, 16)}” isn’t in this garden`);
+        const word = typeof raw === "string" ? raw.trim().toLowerCase().slice(0, 24) : "";
         if (mine.has(word)) continue;
+        // Not a word in this garden (too short, or the phone's word list differs): left out, named.
+        if (word.length < MIN_LETTERS || !garden.has(word)) {
+          if (word && !skipped.includes(word)) skipped.push(word);
+          continue;
+        }
+        if (mine.size >= MAX_FOUND) break;
         mine.add(word);
         added.push(word);
       }
-      if (mine.size > MAX_FOUND) illegal("that’s every word you can carry ♡");
-      return save({ ...round, words: [...round.words, ...added] });
+      const next = { ...round, words: [...round.words, ...added] };
+      if (skipped.length) next.skipped = [...(round.skipped ?? []), ...skipped].slice(-MAX_SKIPPED);
+      return save(next);
     }
 
     if (type === "done") {
@@ -127,6 +148,20 @@ export default {
     }
 
     illegal("that isn’t a letter garden move");
+  },
+
+  /**
+   * Ending early. If the other one never started their round, the one ending keeps their garden: the
+   * scores stand (yours against their 0) and it isn't a give-up. Otherwise the engine's usual
+   * "the other one wins" applies.
+   */
+  end(state, { role, now }) {
+    const settled = settle(state, now ?? Date.now());
+    const them = other(role);
+    if (settled.rounds[them].began != null || settled.rounds[role].began == null) return {};
+    const scores = Object.fromEntries(ROLES.map((who) => [who, scoreOf(settled.rounds[who].words)]));
+    const found = Object.fromEntries(ROLES.map((who) => [who, settled.rounds[who].words.length]));
+    return { winner: scores[role] > 0 ? role : "draw", ended: "unplayed", scores, found, total: settled.secret.words.length };
   },
 
   view(state, role, { done }) {

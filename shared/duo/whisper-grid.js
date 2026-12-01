@@ -11,7 +11,7 @@
 //   { type: "stop" }               the guesser ends the turn (after at least one pick)
 import { illegal, other, shuffled } from "./kit.js";
 import { lexicon } from "./_words/lexicon.js";
-import { NOUNS } from "./_words/nouns.js";
+import { NOUNS, PARTS } from "./_words/nouns.js";
 import { BLOOMS, CARDS, PETALS, SHARED_BLOOMS, TOTAL_BLOOMS, cleanClue, clueClash, clueShape, stem } from "./_words/whisper.js";
 
 /** 25 different cards (none hiding inside another: no "cup" with "cupcake") and the two keys. */
@@ -97,11 +97,11 @@ export default {
       const word = cleanClue(move.word);
       const shape = clueShape(word);
       if (shape) illegal(shape);
-      const clash = clueClash(word, state.cards, lexicon().has);
+      const clash = clueClash(word, state.cards, lexicon().has, PARTS);
       if (clash) illegal(`too close to “${clash}” ♡`);
-      const count = Number(move.count);
+      const count = move.count;
       const left = leftOn(state, role);
-      if (!Number.isInteger(count) || count < 1 || count > left) illegal(`pick a number from 1 to ${left}`);
+      if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > left) illegal(`pick a number from 1 to ${left}`);
       return {
         state: { ...state, phase: "guess", clue: { word, count }, turns: [...state.turns, { giver: role, word, count, picks: [], ended: null }] },
       };
@@ -114,8 +114,8 @@ export default {
         if (!lastTurn(state).picks.length) illegal("pick at least one first ♡");
         return endTurn(state, "stop");
       }
-      const at = Number(move.at);
-      if (!Number.isInteger(at) || at < 0 || at >= CARDS) illegal("pick a card");
+      const at = move.at;
+      if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at >= CARDS) illegal("pick a card");
       if (state.bloomed[at]) illegal("that one’s already blooming ♡");
       if (state.tried[state.giver].includes(at)) illegal("that one’s a leaf on this key ♡");
       const mark = keyOf(state, state.giver)[at];

@@ -1,17 +1,20 @@
 // Builds the word lists the word games in play together share (docs/refactor/TOGETHER.md, letter
 // garden and whisper grid) from two downloaded files:
-//   node scripts/make-duo-words.mjs <enable1.txt> <ldnoobw-en.txt>
+//   node scripts/make-duo-words.mjs <enable1.txt> <ldnoobw-en.txt> <scowl-50.txt>
 // - enable1.txt: the ENABLE2K word list (public domain), https://github.com/dolph/dictionary
 // - ldnoobw-en.txt: "List of Dirty, Naughty, Obscene, and Otherwise Bad Words", English (CC BY 4.0),
 //   https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words
-// Writes shared/duo/_words/enable.js (the words, front-coded into one string) and
-// shared/duo/_words/blocked.js (the words no board may spell, rot13 so they don't read off the page).
+// - scowl-50.txt: a SCOWL/ESDB size-50 list from https://app.aspell.net/create (US + GB-ise, variant
+//   level 1, diacritics stripped), Kevin Atkinson's permissive licence (notice kept in common.js)
+// Writes shared/duo/_words/enable.js (the words, front-coded into one string),
+// shared/duo/_words/blocked.js (the words no board may spell, rot13 so they don't read off the page)
+// and shared/duo/_words/common.js (which of the words are everyday ones, for the reveal's picks).
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 
-const [enablePath, badPath] = process.argv.slice(2);
-if (!enablePath || !badPath) {
-  console.error("usage: node scripts/make-duo-words.mjs <enable1.txt> <ldnoobw-en.txt>");
+const [enablePath, badPath, commonPath] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+if (!enablePath || !badPath || !commonPath) {
+  console.error("usage: node scripts/make-duo-words.mjs <enable1.txt> <ldnoobw-en.txt> <scowl-50.txt>");
   process.exit(2);
 }
 const MIN = 3;
@@ -20,9 +23,12 @@ const MAX = 12;
 // Bad words that also hide inside sweet or everyday ones (g-rape, co-coon, spic-e, butt-on, sex-tet,
 // the-rapist, a-mong). They're never words in the games, but a board may still have their letters in
 // a row. Every other bad word is "strong": no board spells it, so no word holding it can be found.
-const SOFT = "anal anus ass boob boobs butt cock cocks coon coons crap cum damn homo horny mong nude poof poon pubes rape raping rapist scat sex smut snatch spic spunk suck sucks tit tits turd".split(" ");
-// A few the list doesn't have on their own.
-const EXTRA = "chink dyke gook nazi piss retard".split(" ");
+// Their other forms (-s, -ed, -er, -ers, -ing, doubled or e-dropped) are never words either.
+const SOFT = "anal anus ass boob boobies boobs butt cock cocks coon coons crap cretin cripple cum damn gimp gyp homo horny jewed jewing kraut molest mong moron nude poof poon pubes pussies rape raping rapist scat sex smut snatch spic spik spunk squaw suck sucks tit tits tittie turd".split(" ");
+// Everyday words those forms would wrongly catch.
+const KEEP = new Set("butter butters buttered buttering cocker cockers monger mongers scatter scatters spiced spicer spicers spicing spiked spiker spikers spiking titter titters".split(" "));
+// Slurs the list doesn't have on their own (a QC pass found them blooming).
+const EXTRA = "chink cocksucker coolie dago darky dyke gook hebe honkie honky mongoloid nazi piss redskin retard sambo spaz spick wop yid".split(" ");
 // Words scripts/check-leaks.mjs keeps out of anything a browser can download (the list ships to her
 // phone): left out, so no future encoding of the list can trip it.
 const PRIVATE = /pansexual|panromantic|genderfluid|nonbinary|binder|transtape|pronoun/;
@@ -35,7 +41,15 @@ const lines = (text) => text.split(/\r?\n/).map((line) => line.trim().toLowerCas
 const soft = new Set(SOFT);
 const strong = [...new Set([...lines(badText).filter((word) => /^[a-z]+$/.test(word) && word.length >= MIN && word.length <= MAX && !soft.has(word)), ...EXTRA])].sort();
 const plural = (word) => (/(s|x|z|ch|sh)$/.test(word) ? `${word}es` : `${word}s`);
-const softForms = new Set(SOFT.flatMap((word) => [word, plural(word)]));
+function forms(word) {
+  const out = [word, plural(word)];
+  const stems = [word, word + word.at(-1)];
+  if (word.endsWith("e")) stems.push(word.slice(0, -1));
+  for (const stem of stems) for (const end of ["ed", "er", "ers", "ing", "ings"]) out.push(stem + end);
+  if (word.endsWith("e")) out.push(`${word}d`, `${word}r`, `${word}rs`);
+  return out;
+}
+const softForms = new Set(SOFT.flatMap(forms).filter((word) => !KEEP.has(word)));
 
 const dropped = { length: 0, q: 0, strong: [], soft: [], private: 0 };
 const words = [];
@@ -107,7 +121,35 @@ await writeFile(
   ])}\nexport default "${rot13(strong.join(" "))}";\n`,
 );
 
-console.log(`words: ${words.length} (${packed.length} chars packed, ${words.join(" ").length} plain)`);
+// Everyday words: one bit per word of the list above, in its order (base64).
+const commonText = await readFile(commonPath, "utf8");
+const [notice, body] = commonText.split(/^---$/m);
+const everyday = new Set(lines(body ?? ""));
+const bits = new Uint8Array(Math.ceil(words.length / 8));
+let everydayCount = 0;
+words.forEach((word, index) => {
+  if (!everyday.has(word)) return;
+  bits[index >> 3] |= 1 << (index & 7);
+  everydayCount += 1;
+});
+await writeFile(
+  new URL("../shared/duo/_words/common.js", import.meta.url),
+  `${header([
+    "Which words in enable.js are everyday ones (letter garden shows these first among the words you",
+    "both walked past): one bit per word, in enable.js's order, base64. From a SCOWL / English Speller",
+    "Database list of size 50 (https://wordlist.aspell.net, app.aspell.net/create; sha256",
+    `${sha(commonText)}). ${everydayCount} of the ${words.length} words. Generated by`,
+    "scripts/make-duo-words.mjs together with enable.js; don't edit by hand. The list's notice:",
+    "",
+    ...notice
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .filter((line, index, all) => line || (all[index - 1] ?? "")),
+  ])}\nexport default "${Buffer.from(bits).toString("base64")}";\n`,
+);
+
+console.log(`words: ${words.length} (${packed.length} chars packed, ${words.join(" ").length} plain); everyday: ${everydayCount}`);
 console.log(`dropped: ${dropped.length} by length, ${dropped.q} q-without-u, ${dropped.strong.length} holding a blocked word, ${dropped.soft.length} soft, ${dropped.private} kept private`);
 console.log(`blocked on boards: ${strong.length}`);
 if (process.argv.includes("--show")) console.log(`strong drops: ${rot13(dropped.strong.join(" "))}\nsoft drops: ${rot13(dropped.soft.join(" "))}`);
+if (process.argv.includes("--plain")) console.log(`strong drops: ${dropped.strong.join(" ")}\nsoft drops: ${dropped.soft.join(" ")}`);

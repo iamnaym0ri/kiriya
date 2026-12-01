@@ -11,9 +11,11 @@ export const SHARED_BLOOMS = 3;
 export const TOTAL_BLOOMS = 2 * BLOOMS - SHARED_BLOOMS;
 export const CLUE_MAX = 20;
 
-/** A typed clue as it's stored: lowercase, trimmed, straight apostrophes. */
+/** A typed clue as it's stored: lowercase, trimmed, straight apostrophes, accents off (café → cafe). */
 export const cleanClue = (raw) =>
   String(raw ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .normalize("NFKC")
     .trim()
     .toLowerCase()
@@ -29,16 +31,46 @@ export function clueShape(clue) {
   return null;
 }
 
-/** "kittens" → "kitten", "peaches" → "peach", "puppies" → "puppy": close enough for fairness. */
+// Plurals that don't just add an s.
+const IRREGULAR = {
+  mice: "mouse",
+  geese: "goose",
+  feet: "foot",
+  teeth: "tooth",
+  children: "child",
+  people: "person",
+  oxen: "ox",
+  cacti: "cactus",
+  octopi: "octopus",
+  fungi: "fungus",
+  dice: "die",
+  leaves: "leaf",
+  wolves: "wolf",
+  scarves: "scarf",
+  shelves: "shelf",
+  elves: "elf",
+  calves: "calf",
+  halves: "half",
+  loaves: "loaf",
+  hooves: "hoof",
+  knives: "knife",
+  wives: "wife",
+  lives: "life",
+  thieves: "thief",
+};
+
+/** "kittens" → "kitten", "peaches" → "peach", "puppies" → "puppy", "mice" → "mouse", "snowmen" → "snowman". */
 export function stem(word) {
+  if (Object.hasOwn(IRREGULAR, word)) return IRREGULAR[word];
+  if (word.length > 4 && word.endsWith("men")) return `${word.slice(0, -3)}man`;
   if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.length > 4 && /(ches|shes|sses|xes|zes|oes)$/.test(word)) return word.slice(0, -2);
   if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
   return word;
 }
 
-// Endings that only make another form of the same word (sunny, rosy, piglet, farmer, duckling).
-const ENDING = /^(?:y|ie|ies|ier|iest|er|ers|est|ed|ing|ings|ish|ly|let|lets|ling|lings|s|es|ful|less|like)$/;
+// Endings that only make another form of the same word (sunny, rosy, piglet, owlet, farmer, duckling).
+const ENDING = /^(?:y|ie|ies|ier|iest|er|ers|est|ed|et|ets|ing|ings|ish|ly|let|lets|ling|lings|s|es|ful|less|like)$/;
 /** Whether `whole` is `part` with one of those endings ("sun" → "sunny", "rose" → "rosy"). */
 function derived(whole, part) {
   if (part.length < 3 || whole.length < part.length || whole === part) return false;
@@ -55,35 +87,39 @@ function derived(whole, part) {
   return false;
 }
 
+/** Whether `whole` is `part` joined to another word ("goldfish" = gold + fish), by the word list. */
+function joined(whole, part, isWord) {
+  if (part.length < 3 || whole === part) return false;
+  if (whole.startsWith(part)) {
+    const rest = whole.slice(part.length);
+    if (rest.length >= 3 && (isWord(rest) || isWord(stem(rest)))) return true;
+  }
+  if (whole.endsWith(part)) {
+    const rest = whole.slice(0, -part.length);
+    if (rest.length >= 3 && isWord(rest)) return true;
+  }
+  return false;
+}
+
 /**
- * The card a clue gives away, or null. A clue can't be a card (or its plural), and can't be a card
- * joined to another word ("goldfish" for fish, "cup" for cupcake), or the card with an ending
- * ("sunny", "piglet" for pig). With `isWord` (the word list) joins are checked properly ("prose"
- * for rose is fine: "p" isn't a word); without it (the screen, while typing) only the plain cases
- * are caught and the server says the rest.
+ * The card a clue gives away, or null. A clue can't be:
+ * - a card, its plural (kittens, mice, snowmen) or another form of it (sunny, piglet, owlet);
+ * - a part of a compound card, or that part's plural or form (cup or cakes for cupcake), from each
+ *   card's own list of parts (nouns.js PARTS: so "den" for garden or "key" for monkey are fine);
+ * - with `isWord` (the word list), a compound holding a card (goldfish for fish).
+ * The screen checks with the same function (it loads the word list while you type), so the server
+ * agrees with what the screen said.
  */
-export function clueClash(clue, cards, isWord = null) {
+export function clueClash(clue, cards, isWord = null, parts = {}) {
   const plain = clue.replace(/['-]/g, "");
   const base = stem(plain);
-  const joined = (whole, part) => {
-    if (!isWord || part.length < 3 || whole === part) return false;
-    for (const w of new Set([whole, stem(whole)])) {
-      if (w.startsWith(part)) {
-        const rest = w.slice(part.length);
-        if (rest.length >= 3 && (isWord(rest) || isWord(stem(rest)))) return true;
-      }
-      if (w.endsWith(part)) {
-        const rest = w.slice(0, -part.length);
-        if (rest.length >= 3 && isWord(rest)) return true;
-      }
-    }
-    return false;
-  };
+  const pieces = clue.includes("-") ? clue.split(/['-]/) : [];
+  const same = (word, other) => word === other || stem(word) === stem(other) || derived(word, other) || derived(other, word);
   for (const card of cards) {
-    if (plain === card || base === card || base === stem(card)) return card;
-    if (derived(plain, card) || derived(card, plain)) return card;
-    if (clue.includes("-") && clue.split("-").some((part) => part === card || stem(part) === card)) return card;
-    if (joined(plain, card) || joined(card, plain)) return card;
+    if (same(plain, card) || same(base, card)) return card;
+    if (pieces.some((piece) => piece.length >= 2 && same(piece, card))) return card;
+    for (const part of parts[card] ?? []) if (same(plain, part) || same(base, part)) return card;
+    if (isWord && (joined(plain, card, isWord) || joined(base, card, isWord))) return card;
   }
   return null;
 }

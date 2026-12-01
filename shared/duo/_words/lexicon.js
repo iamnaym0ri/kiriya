@@ -35,6 +35,11 @@ export function makeLexicon(sorted) {
   return {
     size: sorted.length,
     has: (word) => sorted[lowerBound(word)] === word,
+    /** Where the word sits in the list (common.js has one bit per place), or -1. */
+    indexOf: (word) => {
+      const at = lowerBound(word);
+      return sorted[at] === word ? at : -1;
+    },
     /** Whether any word starts with `prefix` (the word itself counts). */
     hasPrefix: (prefix) => sorted[lowerBound(prefix)]?.startsWith(prefix) ?? false,
   };

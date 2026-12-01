@@ -42,15 +42,20 @@ test("the word list: trimmed ENABLE, sorted, every word 3–12 plain letters, no
 test("offensive words are never words, and no garden spells a blocked one", () => {
   const lex = lexicon();
   const blocked = rot13(blockedWords).split(" ");
-  assert.ok(blocked.length > 200);
+  assert.ok(blocked.length > 250);
   for (const word of blocked) assert.ok(!lex.has(word), "blocked words aren't in the list");
-  // A few soft ones (they hide inside sweet words, so boards may hold their letters) are never words either.
-  for (const word of ["nff", "gvg", "encr", "fcvp"].map(rot13)) assert.ok(!lex.has(word));
-  for (const word of ["grape", "button", "spice", "cocoon", "therapist", "among"]) assert.ok(lex.has(word), word);
+  // Soft ones (they hide inside sweet words, so boards may hold their letters) are never words, in
+  // any form; the slurs a QC pass found blooming are gone too (rot13, so they don't read off the page).
+  const never = "nff gvg encr encrq encre encref encvat fcvp fcvx fdhnj tlc tlcf xenhg jbc jbcf qntb qntbf lvq lvqf uror urorf fcvpx erqfxva rbbyvr fcnm ubaxl qnexl fnzob pbpxfhpxre zbatbybvq zbyrfgre chffvrf obbovrf wrjrq".split(" ").map(rot13);
+  for (const word of never) assert.ok(!lex.has(word), rot13(word));
+  for (const word of ["grape", "button", "spice", "spiced", "cocoon", "therapist", "among", "butter", "scatter", "spike", "squawk", "gypsum", "sauerkraut", "monger"]) assert.ok(lex.has(word), word);
+  // A few hundred seeded gardens: none spells a blocked word in any direction, none holds a "never" word.
   const blockedLex = makeLexicon([...blocked].sort());
-  for (let seed = 1; seed <= 60; seed += 1) {
-    const state = plant(seed, seed % 2 ? 4 : 5);
+  const neverSet = new Set(never);
+  for (let seed = 1; seed <= 300; seed += 1) {
+    const state = plant(seed, seed % 3 ? 4 : 5);
     assert.deepEqual(solve(state.grid, state.size, blockedLex, { min: 1 }), [], `garden ${seed} spells nothing blocked`);
+    assert.ok(!state.secret.words.some((word) => neverSet.has(word)), `garden ${seed} holds no slur`);
   }
 });
 
@@ -116,7 +121,7 @@ test("a round: the letters stay covered until you begin; the clock starts on the
   refused(after, "kiriya", { type: "words", words: [state.secret.words[1]] }, /round is over/);
 });
 
-test("every refusal for words", () => {
+test("every refusal for words, and words that aren't in the garden are left out, not the batch", () => {
   let state = plant(8);
   const words = state.secret.words;
   refused(state, "admin", { type: "words", words: [words[0]] }, /start your round/);
@@ -126,14 +131,38 @@ test("every refusal for words", () => {
   refused(state, "admin", { type: "words", words: "cat" }, /no words/);
   refused(state, "admin", { type: "words" }, /no words/);
   refused(state, "admin", { type: "words", words: Array(61).fill(words[0]) }, /a lot of words/);
-  refused(state, "admin", { type: "words", words: ["ab"] }, /3 letters/);
-  refused(state, "admin", { type: "words", words: [42] }, /3 letters/);
+  // One odd word (too short, not here, not a word at all) costs nothing: the rest count, it's named.
   const notHere = ["zzz", "garden", "quiet", "aardvark"].find((word) => !words.includes(word));
-  refused(state, "admin", { type: "words", words: [words[0], notHere] }, /isn’t in this garden/);
-  assert.deepEqual(state.rounds.admin.words, [], "a refused batch adds nothing");
+  state = play(state, "admin", { type: "words", words: [words[0], notHere, "ab", 42, words[1]] }).state;
+  assert.deepEqual(state.rounds.admin.words, [words[0], words[1]]);
+  assert.deepEqual(state.rounds.admin.skipped, [notHere, "ab"]);
+  const seen = rules.view(state, "admin", { done: false });
+  assert.deepEqual(seen.rounds.admin.skipped, [notHere, "ab"], "the phone hears which words were left out");
+  // A batch of only odd words is fine too (nothing added).
+  state = play(state, "admin", { type: "words", words: ["zzzz"] }).state;
+  assert.deepEqual(state.rounds.admin.words, [words[0], words[1]]);
+  assert.equal(state.rounds.admin.skipped.at(-1), "zzzz");
   refused(state, "admin", { type: "plant" }, /isn’t a letter garden move/);
   refused(state, "admin", null, /isn’t a letter garden move/);
   refused(state, "admin", { type: "settle" }, /still growing/);
+});
+
+test("ending early: if the other one never started, you keep your garden; otherwise they get it", () => {
+  let state = plant(16);
+  state = play(state, "kiriya", { type: "begin" }, T0).state;
+  state = play(state, "kiriya", { type: "words", words: state.secret.words.slice(0, 5) }, T0 + 2000).state;
+  state = play(state, "kiriya", { type: "done" }, T0 + 30_000).state;
+  const kept = rules.end(state, { role: "kiriya", now: T0 + 60_000 });
+  assert.deepEqual(kept, { winner: "kiriya", ended: "unplayed", scores: { kiriya: scoreOf(state.secret.words.slice(0, 5)), admin: 0 }, found: { kiriya: 5, admin: 0 }, total: state.secret.words.length });
+  // He ends it without having played: the usual give-up (her win, the engine's default).
+  assert.deepEqual(rules.end(state, { role: "admin", now: T0 + 60_000 }), {});
+  // Both began: the usual give-up too.
+  const both = play(state, "admin", { type: "begin" }, T0 + 40_000).state;
+  assert.deepEqual(rules.end(both, { role: "kiriya", now: T0 + 50_000 }), {});
+  // She began but found nothing, he never began: a draw at 0, not a win.
+  let empty = play(plant(17), "kiriya", { type: "begin" }, T0).state;
+  empty = play(empty, "kiriya", { type: "done" }, T0 + 5000).state;
+  assert.equal(rules.end(empty, { role: "kiriya", now: T0 + 9000 }).winner, "draw");
 });
 
 test("the clock: words count until begin + 80 s + 5 s grace, then time’s up", () => {
@@ -221,7 +250,13 @@ test("a whole match: words you both found score for both; the reveal shows every
   assert.equal(reveal.missed.length, 6);
   const found = new Set([...hers, ...his]);
   assert.ok(reveal.missed.every((word) => !found.has(word) && words.includes(word)));
-  assert.ok(reveal.missed[0].length >= reveal.missed[5].length, "longest first");
+  // Everyday words first (SCOWL size 50), longest first among them.
+  const everydayLeft = end.secret.everyday.filter((word) => !found.has(word));
+  assert.ok(end.secret.everyday.length > 10, "a garden knows its everyday words");
+  const shown = reveal.missed.filter((word) => end.secret.everyday.includes(word));
+  assert.equal(shown.length, Math.min(6, everydayLeft.filter((word) => !(word.endsWith("s") && words.includes(word.slice(0, -1)))).length));
+  assert.ok(shown.every((word, i) => i === 0 || shown[i - 1].length >= word.length), "longest first");
+  for (const odd of ["soubise", "ouphe", "enserfs"]) assert.ok(!reveal.missed.includes(odd));
   assert.ok(!("secret" in reveal));
 });
 
@@ -329,8 +364,10 @@ test("through the API: a big garden, two rounds, the reveal and the score", asyn
   // Concurrent: an old version still goes through (each only touches their own round).
   match = await move(her, { ...match, version: 0 }, { type: "words", words: hers.slice(3) });
   assert.deepEqual(match.view.rounds.kiriya.words, hers);
-  const bad = await move(her, match, { type: "words", words: ["zzzz"] }, 400);
-  assert.match(bad.message, /isn’t in this garden/);
+  // A word the server's garden doesn't have is left out and named; the round goes on.
+  match = await move(her, match, { type: "words", words: ["zzzz"] });
+  assert.deepEqual(match.view.rounds.kiriya.skipped, ["zzzz"]);
+  assert.deepEqual(match.view.rounds.kiriya.words, hers);
   match = await move(her, match, { type: "done" });
   assert.equal(match.turn, "admin");
 
@@ -352,5 +389,18 @@ test("through the API: a big garden, two rounds, the reveal and the score", asyn
   assert.equal(after.stats.kiriya, 1);
   const again = await request(`me/duo/games/${GAME}/start`, { method: "POST", cookie: him, body: {} }).then((r) => json(r, 201));
   assert.equal(again.match.view.size, 4);
+
+  // He plays, she never starts: he can end it and keep his garden (no give-up, the scores stand).
+  let next = again.match;
+  next = await move(him, next, { type: "begin" });
+  const garden = solve(next.view.grid, 4, lexicon());
+  next = await move(him, next, { type: "words", words: garden.slice(0, 3) });
+  next = await move(him, next, { type: "done" });
+  const ended = await request(`me/duo/matches/${next.id}/end`, { method: "POST", cookie: him, body: {} }).then((r) => json(r));
+  assert.equal(ended.result.ended, "unplayed");
+  assert.equal(ended.result.winner, "admin");
+  assert.deepEqual(ended.result.scores, { admin: scoreOf(garden.slice(0, 3)), kiriya: 0 });
+  const herLook = await request(`me/duo/games/${GAME}`, { cookie: her }).then((r) => json(r));
+  assert.equal(herLook.match.view.rounds.admin.words.length, 3, "the reveal shows his garden");
   await client.close();
 });

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { randomBytes } from "node:crypto";
 import rules, { deal } from "../shared/duo/whisper-grid.js";
 import { DuoMoveError } from "../shared/duo/kit.js";
-import { NOUNS } from "../shared/duo/_words/nouns.js";
+import { NOUNS, PARTS } from "../shared/duo/_words/nouns.js";
 import { lexicon } from "../shared/duo/_words/lexicon.js";
 import { BLOOMS, CARDS, PETALS, TOTAL_BLOOMS, cleanClue, clueClash, clueShape, stem } from "../shared/duo/_words/whisper.js";
 
@@ -27,7 +27,7 @@ const refused = (state, role, move, pattern) => assert.throws(() => play(state, 
 const other = (role) => (role === "kiriya" ? "admin" : "kiriya");
 const marks = (state, role, mark) => [...state.private[role].key].flatMap((m, at) => (m === mark ? [at] : []));
 /** A fair clue for this board: a word from the list that clashes with no card. */
-const clueFor = (state, n = 0) => ["picnic", "sleepy", "cosy", "sparkly", "breakfast", "holiday", "winter", "pocket"].filter((word) => !clueClash(word, state.cards, lexicon().has))[n];
+const clueFor = (state, n = 0) => ["picnic", "sleepy", "cosy", "sparkly", "breakfast", "holiday", "winter", "pocket"].filter((word) => !clueClash(word, state.cards, lexicon().has, PARTS))[n];
 
 test("the nouns: about 400, short, plain, different", () => {
   assert.ok(NOUNS.length >= 380 && NOUNS.length <= 460, `${NOUNS.length}`);
@@ -59,18 +59,33 @@ test("the deal: 25 different cards, none inside another; 8 blooms and 2 thorns e
   }
 });
 
-test("clues: one word, not a card, not a card's plural, compound or other form", () => {
-  const cards = ["cupcake", "fish", "rose", "sun", "pig", "kitten", "cat", "chick", "duckling", "pony"];
+test("clues: one word, not a card, its plural, another form, or a compound's part", () => {
+  const cards = ["cupcake", "fish", "rose", "sun", "pig", "kitten", "cat", "chick", "duckling", "pony", "owl"];
   const isWord = lexicon().has;
-  const clash = (clue) => clueClash(cleanClue(clue), cards, isWord);
-  for (const [clue, card] of [["cupcake", "cupcake"], ["Cupcakes", "cupcake"], ["cup", "cupcake"], ["cake", "cupcake"], ["goldfish", "fish"], ["fishes", "fish"], ["roses", "rose"], ["rosy", "rose"], ["sunny", "sun"], ["piglet", "pig"], ["kittens", "kitten"], ["cats", "cat"], ["duck", "duckling"], ["ponies", "pony"], ["sun-hat", "sun"]])
+  const clash = (clue, list = cards) => clueClash(cleanClue(clue), list, isWord, PARTS);
+  for (const [clue, card] of [["cupcake", "cupcake"], ["Cupcakes", "cupcake"], ["cup", "cupcake"], ["cake", "cupcake"], ["cakes", "cupcake"], ["goldfish", "fish"], ["fishes", "fish"], ["roses", "rose"], ["rosy", "rose"], ["sunny", "sun"], ["piglet", "pig"], ["kittens", "kitten"], ["cats", "cat"], ["duck", "duckling"], ["ponies", "pony"], ["sun-hat", "sun"], ["piggy-back", "pig"], ["owlet", "owl"]])
     assert.equal(clash(clue), card, `${clue} gives away ${card}`);
-  for (const clue of ["prose", "scatter", "chicken", "category", "sparkly", "summer", "piggy-back"]) assert.equal(clash(clue), null, `${clue} is fair`);
-  // Spelling-only joins are refused too (kit + ten); rare, and the message says which card it's near.
-  assert.equal(clash("kit"), "kitten");
-  assert.equal(clueClash("cup", cards), null, "without the word list the screen can't tell joins (the server can)");
+  // Plurals that don't just add an s.
+  for (const [clue, card] of [["mice", "mouse"], ["geese", "goose"], ["leaves", "leaf"], ["wolves", "wolf"], ["scarves", "scarf"], ["cacti", "cactus"], ["octopi", "octopus"], ["snowmen", "snowman"]])
+    assert.equal(clash(clue, [card]), card, `${clue} gives away ${card}`);
+  // The plural (or a form) of a compound card's part.
+  for (const [clue, card] of [["cones", "pinecone"], ["cakes", "cupcake"], ["cups", "teacup"], ["shells", "seashell"], ["stars", "starfish"], ["flowers", "sunflower"], ["pots", "teapot"], ["snowy", "snowman"]])
+    assert.equal(clash(clue, [card]), card, `${clue} gives away ${card}`);
+  // A card that only spells two words by chance keeps every clue fair (the screen can say so too).
+  for (const [clue, card] of [["key", "monkey"], ["win", "window"], ["her", "feather"], ["den", "garden"], ["kit", "kitten"], ["ten", "kitten"], ["net", "magnet"], ["ace", "palace"], ["pal", "palace"], ["car", "carrot"], ["rot", "carrot"]])
+    assert.equal(clash(clue, [card]), null, `${clue} is fair with ${card}`);
+  for (const clue of ["prose", "scatter", "chicken", "category", "sparkly", "summer", "hide-and-seek", "café", "naïve"]) assert.equal(clash(clue), null, `${clue} is fair`);
+  // Every compound card's parts are real words, and the parts list only names cards that exist.
+  for (const [card, parts] of Object.entries(PARTS)) {
+    assert.ok(NOUNS.includes(card), card);
+    for (const part of parts) assert.ok(isWord(part) || part === "coco", `${card}: ${part}`);
+  }
+  assert.equal(clueClash("goldfish", ["fish"], null, PARTS), null, "without the word list, compounds of a card can't be told");
+  assert.equal(clueClash("cups", ["teacup"], null, PARTS), "teacup", "a card's own parts need no word list");
   assert.equal(clueShape(cleanClue("  Picnic ")), null);
   assert.equal(cleanClue("S’more"), "s'more");
+  assert.equal(cleanClue("Café"), "cafe");
+  assert.equal(cleanClue("naïve"), "naive");
   assert.equal(clueShape("s'more"), null);
   for (const [raw, why] of [["", /one word/], ["two words", /one word/], ["picnic2", /letters only/], ["☆", /letters only/], ["a", /longer/], ["x".repeat(21), /shorter/]]) assert.match(clueShape(cleanClue(raw)), why, raw);
 });
@@ -88,6 +103,8 @@ test("a clue: only the whisperer, only when it's time, a fair word and a sensibl
   refused(state, "kiriya", { type: "clue", word: fair, count: 9 }, /1 to 8/);
   refused(state, "kiriya", { type: "clue", word: fair, count: 1.5 }, /1 to 8/);
   refused(state, "kiriya", { type: "clue", word: fair }, /1 to 8/);
+  refused(state, "kiriya", { type: "clue", word: fair, count: "2" }, /1 to 8/);
+  refused(state, "kiriya", { type: "clue", word: fair, count: [2] }, /1 to 8/);
   refused(state, "kiriya", { type: "guess", at: 0 }, /wait for a whisper/);
   refused(state, "kiriya", { type: "stop" }, /wait for a whisper/);
   refused(state, "kiriya", { type: "wink" }, /isn’t a whisper grid move/);
@@ -107,6 +124,8 @@ test("guessing: blooms keep going, a leaf ends the turn (a petal falls, roles sw
   refused(state, "admin", { type: "guess", at: 25 }, /pick a card/);
   refused(state, "admin", { type: "guess", at: -1 }, /pick a card/);
   refused(state, "admin", { type: "guess", at: "x" }, /pick a card/);
+  // Nothing that merely turns into 0 counts as card 0.
+  for (const at of [null, "", [], "0", false, undefined]) refused(state, "admin", { type: "guess", at }, /pick a card/);
   const [bloom, bloom2] = marks(state, "kiriya", "b");
   state = play(state, "admin", { type: "guess", at: bloom }).state;
   assert.equal(state.bloomed[bloom], "kiriya");
