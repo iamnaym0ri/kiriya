@@ -280,8 +280,8 @@ export default {
       const clue = typeof move.text === "string" ? line(move.text) : "";
       if (!clue) illegal("write a little clue ♡");
       if (length(clue) > CLUE_MAX) illegal(`${CLUE_MAX} letters at most ♡`);
-      // A clue needs a word: "50!", "~50", "50 ♡" or "½" would just be the answer.
-      if (!/\p{L}/u.test(clue.replace(/[^\p{L}\p{N}]+/gu, ""))) illegal("words, not numbers ♡");
+      // Numbers alone ("50!", "~50", "50 ♡", "½") would just be the answer; an emoji clue is fine.
+      if (/\p{N}/u.test(clue) && !/\p{L}/u.test(clue)) illegal("words, not numbers ♡");
       return { state: { ...state, clue, phase: "guess", clueAt: now, moves: state.moves + 1, last: { by: role, what: "clue" } } };
     }
 

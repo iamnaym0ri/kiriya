@@ -6,10 +6,11 @@ import { boatCells } from "../../../../../../shared/duo/paper-boats.js";
 // same pond draws big (the one you're playing on) or small (the other one, in the corner).
 
 /**
- * A folded paper boat seen from the side (a hull and a white sail, two sails on the longest), `len`
- * squares long. Standing boats lie on their side; the little face always stays upright.
+ * A folded paper boat, `len` squares long: lying across the pond it's seen from the side (a hull and
+ * a white sail, two sails on the longest); standing up the pond it's seen from above (StandingBoat).
  */
 export function PaperBoat({ len, dir = "h", face = "happy" }) {
+  if (dir === "v") return <StandingBoat len={len} face={face} />;
   const W = len * 40;
   const mid = W / 2;
   const sails = len >= 4 ? [W * 0.31, W * 0.69] : [mid];
@@ -29,32 +30,58 @@ export function PaperBoat({ len, dir = "h", face = "happy" }) {
       <path className="pb-boat__crease" d={`M10 36.5 L${mid - 4} 22 M${W - 10} 36.5 L${mid + 4} 22`} />
     </>
   );
-  // The face sits on the hull; when the boat stands, the hull runs down the left of its squares.
-  const [fx, fy] = dir === "v" ? [11.5, mid] : [mid, 29];
   return (
-    <svg className="pb-boat__art" viewBox={dir === "v" ? `0 0 40 ${W}` : `0 0 ${W} 40`} preserveAspectRatio="none" aria-hidden="true">
-      {dir === "v" ? <g transform="translate(40 0) rotate(90)">{shape}</g> : shape}
-      {face && (
-        <g className="pb-boat__face" transform={`translate(${fx} ${fy})`}>
-          {face === "sunk" ? (
-            <path d="M-7.5 -3l3 3m0 -3l-3 3M4.5 -3l3 3m0 -3l-3 3" />
-          ) : face === "oops" ? (
-            <path d="M-8 -3.5l3.2 2.3l-3.2 2.3M8 -3.5l-3.2 2.3l3.2 2.3M-2.2 3.2q2.2 -1.6 4.4 0" />
-          ) : (
-            <>
-              <circle cx="-5.5" cy="-1.2" r="1.7" />
-              <circle cx="5.5" cy="-1.2" r="1.7" />
-              <path d="M-2.4 2q2.4 2.4 4.8 0" />
-            </>
-          )}
-          {face !== "sunk" && (
-            <>
-              <circle className="pb-boat__blush" cx="-9" cy="2.3" r="2" />
-              <circle className="pb-boat__blush" cx="9" cy="2.3" r="2" />
-            </>
-          )}
-        </g>
+    <svg className="pb-boat__art" viewBox={`0 0 ${W} 40`} preserveAspectRatio="none" aria-hidden="true">
+      {shape}
+      {face && <BoatFace face={face} x={mid} y={29} />}
+    </svg>
+  );
+}
+
+/** The little face, always upright: happy, ">_<" when it can't go there, "x x" once it sank. */
+function BoatFace({ face, x, y }) {
+  return (
+    <g className="pb-boat__face" transform={`translate(${x} ${y})`}>
+      {face === "sunk" ? (
+        <path d="M-7.5 -3l3 3m0 -3l-3 3M4.5 -3l3 3m0 -3l-3 3" />
+      ) : face === "oops" ? (
+        <path d="M-8 -3.5l3.2 2.3l-3.2 2.3M8 -3.5l-3.2 2.3l3.2 2.3M-2.2 3.2q2.2 -1.6 4.4 0" />
+      ) : (
+        <>
+          <circle cx="-5.5" cy="-1.2" r="1.7" />
+          <circle cx="5.5" cy="-1.2" r="1.7" />
+          <path d="M-2.4 2q2.4 2.4 4.8 0" />
+        </>
       )}
+      {face !== "sunk" && (
+        <>
+          <circle className="pb-boat__blush" cx="-9" cy="2.3" r="2" />
+          <circle className="pb-boat__blush" cx="9" cy="2.3" r="2" />
+        </>
+      )}
+    </g>
+  );
+}
+
+/**
+ * A boat standing up the pond, seen from above: a hull that fills its column, pointed at both ends,
+ * with the white sail lying flat on it, pointing to the bow, and the face in the middle.
+ */
+function StandingBoat({ len, face }) {
+  const H = len * 40;
+  const mid = H / 2;
+  const base = mid - 7;
+  const apex = Math.max(7, base - 22);
+  return (
+    <svg className="pb-boat__art" viewBox={`0 0 40 ${H}`} preserveAspectRatio="none" aria-hidden="true">
+      <path className="pb-boat__hull" d={`M20 1.5 L36.5 12 V${H - 12} L20 ${H - 1.5} L3.5 ${H - 12} V12 Z`} />
+      <path className="pb-boat__crease" d={`M3.5 12 L20 ${base} L36.5 12 M3.5 ${H - 12} L20 ${H - 9} L36.5 ${H - 12} M20 ${base} V${H - 9}`} />
+      <g className="pb-boat__sail">
+        <path className="pb-boat__sail-face" d={`M20 ${apex} L31 ${base} H9 Z`} />
+        <path className="pb-boat__sail-shade" d={`M20 ${apex} L31 ${base} H20 Z`} />
+        <path className="pb-boat__sail-line" d={`M20 ${apex} L31 ${base} H9 Z`} />
+      </g>
+      {face && <BoatFace face={face} x={20} y={mid + 5} />}
     </svg>
   );
 }

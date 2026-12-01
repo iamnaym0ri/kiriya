@@ -11,7 +11,7 @@ export default {
   title: "meet in the middle",
   Icon,
   blurb: "two words, one middle, say the same one",
-  how: ["you both type any word in secret, then both show", "now each types a word between those two: show again, and again", "say the same word to win. fewer rounds is better"],
+  how: ["you both type any word in secret, then both show", "now each types a word between those two: show again, and again", "say the same word to win. fewer steps is better"],
   /** The headline once it's over: steps, not points. */
   result(duo) {
     const result = duo.result;
@@ -22,7 +22,7 @@ export default {
     return `you met in ${n} ${n === 1 ? "step" : "steps"} ♡`;
   },
   /** The tile's label once played. */
-  chip: (stats) => (stats?.best != null ? `met in ${stats.best} ♡` : null),
+  chip: (stats) => (stats?.best != null ? `met in ${stats.best} ${stats.best === 1 ? "step" : "steps"} ♡` : null),
   // The result waits for the last 3-2-1 and the bloom (Game.jsx calls duo.reveal).
   holdsReveal: true,
   revealWithin: 7500,

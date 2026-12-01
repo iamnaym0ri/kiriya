@@ -718,6 +718,17 @@
   .sb--reveal .sb-dial {
     width: min(100cqw - 32px, 440px, (100cqh - 250px) * 1.8);
   }
+  /* writing our own card with the keyboard up: the ends preview it; the dial steps aside */
+  .sb:has(.sb-own) .sb-dial {
+    display: none;
+  }
+  .sb-own {
+    gap: 6px;
+  }
+  .sb-own .sb-field,
+  .sb-own .sb-small {
+    min-height: 44px;
+  }
   .sb-clue {
     padding: 6px 16px;
   }

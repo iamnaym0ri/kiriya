@@ -38,7 +38,7 @@ export function wordKey(text) {
 }
 
 /** Words that end like a plural but aren't one ("news" isn't many "new"). */
-const NOT_PLURAL = new Set(["news", "bus", "gas", "yes", "his", "this", "plus", "lens", "us", "is", "as"]);
+const NOT_PLURAL = new Set(["news", "bus", "gas", "yes", "his", "this", "plus", "lens", "us", "is", "as", "hers", "ours", "yours", "sometimes", "besides", "physics", "goods", "pants"]);
 
 /**
  * How `stem` is written as many: cat → cats, box → boxes, berry → berries, leaf → leaves,
@@ -47,10 +47,15 @@ const NOT_PLURAL = new Set(["news", "bus", "gas", "yes", "his", "this", "plus", 
  */
 function plurals(stem) {
   if ([...stem].length < 3) return [];
-  const out = [/(?:s|x|z|ch|sh)$/.test(stem) ? `${stem}es` : `${stem}s`];
+  // "es" after s, x, z, sh; after ch both (church → churches, stomach → stomachs).
+  const out = [/(?:s|x|z|sh)$/.test(stem) ? `${stem}es` : `${stem}s`];
+  if (stem.endsWith("ch")) out.push(`${stem}es`);
   if (/[^aeiou]o$/.test(stem) && stem.length >= 4) out.push(`${stem}es`);
   if (/[^aeiou]y$/.test(stem)) out.push(`${stem.slice(0, -1)}ies`);
-  if (/[^f]f$/.test(stem)) out.push(`${stem.slice(0, -1)}ves`);
+  // leaf, loaf, wolf, half, shelf, thief, scarf: not every -f (serf isn't "serves").
+  if (/(?:l|ea|oa|ie|ar)f$/.test(stem)) out.push(`${stem.slice(0, -1)}ves`);
+  // quiz → quizzes
+  if (/[aeiou]z$/.test(stem)) out.push(`${stem}zes`);
   if (stem.endsWith("ife")) out.push(`${stem.slice(0, -2)}ves`);
   return out;
 }
@@ -139,11 +144,11 @@ export default {
   notify({ state, by, names, what, done }) {
     const who = names?.[by] ?? "they";
     if (what === "start") return { title: `${who} wants to play meet in the middle ♡`, body: "type any word, then find your way to each other" };
-    if (what === "done") return { title: "meet in the middle", body: done?.won ? `you both said the same word! ♡ round ${done.score}` : "ten rounds of almost ♡ try again together?" };
+    if (what === "done") return { title: "meet in the middle", body: done?.won ? `you both said the same word! ♡ in ${done.score} ${done.score === 1 ? "step" : "steps"}` : "ten steps of almost ♡ try again together?" };
     const last = state.last;
     if (!last || last.by !== by) return null;
     if (last.what === "reveal") return { title: "meet in the middle ♡", body: `${who} picked a word too. see what you both said ♡` };
-    if (last.what === "pick" && state.round > 1) return { title: "meet in the middle ♡", body: `${who} picked a word ♡ what’s yours? (round ${state.round})` };
+    if (last.what === "pick" && state.round > 1) return { title: "meet in the middle ♡", body: `${who} picked a word ♡ what’s yours? (step ${state.round})` };
     return null;
   },
 };

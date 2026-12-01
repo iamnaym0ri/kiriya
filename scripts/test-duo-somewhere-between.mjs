@@ -70,7 +70,9 @@ test("clue and card changes: every refusal", () => {
   refused(() => play(state, "kiriya", { type: "clue", text: "x".repeat(CLUE_MAX + 1) }), /40 letters at most/);
   refused(() => play(state, "kiriya", { type: "clue", text: "73" }), /not numbers/);
   refused(() => play(state, "kiriya", { type: "clue", text: " 40 % " }), /not numbers/);
-  for (const text of ["50!", "~50", "#50", "50 ♡", "½", "…", "🍫"]) refused(() => play(state, "kiriya", { type: "clue", text }), /not numbers/);
+  for (const text of ["50!", "~50", "#50", "50 ♡", "½"]) refused(() => play(state, "kiriya", { type: "clue", text }), /not numbers/);
+  // An emoji clue is a fine clue.
+  for (const text of ["🥵", "😴💤", "🍝", "❤️", "★"]) assert.equal(play(state, "kiriya", { type: "clue", text }).state.clue, text);
   // Exactly 40 letters is fine, and iOS's "…" counts as the one letter it was typed as.
   assert.equal(play(state, "kiriya", { type: "clue", text: "x".repeat(CLUE_MAX) }).state.clue.length, CLUE_MAX);
   assert.equal(play(state, "kiriya", { type: "clue", text: `${"y".repeat(CLUE_MAX - 1)}…` }).state.clue, `${"y".repeat(CLUE_MAX - 1)}…`);

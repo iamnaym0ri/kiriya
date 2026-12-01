@@ -36,6 +36,13 @@ test("same word: case, spaces, dashes, accents, a/the and simple plurals don't m
     ["fly", "flies"],
     ["hero", "heroes"],
     ["We’ll", "we'll"],
+    ["church", "churches"],
+    ["stomach", "stomachs"],
+    ["monarch", "monarchs"],
+    ["epoch", "epochs"],
+    ["thief", "thieves"],
+    ["scarf", "scarves"],
+    ["quiz", "quizzes"],
   ])
     assert.ok(sameWord(a, b), `${a} = ${b}`);
   // Things that only look like plurals (QC round 3): none of these are the same word.
@@ -63,6 +70,13 @@ test("same word: case, spaces, dashes, accents, a/the and simple plurals don't m
     ["plus", "plu"],
     ["lens", "len"],
     ["cliff", "clives"],
+    ["her", "hers"],
+    ["our", "ours"],
+    ["your", "yours"],
+    ["sometime", "sometimes"],
+    ["beside", "besides"],
+    ["physic", "physics"],
+    ["serf", "serves"],
   ])
     assert.ok(!sameWord(a, b), `${a} ≠ ${b}`);
   assert.equal(tidyWord("  Big   HUG "), "big hug");
@@ -101,7 +115,7 @@ test("notifications: the second word of a round always; a first word from round 
   state = pick(state, "admin", "cheese").state;
   assert.match(say(state, "admin").body, /Josh picked a word too. see what you both said/);
   state = pick(state, "admin", "crater").state;
-  assert.match(say(state, "admin").body, /Josh picked a word ♡ what’s yours\? \(round 2\)/);
+  assert.match(say(state, "admin").body, /Josh picked a word ♡ what’s yours\? \(step 2\)/);
   state = play(state, "admin", { type: "unpick", round: 2 }).state;
   assert.equal(say(state, "admin"), null);
   assert.equal(say(state, "kiriya"), null, "never speaks for someone else's move");
@@ -159,7 +173,7 @@ test("a whole match: meeting in round 3 scores 3; ten rounds without is so close
   assert.deepEqual(done, { won: true, score: 3, word: "honey" });
   assert.equal(state.chain.length, 3);
   assert.deepEqual(rules.turn(state), [], "nobody's move once you've met");
-  assert.match(rules.notify({ state, by: "admin", to: "kiriya", names: {}, what: "done", done }).body, /same word! ♡ round 3/);
+  assert.match(rules.notify({ state, by: "admin", to: "kiriya", names: {}, what: "done", done }).body, /same word! ♡ in 3 steps/);
 
   state = fresh();
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
@@ -171,7 +185,7 @@ test("a whole match: meeting in round 3 scores 3; ten rounds without is so close
   }
   assert.deepEqual(done, { won: false, score: MAX_ROUNDS });
   assert.equal(state.chain.length, MAX_ROUNDS);
-  assert.match(rules.notify({ state, by: "admin", to: "kiriya", names: {}, what: "done", done }).body, /ten rounds of almost/);
+  assert.match(rules.notify({ state, by: "admin", to: "kiriya", names: {}, what: "done", done }).body, /ten steps of almost/);
 });
 
 for (const name of ["DATABASE_URL", "kData_DATABASE_URL", "BLOB_READ_WRITE_TOKEN", "QSTASH_TOKEN", "VAPID_PUBLIC_KEY", "VITE_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CRON_SECRET", "OPENAI_API_KEY", "APNS_KEY", "ABLY_API_KEY", "GIPHY_API_KEY"])

@@ -4,7 +4,7 @@ import { haptic } from "../../../../../lib/native.js";
 import { useDuoSignal } from "../../useDuo.js";
 import { reducedMotion, useSeen, wait } from "../_tables/seen.js";
 import { useBox } from "../_tables/useBox.js";
-import { Pond, Splash, cellBox } from "./Pond.jsx";
+import { PaperBoat, Pond, Splash, cellBox } from "./Pond.jsx";
 
 // Throwing pebbles. Their pond is big on your turn: tap a square to aim (slide to move the ring),
 // tap it again or press "throw". The pebble arcs over, then splash, bonk, or a boat goes down with
@@ -21,9 +21,9 @@ const MINI_MAX = 116;
 function layout(width, height) {
   const big = Math.max(120, Math.min(width - 28, height - HEAD - GAP * 2 - DOCK_MIN - 8));
   const x = (width - big) / 2;
-  const mini = Math.max(64, Math.min(MINI_MAX, height - HEAD - 4 - big - GAP - 2 - 16));
-  // Centre the whole thing (title, pond, dock) in whatever height is left.
-  const used = HEAD + 4 + big + GAP + 2 + mini + 12;
+  const mini = Math.max(64, Math.min(MINI_MAX, height - HEAD - 4 - big - GAP - 2 - 30));
+  // Centre the whole thing (title, pond, dock and the little pond's label under it) in the height left.
+  const used = HEAD + 4 + big + GAP + 2 + mini + 26;
   const lift = Math.max(0, Math.floor((height - used) / 2));
   const top = lift + HEAD + 4;
   const dockTop = top + big + GAP + 2;
@@ -36,7 +36,9 @@ function FleetLine({ fleet, sunk, label, owner }) {
   return (
     <span className="pb-fleet" data-owner={owner} aria-label={`${label}: ${left} of ${fleet.length} boats afloat`}>
       {fleet.map((len, i) => (
-        <span key={i} className="pb-fleet__boat" data-down={down.has(i) || undefined} style={{ "--len": len }} />
+        <span key={i} className="pb-fleet__boat" data-down={down.has(i) || undefined} style={{ "--len": len }}>
+          <PaperBoat len={len} face={null} />
+        </span>
       ))}
     </span>
   );
@@ -74,6 +76,14 @@ export default function Battle({ duo, view }) {
   const seenTheirs = useSeen("paper-boats", matchId, "theirs", Math.max(0, theirShots.length - 1));
   const unseen = theirShots.length > seenTheirs.value;
   const [focus, setFocusState] = useState(() => (done ? "theirs" : unseen ? "mine" : myTurn ? "theirs" : "mine"));
+  // Over before it opened and nothing to replay here (their last pebble was already seen): the
+  // result needn't wait for anything.
+  const unseenAtOpen = useRef(unseen);
+  useEffect(() => {
+    if (!done || duoRef.current.revealed !== false) return;
+    const replaying = unseenAtOpen.current && duoRef.current.result?.winner === them && !duoRef.current.result?.ended;
+    if (!replaying) duoRef.current.reveal?.(null);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const focusRef = useRef(focus);
   const setFocus = useCallback((value) => {
     focusRef.current = value;
@@ -351,7 +361,6 @@ export default function Battle({ duo, view }) {
         <button ref={throwButton} type="button" className="duo-button duo-button--big pb__button--go" onClick={() => setFocus("theirs")}>
           to their pond ›
         </button>
-        <span className="pb__hint">your throw ♡</span>
       </div>
     );
   } else {

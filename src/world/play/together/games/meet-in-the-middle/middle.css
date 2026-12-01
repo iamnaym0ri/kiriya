@@ -5,7 +5,9 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* prompt, chain and word sit together in the middle; a long chain fills the room and scrolls */
+  grid-template-rows: auto minmax(0, auto) auto;
+  align-content: center;
   height: 100%;
   min-height: 0;
   padding: 8px 16px 10px;
@@ -13,7 +15,7 @@
   color: var(--theme-ink, #54385f);
 }
 .mim[data-over] {
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, auto) auto;
 }
 
 /* While a round's 3-2-1 plays, the headline above (already the next round's) steps aside. */
@@ -64,7 +66,8 @@
 /* ---------- the chain ---------- */
 .mim-scroll {
   position: relative;
-  min-height: 0;
+  /* room for a round's 3-2-1 and the two words flying in, even before there's a chain */
+  min-height: min(240px, 45cqh);
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;

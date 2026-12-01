@@ -20,7 +20,8 @@
 .pb--place {
   display: grid;
   grid-template-rows: auto auto auto auto;
-  align-content: center;
+  /* right under the headline; any spare room goes below */
+  align-content: start;
   justify-items: center;
   gap: 12px;
   padding: 6px 14px 10px;
@@ -584,9 +585,10 @@
   background: rgb(255 255 255 / 0.25);
 }
 .pb__mini-label {
+  /* under the little pond, not over its bottom row */
   position: absolute;
   left: 50%;
-  bottom: -9px;
+  bottom: -23px;
   translate: -50% 0;
   padding: 2px 8px;
   border-radius: 99px;
@@ -647,24 +649,18 @@
   flex: none;
 }
 .pb-fleet__boat {
-  position: relative;
-  width: calc(var(--len) * 8px + 4px);
-  height: 10px;
-  background: var(--owner);
-  clip-path: polygon(0 50%, 22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%);
-  clip-path: polygon(0 50%, 5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%);
-  transition: opacity 300ms ease, transform 300ms ease;
+  display: grid;
+  width: calc(var(--len) * 12px);
+  height: 12px;
+  transition: opacity 300ms ease, transform 300ms ease, filter 300ms ease;
 }
-.pb-fleet__boat::after {
-  content: "";
-  position: absolute;
-  inset: 2px 4px;
-  background: color-mix(in srgb, var(--owner-soft) 70%, #fff);
-  clip-path: inherit;
+.pb-fleet__boat .pb-boat__art {
+  filter: none;
 }
 .pb-fleet__boat[data-down] {
-  opacity: 0.28;
-  transform: translateY(2px) scale(0.92);
+  opacity: 0.35;
+  filter: grayscale(0.6);
+  transform: translateY(2px) rotate(-6deg) scale(0.9);
 }
 
 /* VoiceOver and keyboard squares over their pond: invisible to fingers (they use the pond) */

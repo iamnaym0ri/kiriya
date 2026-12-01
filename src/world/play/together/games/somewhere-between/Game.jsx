@@ -40,7 +40,7 @@ function Progress({ view, popping, round }) {
         {Array.from({ length: view.rounds }, (_, i) => {
           const entry = view.history[i];
           return (
-            <span key={i} className="sb-dot" data-state={entry ? (popping === i ? "pop" : "done") : i === done ? "now" : "later"} data-points={entry?.points}>
+            <span key={i} className="sb-dot" data-state={entry ? (popping === i ? "pop" : "done") : i === round - 1 ? "now" : "later"} data-points={entry?.points}>
               {entry && popping !== i ? entry.points : ""}
             </span>
           );
@@ -398,6 +398,11 @@ function Screens({ duo }) {
       setReplay(false);
     }
   }, [count]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Over, and this phone already showed the last round: nothing to wait for, the result shows now.
+  useEffect(() => {
+    if (duo.done && reveal == null && duo.revealed === false) duo.reveal?.(null);
+  }, [duo.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!view) return null;
   if (reveal != null && view.history[reveal]) {

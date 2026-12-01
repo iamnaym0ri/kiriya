@@ -39,7 +39,7 @@ function Chain({ chain, me, them, names, hide, max, endRef }) {
           );
         }
         return (
-          <li key={i} className="mim-row" style={{ "--squeeze": squeeze }} data-tight={squeeze > 0.55 || undefined} aria-label={`round ${i + 1}: you said ${pair[me]}, ${names[them]} said ${pair[them]}`}>
+          <li key={i} className="mim-row" style={{ "--squeeze": squeeze }} data-tight={squeeze > 0.55 || undefined} aria-label={`step ${i + 1}: you said ${pair[me]}, ${names[them]} said ${pair[them]}`}>
             <span className="mim-word" data-owner={me}>
               {pair[me]}
             </span>
@@ -167,6 +167,11 @@ export default function Game({ duo }) {
       document.activeElement?.blur?.();
     }
   }, [chain.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Over, and this phone already showed the last 3-2-1: nothing to wait for, the result shows now.
+  useEffect(() => {
+    if (over && revealing == null && duo.revealed === false) duo.reveal?.(null);
+  }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "josh has picked": a little pop and a tap, once per round.
   const picked = useRef(theyPicked);
@@ -302,7 +307,7 @@ export default function Game({ duo }) {
       {!over && (
         <header className="mim-head">
           <span className="mim-round">
-            round {pair ? revealing + 1 : view.round} <i>of {view.max ?? MAX_ROUNDS}</i>
+            step {pair ? revealing + 1 : view.round} <i>of {view.max ?? MAX_ROUNDS}</i>
           </span>
           {/* While a round shows, its words stay a surprise until the 3-2-1 is done. */}
           <p className="mim-prompt">

@@ -38,6 +38,8 @@ export default function Placement({ duo, view }) {
   const [hop, setHop] = useState(0);
   const pond = useRef(null);
   const gesture = useRef(null);
+  const duoRef = useRef(duo);
+  duoRef.current = duo;
   const theyReady = view.ready[duo.them];
 
   useEffect(() => saveDraft(matchId, boats), [matchId, boats]);
@@ -143,9 +145,18 @@ export default function Placement({ duo, view }) {
   const ready = async () => {
     const problem = fleetProblem(boats, fleet, size);
     if (problem) return duo.showError(problem);
-    // Both pressing "ready" at once: the second meets a newer board. Try once more, quietly.
+    // Both pressing "ready" at once: the second meets a newer board (a 409 brings it back) and tries
+    // once more. A slow try that timed out may have landed: then the board isn't replaced yet (the
+    // frame is fetching it), so no second try and no "the board changed" for nothing.
     const move = { type: "ready", boats };
-    const next = (await duo.move(move, { quiet: true })) ?? (await duo.move(move));
+    const before = duoRef.current.match;
+    let next = await duo.move(move, { quiet: true });
+    if (!next) {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      const now = duoRef.current;
+      const fresh = now.match && now.match !== before;
+      if (fresh && !now.view?.ready?.[now.me]) next = await duo.move(move);
+    }
     if (next) {
       saveDraft(matchId, null);
       haptic("success");
