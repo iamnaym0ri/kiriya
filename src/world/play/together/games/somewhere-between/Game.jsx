@@ -130,7 +130,7 @@ function ClueWriter({ duo, view }) {
           value={text}
           maxLength={CLUE_MAX}
           onChange={(event) => setText(event.target.value)}
-          placeholder="something that sits right there…"
+          placeholder="a little clue…"
           aria-label="your clue"
           autoCapitalize="none"
           autoComplete="off"
@@ -162,19 +162,14 @@ function Round({ duo, view }) {
   const colors = colorsFor(view.round);
   const [needle, setNeedle] = useState(50);
   const [ghost, setGhost] = useState(null);
-  const sent = useRef(0);
-  useEffect(() => setNeedle(50), [view.round]);
-  useEffect(() => setGhost(null), [view.round, view.phase]);
+  useEffect(() => setGhost(null), [view.phase]);
 
   // Live: the guesser's needle, on the clue-giver's dial.
   useDuoSignal(duo, "dial", (value) => giving && view.phase === "guess" && Number.isFinite(value) && setGhost(Math.max(0, Math.min(100, value))));
   const move = (value) => {
     setNeedle(value);
-    const now = Date.now();
-    if (duo.here && now - sent.current > 70) {
-      sent.current = now;
-      duo.signal("dial", value);
-    }
+    // useDuo sends at most ~10 a second, the newest value winning.
+    if (duo.here) duo.signal("dial", value);
   };
   const lock = async () => {
     duo.signal("dial", needle);
@@ -219,22 +214,24 @@ function Round({ duo, view }) {
   return (
     <div className="sb" data-phase={view.phase} data-giving={giving || undefined}>
       <Progress view={view} />
-      <div className="sb-top">{top}</div>
-      <div className="sb-dialbox">
-        <Dial
-          colors={colors}
-          target={giving ? view.target : null}
-          value={guessing ? needle : null}
-          ghost={giving ? ghost : null}
-          ghostOwner={them}
-          owner={me}
-          interactive={guessing && !duo.pending}
-          onChange={move}
-          label={guessing ? `the needle, between ${view.card.left} and ${view.card.right}` : `${view.card.left} to ${view.card.right}`}
-        />
-        <Ends card={view.card} />
+      <div className="sb-stage">
+        <div className="sb-top">{top}</div>
+        <div className="sb-dialbox">
+          <Dial
+            colors={colors}
+            target={giving ? view.target : null}
+            value={guessing ? needle : null}
+            ghost={giving ? ghost : null}
+            ghostOwner={them}
+            owner={me}
+            interactive={guessing && !duo.pending}
+            onChange={move}
+            label={guessing ? `the needle, between ${view.card.left} and ${view.card.right}` : `${view.card.left} to ${view.card.right}`}
+          />
+          <Ends card={view.card} />
+        </div>
+        <div className="sb-bottom">{bottom}</div>
       </div>
-      <div className="sb-bottom">{bottom}</div>
     </div>
   );
 }
@@ -261,25 +258,27 @@ function Reveal({ duo, view, index, onNext, nextLabel }) {
   return (
     <div className="sb sb--reveal" data-points={entry.points}>
       <Progress view={view} popping={popped ? null : index} />
-      <div className="sb-top">
-        <ClueBubble clue={entry.clue} from={who(entry.giver)} owner={entry.giver} />
-      </div>
-      <div className="sb-dialbox">
-        <Dial colors={colorsFor(entry.round)} target={entry.target} value={entry.guess} owner={guesser} swing={`${index}`} label={`${entry.card.left} to ${entry.card.right}: the guess and the target`} />
-        <Ends card={entry.card} />
-      </div>
-      <div className="sb-bottom sb-result">
-        <div className="sb-result__slot" aria-live="polite">
-          {popped && (
-            <span className="sb-pop" data-points={entry.points}>
-              <strong>+{entry.points}</strong>
-              <span>{VERDICT[entry.points]}</span>
-            </span>
-          )}
+      <div className="sb-stage">
+        <div className="sb-top">
+          <ClueBubble clue={entry.clue} from={who(entry.giver)} owner={entry.giver} />
         </div>
-        <button type="button" className="duo-button duo-button--big sb-next" data-shown={popped || undefined} onClick={onNext}>
-          {nextLabel}
-        </button>
+        <div className="sb-dialbox">
+          <Dial colors={colorsFor(entry.round)} target={entry.target} value={entry.guess} owner={guesser} swing={`${index}`} label={`${entry.card.left} to ${entry.card.right}: the guess and the target`} />
+          <Ends card={entry.card} />
+        </div>
+        <div className="sb-bottom sb-result">
+          <div className="sb-result__slot" aria-live="polite">
+            {popped && (
+              <span className="sb-pop" data-points={entry.points}>
+                <strong>+{entry.points}</strong>
+                <span>{VERDICT[entry.points]}</span>
+              </span>
+            )}
+          </div>
+          <button type="button" className="duo-button duo-button--big sb-next" data-shown={popped || undefined} onClick={onNext}>
+            {nextLabel}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -326,7 +325,40 @@ function Summary({ duo, view, onReplay }) {
   );
 }
 
+/** VoiceOver hears what the other one just did (a clue arriving, their guess landing). */
+function useAnnouncement(duo) {
+  const view = duo.view;
+  const [said, setSaid] = useState("");
+  const last = useRef(view?.moves ?? 0);
+  useEffect(() => {
+    const moves = view?.moves ?? 0;
+    if (moves === last.current) return;
+    last.current = moves;
+    const move = view?.last;
+    if (!move || move.by === duo.me) return;
+    const name = duo.names[move.by] ?? "they";
+    if (move.what === "clue") setSaid(`${name}’s clue: ${view.clue}. between ${view.card.left} and ${view.card.right}`);
+    else if (move.what === "guess") {
+      const entry = view.history.at(-1);
+      if (entry) setSaid(`${name} locked in: ${entry.points} points. ${view.score} together`);
+    } else if (move.what === "swap" || move.what === "card") setSaid(`${name} picked another card: ${view.card.left} to ${view.card.right}`);
+  }, [view?.moves]); // eslint-disable-line react-hooks/exhaustive-deps
+  return said;
+}
+
 export default function Game({ duo }) {
+  const said = useAnnouncement(duo);
+  return (
+    <>
+      <Screens duo={duo} />
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
+    </>
+  );
+}
+
+function Screens({ duo }) {
   const view = duo.view;
   const matchId = duo.match?.id;
   const count = view?.history?.length ?? 0;

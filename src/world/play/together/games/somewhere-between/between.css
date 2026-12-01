@@ -8,16 +8,38 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  align-items: center;
+  grid-template-rows: auto minmax(0, 1fr);
   justify-items: center;
-  gap: 14px;
+  gap: 6px;
   height: 100%;
   min-height: 0;
   padding: 8px 16px 12px;
   box-sizing: border-box;
   color: var(--theme-ink, #54385f);
   overflow: hidden;
+}
+
+/* the round itself, centred under the dots */
+.sb-stage {
+  /* always the flexible row, even when the dots above are hidden (keyboard up) */
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 0;
+}
+.sb-progress {
+  grid-row: 1;
+}
+.sb-bottom,
+.sb-write,
+.sb-own,
+.sb-lock,
+.sb-result {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* ---------- rounds and the shared score ---------- */
@@ -89,7 +111,6 @@
   display: grid;
   justify-items: center;
   width: 100%;
-  min-height: 0;
 }
 .sb-clue {
   position: relative;
@@ -186,7 +207,6 @@
   align-content: center;
   gap: 4px;
   width: 100%;
-  min-height: 0;
 }
 .sb-dial {
   /* as wide as fits, and never taller than the room the rest leaves */
@@ -659,8 +679,11 @@
 /* a short board (the keyboard is up): keep the dial, its ends and the field; drop the extras */
 @container (max-height: 440px) {
   .sb {
-    gap: 6px;
+    gap: 0;
     padding-block: 4px 6px;
+  }
+  .sb-stage {
+    gap: 6px;
   }
   .sb-progress,
   .sb[data-phase="clue"][data-giving] .sb-top,
@@ -668,7 +691,7 @@
     display: none;
   }
   .sb-dial {
-    width: min(100cqw - 32px, 440px, (100cqh - 140px) * 1.8);
+    width: min(100cqw - 32px, 440px, (100cqh - 108px) * 1.8);
     min-width: 140px;
   }
   .sb[data-phase="guess"] .sb-dial,

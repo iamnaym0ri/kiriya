@@ -82,6 +82,7 @@ export default function Battle({ duo, view }) {
   const [fresh, setFresh] = useState(() => new Set());
   const [toast, setToast] = useState(null);
   const [theirAim, setTheirAim] = useState(null);
+  const [said, setSaid] = useState("");
   const gesture = useRef(null);
 
   const addFx = useCallback((pond, at, kind) => {
@@ -115,6 +116,8 @@ export default function Battle({ duo, view }) {
     const shot = theirShots[lastTheirs - 1];
     seenTheirs.mark(lastTheirs);
     setTheirAim(null);
+    const where = `row ${Math.floor(shot.at / size) + 1}, column ${(shot.at % size) + 1}`;
+    setSaid(`${themName}’s pebble, ${where}: ${shot.sunk != null ? `sank your ${fleet[shot.sunk]}-boat` : shot.hit ? "hit your boat" : "splash"}`);
     (async () => {
       setHeld(shot.at);
       if (focusRef.current !== "mine") {
@@ -251,6 +254,11 @@ export default function Battle({ duo, view }) {
     ? theirBoats.map((entry) => ({ ...entry, sunk: sunkTheirs.has(entry.i), reveal: !sunkTheirs.has(entry.i) }))
     : [...sunkTheirs.values()].filter((boat) => boat.i !== flyingBoat).map((boat) => ({ boat, len: boat.len, i: boat.i, sunk: true }));
   const theirMarks = myShots.map((shot) => ({ ...shot, fresh: false }));
+  /** Which of their sunk boats covers a square (for the square's spoken label). */
+  function boatIndexAt(at) {
+    for (const boat of sunkTheirs.values()) if (boatCells(boat, boat.len, size)?.includes(at)) return boat.i;
+    return -1;
+  }
   const sunkMine = new Set(sunk[me].map((boat) => boat.i));
   const heldBoat = held == null ? -1 : (view.mine?.boats ?? []).findIndex((boat, i) => boatCells(boat, fleet[i], size)?.includes(held));
   const myShown = (view.mine?.boats ?? []).map((boat, i) => ({ boat, len: fleet[i], i, sunk: sunkMine.has(i) && i !== heldBoat }));
@@ -352,6 +360,26 @@ export default function Battle({ duo, view }) {
         onPointerCancel={() => (gesture.current = null)}
       >
         {aim != null && focus === "theirs" && <span className="pb-aim" data-spent={aimSpent || undefined} data-owner={me} style={cellBox(aim, size)} aria-hidden="true" />}
+        {/* VoiceOver and keyboards: one button per square (fingers use the pond itself). */}
+        {focus === "theirs" && (
+          <div className="pb-cells" style={{ "--n": size }}>
+            {Array.from({ length: size * size }, (_, at) => {
+              const shot = myShots.find((s) => s.at === at);
+              const state = shot ? (shot.sunk != null || sunkTheirs.has(boatIndexAt(at)) ? "sunk boat" : shot.hit ? "hit" : "splash") : "water";
+              return (
+                <button
+                  key={at}
+                  type="button"
+                  className="pb-cell"
+                  tabIndex={myTurn && !shot ? 0 : -1}
+                  aria-label={`row ${Math.floor(at / size) + 1}, column ${(at % size) + 1}, ${state}`}
+                  aria-disabled={!myTurn || Boolean(shot) || undefined}
+                  onClick={() => myTurn && !shot && throwAt(at)}
+                />
+              );
+            })}
+          </div>
+        )}
         {fx.filter((item) => item.pond === "theirs").map((item) => (
           <Splash key={item.id} at={item.at} size={size} kind={item.kind} />
         ))}
@@ -399,6 +427,9 @@ export default function Battle({ duo, view }) {
         </span>
       )}
       <span ref={pebble} className="pb-pebble" aria-hidden="true" />
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
     </div>
   );
 }
