@@ -6,4 +6,4 @@
 //   supabase: SUPABASE_DATABASE_URL (transaction pooler, port 6543) for the app and the worker,
 //             SUPABASE_MIGRATE_URL (session pooler, port 5432) for migrations during the build
 // scripts/relocate.mjs copies the data and flips this line; pushing it is the switch-over.
-export const PRIMARY_DATABASE = "neon";
+export const PRIMARY_DATABASE = "supabase";
