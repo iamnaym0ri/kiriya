@@ -2,6 +2,8 @@
 // or `.env.local` in development). Development gets safe stand-ins so the app runs with zero setup;
 // production refuses to authenticate anyone if a required secret is missing.
 
+import { PRIMARY_DATABASE } from "./db/primary.js";
+
 // If a client bundle ever imports server code, this marker lands in it and the leak check fails the build.
 globalThis.__kiriyaServerOnly = "KIRIYA_SERVER_ONLY";
 
@@ -12,13 +14,25 @@ function optional(name, fallback = undefined) {
   return value === undefined || value === "" ? fallback : value;
 }
 
+/** The variable that holds production's database address, by the switch (for error messages). */
+export const databaseVariable = () => (PRIMARY_DATABASE === "supabase" ? "SUPABASE_DATABASE_URL" : "DATABASE_URL (or kData_DATABASE_URL)");
+
+/** The address of one of production's databases ("neon" or "supabase"); undefined if not set here. */
+export function databaseUrlFor(which) {
+  return which === "supabase" ? optional("SUPABASE_DATABASE_URL") : optional("DATABASE_URL", optional("kData_DATABASE_URL"));
+}
+
 export const env = {
   isProd,
   siteUrl: optional("SITE_URL", isProd ? "https://kiriya.love" : "http://localhost:5173"),
   timeZone: optional("KIRIYA_TZ", "Asia/Singapore"),
 
-  // The existing kiriyaa integration uses the kData prefix. Keep explicit overrides first.
-  databaseUrl: optional("DATABASE_URL", optional("kData_DATABASE_URL")),
+  // Production's database (server/db/primary.js says which). Neon: the kiriyaa integration's kData
+  // prefix, explicit DATABASE_URL first. Supabase: its own variable, so it can be set up ahead of time.
+  // Development (none set) uses PGlite.
+  databaseUrl: databaseUrlFor(PRIMARY_DATABASE),
+  // Where migrations run (Supabase's session pooler; Neon migrates over the app's own address).
+  migrateUrl: PRIMARY_DATABASE === "supabase" ? optional("SUPABASE_MIGRATE_URL", optional("DATABASE_MIGRATE_URL", databaseUrlFor("supabase"))) : optional("DATABASE_MIGRATE_URL", databaseUrlFor("neon")),
 
   sessionSecret: optional("SESSION_SECRET", isProd ? undefined : "dev-only-session-secret-change-me-0123456789"),
   kiriyaPassphraseHash: optional("KIRIYA_PASSPHRASE_HASH"),

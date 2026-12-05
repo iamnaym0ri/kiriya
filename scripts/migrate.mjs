@@ -1,14 +1,13 @@
 // Applies database migrations. On Vercel this runs before every build (see vercel.json);
 // locally, PGlite migrates itself on first use, so this is only needed against a real DATABASE_URL.
 import { isNeonUrl, migrationsFolder, postgresDb } from "../server/db/client.js";
-import { env } from "../server/env.js";
+import { databaseVariable, env } from "../server/env.js";
 
 const url = env.databaseUrl;
 if (!url) {
   if (env.isProd) {
-    console.error(
-      "Database connection missing: set DATABASE_URL or connect kiriyaa with kData_DATABASE_URL.",
-    );
+    // The build stops here, so the deployment already live keeps serving (safe if a variable was forgotten).
+    console.error(`Database connection missing: set ${databaseVariable()} in this project's environment variables.`);
     process.exit(1);
   }
   console.log(
@@ -17,9 +16,9 @@ if (!url) {
   process.exit(0);
 }
 
-// Supabase (plain Postgres) migrates over a direct/session connection when DATABASE_MIGRATE_URL is
-// set (the transaction pooler can't hold the migrator's session); Neon still migrates over HTTP.
-const migrateUrl = process.env.DATABASE_MIGRATE_URL || url;
+// Supabase migrates over its session pooler (SUPABASE_MIGRATE_URL; the transaction pooler can't hold
+// the migrator's session); Neon migrates over HTTP (server/env.js migrateUrl).
+const migrateUrl = env.migrateUrl || url;
 try {
   if (isNeonUrl(migrateUrl)) {
     const { neon } = await import("@neondatabase/serverless");

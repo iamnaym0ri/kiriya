@@ -3,9 +3,17 @@
 // Configuration: see worker/config.js and docs/refactor/EVENTS-API.md "Running the worker".
 import { createServer } from "node:http";
 import { getDb } from "../server/db/client.js";
+import { databaseVariable, env } from "../server/env.js";
 import { checkRegistry } from "../server/lib/events/registry.js";
 import { describe, workerConfig } from "./config.js";
 import { VERSION, tick } from "./tick.js";
+
+// Deployed (Railway), a missing address must stop the worker, never fall back to a local database:
+// the deployment then fails its health check and Railway keeps the previous one running.
+if (!env.databaseUrl && (env.isProd || process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID)) {
+  console.error(`[events-worker] no database address: set ${databaseVariable()} in the worker's variables`);
+  process.exit(1);
+}
 
 const config = workerConfig();
 const problems = checkRegistry();

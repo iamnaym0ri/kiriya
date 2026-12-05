@@ -15,6 +15,7 @@ import { rows } from "./repository.js";
 import { sourceHttp } from "./http.js";
 import { blobOps } from "./storage.js";
 import { continuationBase } from "./orchestrate.js";
+import { PRIMARY_DATABASE } from "../db/primary.js";
 
 export const DIAGNOSTIC_CHECKS = ["database", "blob", "openai", "youtube", "tumblr", "bluesky"];
 const fingerprint = (value) => createHash("sha256").update(String(value)).digest("hex").slice(0, 10);
@@ -38,8 +39,13 @@ export function databaseTargets(environment = process.env) {
   const explicit = environment.DATABASE_URL ? parseDb(environment.DATABASE_URL) : null;
   const managed = environment.kData_DATABASE_URL ? parseDb(environment.kData_DATABASE_URL) : null;
   const normalize = (host) => host.replace(/-pooler(?=\.)/, "");
+  const supabase = environment.SUPABASE_DATABASE_URL ? parseDb(environment.SUPABASE_DATABASE_URL) : null;
+  if (PRIMARY_DATABASE === "supabase") {
+    return { effective: supabase ? "SUPABASE_DATABASE_URL" : "none", supabasePresent: Boolean(supabase), effectiveHostFingerprint: fingerprint(supabase?.host ?? "none") };
+  }
   return {
     effective: explicit ? "DATABASE_URL" : managed ? "kData_DATABASE_URL" : "none",
+    supabasePresent: Boolean(supabase),
     explicitPresent: Boolean(environment.DATABASE_URL),
     explicitParseable: Boolean(explicit),
     managedPresent: Boolean(environment.kData_DATABASE_URL),

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { env } from "../env.js";
+import { databaseVariable, env } from "../env.js";
 import * as schema from "./schema.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +35,7 @@ async function connect() {
     return { db: (await postgresDb(env.databaseUrl)).db, driver: "postgres" };
   }
 
-  if (env.isProd) throw new Error("DATABASE_URL is required in production");
+  if (env.isProd) throw new Error(`${databaseVariable()} is required in production`);
 
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");

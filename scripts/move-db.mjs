@@ -5,9 +5,12 @@
 //      comes across as-is), tables that others point at first;
 //   4. moves serial counters past the copied ids;
 //   5. checks every table's row count matches, and says so.
+// With --freeze the source turns read-only just before the copy (and back if the copy fails), so
+// nothing the live app writes there afterwards can be left behind: such a write fails instead.
+// --unfreeze only makes the source writable again (the way back).
 // Connection strings come from a local file that never enters the repo or the chat
 // (default ~/.kiriya-db-move.env: FROM_URL=… and TO_URL=…), and are never printed.
-//   node scripts/move-db.mjs [--env <file>] [--force] [--dry]
+//   node scripts/move-db.mjs [--env <file>] [--force] [--dry] [--freeze] [--unfreeze]
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import postgres from "postgres";
@@ -42,7 +45,22 @@ const from = open(FROM);
 const to = open(TO);
 const say = (line) => console.log(line);
 
+// Read-only by default for every new session on that database; sessions already open keep the old
+// default, so they're ended (only the app's own role: it reconnects, read-only). The change itself
+// runs in an explicitly read-write transaction so it can also be undone while frozen.
+async function setFrozen(sql, on) {
+  const [{ name }] = await sql`select current_database() as name`;
+  await sql.begin("read write", (tx) => tx.unsafe(`alter database "${name.replace(/"/g, '""')}" ${on ? "set default_transaction_read_only = on" : "reset default_transaction_read_only"}`));
+  if (on) await sql`select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and usename = current_user`.catch(() => {});
+}
+let frozen = false;
+
 try {
+  if (flag("--unfreeze")) {
+    await setFrozen(from, false);
+    say(`✓ ${host(FROM)} is writable again`);
+    process.exit(0);
+  }
   say(`from ${host(FROM)} → to ${host(TO)}`);
   // 1. Tables on the target.
   await migrate(drizzle({ client: to }), { migrationsFolder });
@@ -79,6 +97,11 @@ try {
     for (const table of order) say(`  ${table}: ${await count(from, table)} rows to copy`);
     say("dry run: nothing copied");
   } else {
+    if (flag("--freeze")) {
+      await setFrozen(from, true);
+      frozen = true;
+      say("✓ source read-only from now on (a write there would fail, not go missing)");
+    }
     // 3. Copy, table by table, in batches: each batch leaves as JSON and is rebuilt on the other side
     //    by Postgres itself (json_populate_recordset), so every type (jsonb, timestamps, uuids,
     //    arrays) arrives exactly, and it works through any connection pooler (no COPY needed).
@@ -125,6 +148,13 @@ try {
   // Messages from the databases can carry addresses; keep to the kind and code, plus our own words.
   console.error(`✗ ${error.code ? `${error.code} ` : ""}${String(error.message).replace(/postgres(ql)?:\/\/\S+/g, "postgres://…")}`);
   process.exitCode = 1;
+  if (frozen) {
+    // The move didn't happen: the source goes back to serving the app as before.
+    await setFrozen(from, false).then(
+      () => console.error("  the source is writable again"),
+      () => console.error("  ✗ couldn't make the source writable again: run node scripts/move-db.mjs --unfreeze"),
+    );
+  }
 } finally {
   await Promise.allSettled([from.end({ timeout: 5 }), to.end({ timeout: 5 })]);
 }

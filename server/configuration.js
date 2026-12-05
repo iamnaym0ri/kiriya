@@ -1,5 +1,6 @@
 import { isPassphraseHash } from "./auth/passphrase.js";
 import { blobUploadMode } from "./lib/blob.js";
+import { PRIMARY_DATABASE } from "./db/primary.js";
 
 // Reports variable names, never values. Optional music, AI, scheduling and push integrations
 // are deliberately absent: the private world and uploads must work without them.
@@ -39,7 +40,7 @@ export function productionConfigurationIssues(config) {
       throw new Error();
   } catch {
     issues.push(
-      "DATABASE_URL / kData_DATABASE_URL: missing or invalid Postgres connection",
+      PRIMARY_DATABASE === "supabase" ? "SUPABASE_DATABASE_URL: missing or invalid Postgres connection" : "DATABASE_URL / kData_DATABASE_URL: missing or invalid Postgres connection",
     );
   }
   try {
