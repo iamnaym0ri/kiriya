@@ -6,13 +6,33 @@ import * as schema from "./schema.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const migrationsFolder = path.join(here, "migrations");
 
-// Production talks to Neon over HTTP. Development (no DATABASE_URL) uses PGlite, a real Postgres
-// compiled to WASM that keeps its files in `.data/pglite`, so nothing needs installing or running.
+/** A Neon address (talked to over HTTP); anything else is plain Postgres (Supabase since 2026-12-05). */
+export const isNeonUrl = (url) => /\.neon\.tech(?::|\/|$)/i.test(new URL(url).hostname + "/");
+
+/**
+ * Plain Postgres (Supabase) through its pooler: one short-lived connection per serverless instance,
+ * no prepared statements (the transaction pooler can't keep them), and a time limit on every
+ * connection so a request can never hang forever (the 2026-12-05 stall).
+ */
+export async function postgresDb(url, { max = process.env.VERCEL ? 1 : 4 } = {}) {
+  const { default: postgres } = await import("postgres");
+  const { drizzle } = await import("drizzle-orm/postgres-js");
+  const local = /^(localhost|127\.0\.0\.1)$/.test(new URL(url).hostname);
+  const client = postgres(url, { prepare: false, max, idle_timeout: 20, connect_timeout: 10, ssl: local ? false : "require", onnotice: () => {} });
+  return { db: drizzle({ client, schema }), client };
+}
+
+// Production talks to Supabase Postgres (or, until the move, Neon over HTTP). Development (no
+// DATABASE_URL) uses PGlite, a real Postgres compiled to WASM that keeps its files in
+// `.data/pglite`, so nothing needs installing or running.
 async function connect() {
   if (env.databaseUrl) {
-    const { neon } = await import("@neondatabase/serverless");
-    const { drizzle } = await import("drizzle-orm/neon-http");
-    return { db: drizzle({ client: neon(env.databaseUrl), schema }), driver: "neon" };
+    if (isNeonUrl(env.databaseUrl)) {
+      const { neon } = await import("@neondatabase/serverless");
+      const { drizzle } = await import("drizzle-orm/neon-http");
+      return { db: drizzle({ client: neon(env.databaseUrl), schema }), driver: "neon" };
+    }
+    return { db: (await postgresDb(env.databaseUrl)).db, driver: "postgres" };
   }
 
   if (env.isProd) throw new Error("DATABASE_URL is required in production");
