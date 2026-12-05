@@ -18,7 +18,11 @@ export async function postgresDb(url, { max = process.env.VERCEL ? 1 : 4 } = {})
   const { default: postgres } = await import("postgres");
   const { drizzle } = await import("drizzle-orm/postgres-js");
   const local = /^(localhost|127\.0\.0\.1)$/.test(new URL(url).hostname);
-  const client = postgres(url, { prepare: false, max, idle_timeout: 20, connect_timeout: 10, ssl: local ? false : "require", onnotice: () => {} });
+  // max_pipeline 1: one query at a time per connection; the rest wait their turn. Supabase's
+  // transaction pooler (Supavisor) hangs on pipelined queries (several sent before the first answers),
+  // which postgres-js does by default whenever more queries run at once than it has connections
+  // (2026-12-05: the worker's first tick on Supabase stalled exactly like that).
+  const client = postgres(url, { prepare: false, max, max_pipeline: 1, idle_timeout: 20, connect_timeout: 10, ssl: local ? false : "require", onnotice: () => {} });
   return { db: drizzle({ client, schema }), client };
 }
 
