@@ -16,13 +16,20 @@ if (problems.length) {
 
 let last = null;
 let running = false;
+let runningSince = 0;
 let stopping = false;
+
+// A tick that never finishes (a request that never answers) would block every tick after it, and
+// Railway only restarts the worker when it crashes, not when it's stuck (2026-12-05: stalled 5 h).
+// So a tick still running after this long ends the process on purpose, and Railway starts it fresh.
+export const WATCHDOG_MS = Number(process.env.EVENTS_WATCHDOG_MS) || 45 * 60_000;
 
 const log = (kind, data) => console.log(`[events-worker] ${kind}`, JSON.stringify(data));
 
 async function once() {
   if (running || stopping) return;
   running = true;
+  runningSince = Date.now();
   try {
     const db = await getDb();
     last = await tick(db, { config, log });
@@ -32,14 +39,22 @@ async function once() {
     console.error("[events-worker] tick failed:", error.name, String(error.message).slice(0, 200));
   } finally {
     running = false;
+    runningSince = 0;
   }
 }
+
+const watchdog = setInterval(() => {
+  if (!running || stopping || Date.now() - runningSince < WATCHDOG_MS) return;
+  console.error("[events-worker] tick stuck for", Math.round((Date.now() - runningSince) / 60_000), "min: exiting so Railway restarts the worker");
+  process.exit(1);
+}, 60_000);
+watchdog.unref?.();
 
 const server = createServer((req, res) => {
   if (req.url === "/health") {
     const healthy = Boolean(last) && Date.now() - Date.parse(last.at) < Math.max(10 * 60_000, config.tickSeconds * 5000);
     res.writeHead(healthy || !last ? 200 : 503, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: healthy || !last, version: VERSION, lastTickAt: last?.at ?? null, ...describe() }));
+    res.end(JSON.stringify({ ok: healthy || !last, version: VERSION, lastTickAt: last?.at ?? null, tickRunningSince: running ? new Date(runningSince).toISOString() : null, ...describe() }));
     return;
   }
   res.writeHead(404).end();
@@ -53,6 +68,7 @@ for (const sig of ["SIGTERM", "SIGINT"])
   process.on(sig, async () => {
     stopping = true;
     clearInterval(timer);
+    clearInterval(watchdog);
     server.close();
     const deadline = Date.now() + 25_000;
     while (running && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
