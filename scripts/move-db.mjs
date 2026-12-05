@@ -103,6 +103,13 @@ try {
       await to.unsafe(`select setval(pg_get_serial_sequence('"${table}"', '${column}'), coalesce((select max("${column}") from "${table}"), 1), (select max("${column}") from "${table}") is not null)`);
     }
     say(`✓ ${serials.length} counters moved on`);
+    // Supabase also serves every public table through its own web API (Data API). Row level
+    // security with no policies closes that door; the app connects as the tables' owner, which RLS
+    // doesn't apply to, so nothing in the app changes.
+    if (/supabase\.(co|com)$/i.test(new URL(TO).hostname)) {
+      for (const table of order) await to.unsafe(`alter table "${table.replace(/"/g, '""')}" enable row level security`);
+      say(`✓ row level security on for all ${order.length} tables (Supabase's web API can't read them)`);
+    }
   }
 
   // 5. Every table: the same number of rows on both sides.

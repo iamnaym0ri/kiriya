@@ -31,6 +31,14 @@ try {
     const { db, client } = await postgresDb(migrateUrl, { max: 1 });
     try {
       await migrate(db, { migrationsFolder });
+      // Supabase serves public tables through its own web API unless row level security is on.
+      // The app connects as the tables' owner (RLS doesn't apply to it), so this only closes that door,
+      // including for tables new migrations just added.
+      if (/supabase\.(co|com)$/i.test(new URL(migrateUrl).hostname)) {
+        const open = await client`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`;
+        for (const { tablename } of open) await client.unsafe(`alter table "${tablename.replace(/"/g, '""')}" enable row level security`);
+        if (open.length) console.log(`✓ Row level security switched on for ${open.length} table(s).`);
+      }
     } finally {
       await client.end({ timeout: 5 });
     }
