@@ -151,7 +151,9 @@ export async function tick(db, deps = {}) {
     try {
       report[name] = await fn();
     } catch (error) {
-      report[name] = { error: String(error.code ?? error.message).slice(0, 160) };
+      // A wrapped database error (drizzle's "Failed query …") says little; its cause says why.
+      const cause = error.cause ?? null;
+      report[name] = { error: String(error.code ?? (cause ? `${cause.code ?? cause.name ?? ""} ${cause.message ?? ""}`.trim() : error.message)).slice(0, 160) };
     }
   };
   const fetcher = politeFetcher({ db, send: deps.send, now: deps.clock ?? (() => Date.now()) });
